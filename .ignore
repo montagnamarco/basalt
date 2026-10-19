@@ -1,0 +1,6 @@
+# Read by ripgrep (and Claude Code's Grep/Glob) on top of .gitignore: tracked
+# files that are generated or vendored and only cost context when searched.
+package-lock.json
+*.min.js
+*.min.css
+**/wwwroot/lib/

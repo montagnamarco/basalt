@@ -40,3 +40,8 @@ extensions/*/server/
 # Working plans: notes to ourselves, not documentation for anyone else
 docs/planning/
 artifacts/
+
+# Claude Code: personal settings and agent worktrees stay local; the shared
+# .claude/settings.json, agents, skills and hooks are committed
+.claude/settings.local.json
+.claude/worktrees/

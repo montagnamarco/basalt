@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(**/node_modules/**)",
+      "Read(**/bin/**)",
+      "Read(**/obj/**)",
+      "Read(**/vendor/**)",
+      "Read(**/TestResults/**)",
+      "Read(artifacts/**)",
+      "Read(extensions/*/server/**)",
+      "Read(extensions/*/out/**)",
+      "Read(extensions/rider-vbrazor/build/**)",
+      "Read(extensions/rider-vbrazor/.gradle/**)",
+      "Read(extensions/rider-vbrazor/.intellijPlatform/**)",
+      "Read(**/*.nupkg)",
+      "Read(**/*.vsix)",
+      "Read(**/.env)",
+      "Read(**/.env.*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-heavy-paths.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

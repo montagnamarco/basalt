@@ -9,16 +9,18 @@ account.
 | Activity | Path |
 | --- | --- |
 | Known command or small, already-understood change | Coordinator and direct tools |
-| Bounded independent exploration | `task-scout`, Haiku |
-| Implementation with clear requirements and exclusive files | `task-builder`, Sonnet |
+| Bounded independent exploration | `task-scout`, Haiku 5.5 |
+| Change with a spec and a pattern to follow, exclusive files | `task-mechanic`, Haiku 5.5 |
+| Change needing design judgment, concurrency or threading | `task-builder`, Sonnet 5.5 |
+| Independent review of an ordinary non-trivial diff | `code-reviewer`, Sonnet 5.5 |
 | Hard diagnosis or independent critical review | `critical-reviewer`, Opus 5.5 (effort xhigh) |
-| A very hard question left open after the review | `frontier-reasoner`, Opus 5.5 (effort max) |
+| A very hard question left open after the review | `frontier-reasoner`, Fable 5.1 (effort high) |
 
-These are four available profiles, not four mandatory stages. For an ordinary
-review the coordinator is enough. `critical-reviewer` receives a hard, bounded
-question; `frontier-reasoner` runs the same model at maximum effort in a fresh
-context, and is used only when the review produced evidence but did not settle
-the same high-impact question. Before using it, tell the user what the review
+These are available profiles, not mandatory stages; CLAUDE.md says which diff
+needs which reviewer. `critical-reviewer` receives a hard, bounded question;
+`frontier-reasoner` runs a stronger model in a fresh context, and is used only
+when the review produced evidence but did not settle the same high-impact
+question. Before using it, tell the user what the review
 established, the doubt that remains and the exact question. No permanent agent
 for planning, refactoring or committing.
 
@@ -37,13 +39,13 @@ built-in agents omit the project instructions.
 | Language server | `src/Basalt.Razor.Vb.LanguageServer` | builder, one handler at a time |
 | VS Code extension | `extensions/vscode-vbrazor` | builder (Node) |
 | Visual Studio extension | `extensions/vs-vbrazor` | builder (Windows + VS SDK) |
-| Rider plugin | `extensions/rider-vbrazor` | builder (JDK 17+, Gradle) |
+| Rider plugin | `extensions/rider-vbrazor` | builder (JDK 21+, Gradle) |
 | IDE shell, editor, panels | `src/Basalt.Shell` | builder; coordinator for threading |
 | Workspace: Roslyn, MSBuild, debugging | `src/Basalt.Workspace` | builder; review for debugger |
 | Avalonia designer | `src/Basalt.Designer` | builder |
 | Templates and samples | `templates/`, `samples/` | builder |
 
-Two delegates may run together only on disjoint rows of this table. A change
+Delegates may run together only on disjoint rows of this table. A change
 to the parser invalidates conclusions about the language server and the
 writers: they share one grammar by design.
 
@@ -51,14 +53,14 @@ writers: they share one grammar by design.
 
 Pass goal, exclusive files, invariants, available evidence and the completion
 criterion following the [common contract](agent-workflow.md). The coordinator
-keeps doing useful independent work; default maximum one active delegate. Do
+keeps doing useful independent work; at most six active delegates. Do
 not forward the whole conversation and do not duplicate investigations or
 tests.
 
 Scout, reviewer and frontier reasoner have read-only tools. Save the final diff
 to a local artifact and give its path along with the base revision and the
 evidence; prepare it with a direct tool before delegating. A new change
-invalidates conclusions about the parts it touched. The builder has Bash for
+invalidates conclusions about the parts it touched. Builder and mechanic have Bash for
 checks, so the ban on commits, publishing and spawning agents through a CLI is
 also an operating rule, not an absolute sandbox.
 

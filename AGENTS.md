@@ -1,27 +1,10 @@
 # Basalt agent instructions
 
-Read [SKILLS.md](SKILLS.md) once per session. It owns model routing, delegation,
-context management, verification and commit workflow. This file adds repository
-constraints. Do not load every reference below automatically.
+Shared workflow: [SKILLS.md](SKILLS.md), read once per session. Claude Code
+routing: [CLAUDE.md](CLAUDE.md). These repository rules take precedence. Load
+the references below only when the task needs them.
 
-## ChatGPT / Codex models
-
-For ChatGPT / Codex sessions, use the OpenAI routing in [SKILLS.md](SKILLS.md).
-The runtime exposed these exact model IDs on 2026-09-27:
-`gpt-6-luna`, `gpt-6-sol`, `gpt-6-astra`, `gpt-5.6-terra`, `gpt-5.6-sol`.
-Recheck the host's available models in each new session; this list is not a
-guarantee of access in another account, API or ChatGPT model picker.
-
-Prefer Luna for bounded simple work, Sol for ordinary implementation, and Astra
-for difficult questions that justify escalation under SKILLS.md. The 5.6 models
-remain available fallbacks. Use direct tools when no delegate is needed.
-Set a delegate's exact model explicitly when the host supports it; never invent
-an ID or assume a Markdown instruction switches the primary model.
-Claude model IDs and profiles apply only in Claude Code; they are not Codex
-delegate choices. Read the Claude adapter only for Claude-specific work or an
-explicit user request.
-
-## Non-negotiable boundaries
+## Boundaries (every tier; delegation grants nothing)
 
 - Never publish anything: no `dotnet nuget push`, no `vsce publish`, no Visual
   Studio Marketplace or JetBrains Marketplace upload, no GitHub release. Never
@@ -37,6 +20,13 @@ explicit user request.
 - Do not remove or weaken tests without approval. Do not install global tools,
   `dotnet new` templates or IDE extensions on the user's machine unasked.
 - Working plans live in ignored `docs/planning/`; never commit them.
+
+## Critical invariants (diff touching them: critical-reviewer before commit)
+
+Source mappings and `#ExternalSource` blocks; the shape of generated classes;
+the parser grammar and parser/language-server agreement; LSP position
+encoding; the debugger protocol and debugger state shared between the adapter
+thread and the UI thread; Roslyn work kept off the interface thread.
 
 ## Domain invariants
 
@@ -78,12 +68,50 @@ explicit user request.
   to prove the test catches it. Rendering claims are proved by rasterising and
   reading pixels; mapping claims by resolving a real position.
 
-## Selective reference map
+## Code style (every agent; Codex tends to break it, check before finishing)
+
+- Names say what a value is or does: `visibleLineCount`, `pendingBreakpoints`,
+  `MapTemplateToGenerated`. No `tmp`, `res`, `data`, `obj`, `x`, `i2` or
+  unexplained abbreviations; loop indices only for short index loops.
+- Split a function into blocks of a few related statements separated by one
+  blank line, each doing one step; a block that needs a heading comment and
+  runs past ~15 lines is a new well-named function.
+- One statement per line. No chained ternaries, no side effects inside
+  conditions, no long LINQ or call chains on one line: break them one call
+  per line. Early return instead of deep nesting.
+- Comments are full English sentences that explain why, the constraint or
+  what was measured, never a restatement of the code. XML doc comments on
+  public members of the packages (`Basalt.Razor.Vb*`).
+- Match the file you are in: brace style, `var` use, field prefixes, member
+  order, file-scoped namespaces, async naming. When in doubt copy the nearest
+  similar class instead of inventing a convention. Format by hand: there is no
+  `.editorconfig`, so `dotnet format` would apply its defaults and reformat
+  whole files.
+- No dead code, commented-out code, debug output or TODOs without an owner.
+
+## Delegation seams
+
+Good delegate tasks: one editor extension (`extensions/vscode-vbrazor`,
+`extensions/vs-vbrazor`, `extensions/rider-vbrazor`), one language-server
+handler, one designer feature, one project template, a scouting question, a
+review. Keep with the owner: `Basalt.Razor.Vb` parsing and source mapping, the
+shape of generated view/component classes.
+
+## Codex routing (checked 2026-09-27; the live model list wins)
+
+Prefer the cheap tiers and hold quality with contracts and review:
+`gpt-6-luna` for scouting and changes with a spec and a pattern to copy,
+`gpt-5.6-terra` as owner, for changes needing judgment and for ordinary review,
+`gpt-6-sol` only for a large package with a settled design, `gpt-6-astra` only
+for critical review or hard diagnosis. Profiles: [Codex adapter](docs/agent-codex.md).
+Claude IDs and agents apply only in Claude Code.
+
+## Reference map
 
 | When needed | Read |
 | --- | --- |
-| Codex delegation and model selection | [Shared routing](SKILLS.md) |
-| Claude Code delegation and troubleshooting | [Claude adapter](docs/agent-claude.md) |
+| Claude delegation troubleshooting | [Claude adapter](docs/agent-claude.md) |
+| Codex profiles and delegation | [Codex adapter](docs/agent-codex.md) |
 | Planning, handing off, recording evidence | [Workflow templates](docs/agent-workflow.md) |
 | Razor for VB language, packages, templates | [README.md](README.md) sections on `.vbhtml`, Blazor, `.vbpage` |
 | Editor extensions state | `extensions/README.md` and each extension's README |
