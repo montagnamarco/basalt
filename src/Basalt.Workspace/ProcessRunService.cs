@@ -41,9 +41,13 @@ public sealed class ProcessRunService : IDisposable
     /// build used (<see cref="WindowsDesktopCompatibilitySession.GetArgumentsAsync"/>).
     /// They are passed in, already read, so that starting never waits on the
     /// disk: this method runs on the interface thread.
+    ///
+    /// <paramref name="environment"/> is added to the program's environment, over what it inherits: how a run
+    /// is given the variables of hot reload.
     /// </summary>
     public void Start(string projectPath, string configuration = "Debug",
-        IReadOnlyList<string>? compatibilityArguments = null)
+        IReadOnlyList<string>? compatibilityArguments = null,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         if (IsRunning)
             throw new InvalidOperationException("The application is already running.");
@@ -59,6 +63,9 @@ public sealed class ProcessRunService : IDisposable
         foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
 
         LastArguments = [.. startInfo.ArgumentList];
+
+        if (environment is not null)
+            foreach (var (name, value) in environment) startInfo.Environment[name] = value;
 
         _process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         _process.OutputDataReceived += (_, e) => Emit(e.Data);

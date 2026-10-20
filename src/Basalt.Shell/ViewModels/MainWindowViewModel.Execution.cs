@@ -1,6 +1,7 @@
 using Basalt.Core.Localization;
 using Basalt.Core.Model;
 using Basalt.Workspace;
+using Basalt.Workspace.HotReload;
 using Basalt.Workspace.Projects;
 using CommunityToolkit.Mvvm.Input;
 
@@ -259,7 +260,7 @@ public sealed partial class MainWindowViewModel
         // started from a rebuild nobody saw the errors of.
         if (!await BuildProjectAsync().ConfigureAwait(true)) return;
 
-        await RunBuiltProjectAsync(projectPath, configuration).ConfigureAwait(true);
+        await RunBuiltProjectAsync(projectPath, configuration, withHotReload: true).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -292,7 +293,10 @@ public sealed partial class MainWindowViewModel
         return true;
     }
 
-    internal async Task RunBuiltProjectAsync(string? expectedProject = null, string? expectedConfiguration = null)
+    internal async Task RunBuiltProjectAsync(
+        string? expectedProject = null,
+        string? expectedConfiguration = null,
+        bool withHotReload = false)
     {
         if (StartupProject is null) return;
 
@@ -320,27 +324,50 @@ public sealed partial class MainWindowViewModel
         var console = runInTerminal is not null
             && await Task.Run(() => ConsoleProjects.IsConsole(startup)).ConfigureAwait(true);
 
-        if (!LaunchTargetIsCurrent(expectedProject ?? StartupProject, expectedConfiguration ?? Configuration)) return;
+        // Prepared here, with the other reads that await, because nothing may await between the checks below and
+        // the start. Only a run without debugging asks for it, and one that does not go on to launch discards it.
+        HotReloadRun? hotReload = null;
+
+        if (withHotReload && _builtAssemblyPath is { } builtAssembly && File.Exists(builtAssembly))
+        {
+            hotReload = await PrepareHotReloadAsync(startup!, expectedConfiguration ?? Configuration, builtAssembly)
+                .ConfigureAwait(true);
+        }
+
+        if (!LaunchTargetIsCurrent(expectedProject ?? StartupProject, expectedConfiguration ?? Configuration))
+        {
+            DiscardHotReload(hotReload);
+            return;
+        }
 
         // Checked again after the build, not only before it: a run asked for while this build waited on the gate
         // passed the check in RunAsync, and must not start a second program next to the first. Nothing awaits between
         // this check and the start below, so no other run can start in the gap.
-        if (ReportIfAlreadyRunning()) return;
+        if (ReportIfAlreadyRunning())
+        {
+            DiscardHotReload(hotReload);
+            return;
+        }
 
         if (_builtAssemblyPath is not { } assembly || !File.Exists(assembly))
         {
             // The caller always builds first; this only happens when that
             // build produced no assembly at all, which it already reported.
             StatusMessage = Localizer.Get(StringKeys.StatusStartFailed, Localizer.Get(StringKeys.StatusNoBuildOutput));
+            DiscardHotReload(hotReload);
             return;
         }
+
+        // The solution the baseline is built from is the one at this point, before the program starts; the checks
+        // above were the last await.
+        hotReload?.TakeLaunchSnapshot();
 
         if (console && runInTerminal is not null)
         {
             // The generation is taken as the redirected run takes its own below, so an exit from an earlier run is
             // recognised the same way whichever kind of run it was.
             await RunConsoleProjectAsync(runInTerminal, startup!, expectedConfiguration ?? Configuration,
-                compatibilityArguments, ++_runGeneration).ConfigureAwait(true);
+                compatibilityArguments, ++_runGeneration, hotReload).ConfigureAwait(true);
             return;
         }
 
@@ -361,7 +388,8 @@ public sealed partial class MainWindowViewModel
             // Settings an older IDE left in Properties/ move to where dotnet run reads them.
             if (StartupProject is { } launchTarget) LaunchSettingsLocation.MigrateLegacy(launchTarget);
             _runService.Start(StartupProject, configuration: expectedConfiguration ?? Configuration,
-                compatibilityArguments);
+                compatibilityArguments, hotReload?.Environment);
+            BeginHotReload(hotReload, generation);
 
             IsRunning = true;
             StatusMessage = Localizer.Get(StringKeys.StatusRunning);
@@ -369,6 +397,7 @@ public sealed partial class MainWindowViewModel
         catch (Exception ex)
         {
             _runService.Exited -= exited;
+            DiscardHotReload(hotReload);
             StatusMessage = Localizer.Get(StringKeys.StatusStartFailed, ex.Message);
             AppendOutput(StatusMessage);
         }
@@ -432,6 +461,7 @@ public sealed partial class MainWindowViewModel
         // asynchronously — is recognised as expected rather than reported as
         // a crash.
         _stoppedRunGeneration = _runGeneration;
+        EndHotReload();
         _runService.Stop();
         StopConsoleRun();
         StopSourceFileRun();

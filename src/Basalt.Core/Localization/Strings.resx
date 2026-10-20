@@ -569,6 +569,35 @@
   <data name="Status_NothingToRestart" xml:space="preserve"><value>Nothing is running to restart.</value></data>
   <data name="Status_RestartStopTimedOut" xml:space="preserve"><value>The application did not stop, so it was not started again.</value></data>
   <data name="Status_RestartNotPossible" xml:space="preserve"><value>An attached process or a debugged test cannot be restarted. Stop it and start it again.</value></data>
+  <data name="HotReload_Off" xml:space="preserve"><value>Hot reload is off for this run: {0}</value></data>
+  <data name="HotReload_OffProjectNotLoaded" xml:space="preserve"><value>the project is not loaded in the language service.</value></data>
+  <data name="HotReload_OffNoRuntime" xml:space="preserve"><value>no matching .NET runtime was found.</value></data>
+  <data name="HotReload_OffTimedOut" xml:space="preserve"><value>preparing it took too long.</value></data>
+  <data name="HotReload_Applied" xml:space="preserve"><value>Hot reload applied: {0}</value></data>
+  <data name="HotReload_CompileErrors" xml:space="preserve"><value>Hot reload did not apply the change because the code has errors (see Problems). {0}</value></data>
+  <data name="HotReload_NeedsRestart" xml:space="preserve"><value>Hot reload cannot apply this change: {0}. Restart the program with Debug &gt; Restart.</value></data>
+  <data name="HotReload_ReasonDeclarations" xml:space="preserve"><value>something other than the body of a method changed</value></data>
+  <data name="HotReload_ReasonDocuments" xml:space="preserve"><value>a file was added to the project or removed from it</value></data>
+  <data name="HotReload_ReasonUnsupportedMethod" xml:space="preserve"><value>an edited method is a constructor or holds a construct that cannot be applied while running, such as a lambda, a query, Async or Iterator</value></data>
+  <data name="HotReload_ReasonEmitFailed" xml:space="preserve"><value>the compiler could not produce the update</value></data>
+  <data name="HotReload_ReasonReferences" xml:space="preserve"><value>the references or compiler options of the project changed, or a project it references did</value></data>
+  <data name="HotReload_Disabled" xml:space="preserve"><value>Hot reload cannot be used for this run: {0} Restart the program with Debug &gt; Restart.</value></data>
+  <data name="HotReload_WhyNotInitialized" xml:space="preserve"><value>the baseline is not ready yet.</value></data>
+  <data name="HotReload_WhyNotVisualBasic" xml:space="preserve"><value>only Visual Basic projects can be changed while running.</value></data>
+  <data name="HotReload_WhyBuildOptionsUnreadable" xml:space="preserve"><value>the program's debug information does not say how it was compiled.</value></data>
+  <data name="HotReload_WhySourceChanged" xml:space="preserve"><value>{0} was changed after the build.</value></data>
+  <data name="HotReload_WhySourceMissing" xml:space="preserve"><value>{0} is no longer on disk.</value></data>
+  <data name="HotReload_WhySourcesNotListed" xml:space="preserve"><value>the project's files are not listed in the program's debug information under their paths.</value></data>
+  <data name="HotReload_WhyLaunchErrors" xml:space="preserve"><value>the project has errors that the build did not: {0}</value></data>
+  <data name="HotReload_WhyOptionsDiffer" xml:space="preserve"><value>the project is compiled with other settings than the build ({0}).</value></data>
+  <data name="HotReload_WhyBaselineFailed" xml:space="preserve"><value>the compiler could not prepare it: {0}</value></data>
+  <data name="HotReload_WhyCancelled" xml:space="preserve"><value>it was cancelled before it was ready.</value></data>
+  <data name="HotReload_WhyAgentDidNotAnswer" xml:space="preserve"><value>the program did not answer an update in time, so what it holds is unknown.</value></data>
+  <data name="HotReload_OffNoPortablePdb" xml:space="preserve"><value>{0} has no portable PDB to compare with.</value></data>
+  <data name="HotReload_OffAgentDidNotCompile" xml:space="preserve"><value>the helper that applies changes did not compile: {0}</value></data>
+  <data name="HotReload_NotConnected" xml:space="preserve"><value>Hot reload is not connected to the program, so the change was not applied.</value></data>
+  <data name="HotReload_AgentFailed" xml:space="preserve"><value>The running program refused the update: {0}</value></data>
+  <data name="HotReload_Failed" xml:space="preserve"><value>Hot reload failed: {0}</value></data>
   <data name="WinFormsCollection_ColumnAdditionalInitialization" xml:space="preserve"><value>The column has additional initialization that must be reviewed before changing its type.</value></data>
   <data name="WinFormsCollection_ColumnAdditionalReferences" xml:space="preserve"><value>The column has additional references that must be reviewed before removal.</value></data>
   <data name="WinFormsCollection_ColumnHeaderSingleLine" xml:space="preserve"><value>Column headers must fit on one line.</value></data>

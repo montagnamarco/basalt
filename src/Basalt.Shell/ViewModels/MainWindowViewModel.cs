@@ -1509,6 +1509,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     private void OnRunExited(int code, int generation) => OnUiThread(() =>
     {
+        EndHotReloadOf(generation);
+
         if (generation != _runGeneration || generation == _stoppedRunGeneration) return;
 
         IsRunning = false;
@@ -1617,6 +1619,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // A single-file program is not owned by the run service, so the run
         // service's Dispose does not end it: closing the IDE would orphan it.
         StopSourceFileRun();
+        EndHotReload();
 
         _languageService.Dispose();
         _runService.Dispose();

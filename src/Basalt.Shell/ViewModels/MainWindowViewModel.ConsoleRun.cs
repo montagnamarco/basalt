@@ -1,5 +1,6 @@
 using Basalt.Core.Localization;
 using Basalt.Workspace;
+using Basalt.Workspace.HotReload;
 
 namespace Basalt.Shell.ViewModels;
 
@@ -43,7 +44,8 @@ public sealed partial class MainWindowViewModel
         string projectPath,
         string configuration,
         IReadOnlyList<string> compatibilityArguments,
-        int generation)
+        int generation,
+        HotReloadRun? hotReload)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(projectPath)) ?? Directory.GetCurrentDirectory();
         var title = Path.GetFileNameWithoutExtension(projectPath);
@@ -52,11 +54,12 @@ public sealed partial class MainWindowViewModel
         IProgramRun run;
         try
         {
-            run = await runInTerminal(title, DotnetProgram, arguments, directory, LaunchEnvironment())
+            run = await runInTerminal(title, DotnetProgram, arguments, directory, LaunchEnvironment(hotReload?.Environment))
                 .ConfigureAwait(true);
         }
         catch (Exception ex)
         {
+            DiscardHotReload(hotReload);
             StatusMessage = Localizer.Get(StringKeys.StatusStartFailed, ex.Message);
             AppendOutput(StatusMessage);
             return;
@@ -65,6 +68,7 @@ public sealed partial class MainWindowViewModel
         // The tab says why the program did not start; the next run asks for a new tab.
         if (run.ProcessId < 0)
         {
+            DiscardHotReload(hotReload);
             StatusMessage = Localizer.Get(StringKeys.StatusRunInTerminalFailed);
             AppendOutput(StatusMessage);
             return;
@@ -72,6 +76,7 @@ public sealed partial class MainWindowViewModel
 
         // Subscribed before anything else is set: the exit of a program that fails at once is raised as soon as
         // it is seen, and the run must hear of it.
+        BeginHotReload(hotReload, generation);
         _consoleRun = run;
         run.Exited += (_, code) => OnRunExited(code, generation);
         run.Closed += (_, _) => OnConsoleTabClosed(generation);
@@ -86,6 +91,8 @@ public sealed partial class MainWindowViewModel
     /// </summary>
     private void OnConsoleTabClosed(int generation) => OnUiThread(() =>
     {
+        EndHotReloadOf(generation);
+
         // A run that already ended said how it ended, and a newer run owns the status: neither is overwritten.
         if (generation != _runGeneration || !IsRunning) return;
 
@@ -108,10 +115,22 @@ public sealed partial class MainWindowViewModel
         ["run", "--project", projectPath, "-c", configuration, "--no-build", .. compatibilityArguments];
 
     /// <summary>
-    /// The language the .NET CLI reports in, as the redirected run sets it. A language the user chose stays.
+    /// The language the .NET CLI reports in, as the redirected run sets it. A language the user chose stays. The
+    /// variables of a run's hot reload are added to it.
     /// </summary>
-    private static IReadOnlyDictionary<string, string>? LaunchEnvironment() =>
-        string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(DotnetProcess.LanguageVariable))
-            ? new Dictionary<string, string> { [DotnetProcess.LanguageVariable] = Localizer.InterfaceLanguage }
-            : null;
+    private static IReadOnlyDictionary<string, string>? LaunchEnvironment(
+        IReadOnlyDictionary<string, string>? hotReloadEnvironment = null)
+    {
+        var environment = new Dictionary<string, string>();
+
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(DotnetProcess.LanguageVariable)))
+            environment[DotnetProcess.LanguageVariable] = Localizer.InterfaceLanguage;
+
+        if (hotReloadEnvironment is not null)
+        {
+            foreach (var (name, value) in hotReloadEnvironment) environment[name] = value;
+        }
+
+        return environment.Count == 0 ? null : environment;
+    }
 }
