@@ -610,6 +610,7 @@ public sealed class SettingsWindow : Window
         ]),
         ("Debug", [
             (IdeCommands.DebugStart, "Start Debugging"),
+            (IdeCommands.DebugRestart, "Restart"),
             (IdeCommands.DebugStepOver, "Step Over"),
             (IdeCommands.DebugStepInto, "Step Into"),
             (IdeCommands.DebugStepOut, "Step Out")

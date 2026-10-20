@@ -313,6 +313,7 @@ public static class StringKeys
     public const string MenuDebugContinue = "Menu_Debug_Continue";
     public const string MenuDebugPause = "Menu_Debug_Pause";
     public const string MenuDebugStop = "Menu_Debug_Stop";
+    public const string MenuDebugRestart = "Menu_Debug_Restart";
     public const string MenuDebugStepOver = "Menu_Debug_StepOver";
     public const string MenuDebugStepInto = "Menu_Debug_StepInto";
     public const string MenuDebugStepOut = "Menu_Debug_StepOut";
@@ -491,6 +492,9 @@ public static class StringKeys
     public const string DebugRunWithoutAdapter = "DebugRunWithoutAdapter";
     public const string StatusLaunchTargetChanged = "StatusLaunchTargetChanged";
     public const string StatusAlreadyRunning = "Status_AlreadyRunning";
+    public const string StatusNothingToRestart = "Status_NothingToRestart";
+    public const string StatusRestartStopTimedOut = "Status_RestartStopTimedOut";
+    public const string StatusRestartNotPossible = "Status_RestartNotPossible";
     public const string WinFormsCollectionColumnAdditionalInitialization = "WinFormsCollection_ColumnAdditionalInitialization";
     public const string WinFormsCollectionColumnAdditionalReferences = "WinFormsCollection_ColumnAdditionalReferences";
     public const string WinFormsCollectionColumnHeaderSingleLine = "WinFormsCollection_ColumnHeaderSingleLine";

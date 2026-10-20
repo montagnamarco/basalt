@@ -200,6 +200,7 @@
   <data name="Menu_Tools_Settings" xml:space="preserve"><value>Settings…</value></data>
   <data name="Menu_Debug_Start" xml:space="preserve"><value>Start Debugging</value></data>
   <data name="Menu_Debug_Stop" xml:space="preserve"><value>Stop Debugging</value></data>
+  <data name="Menu_Debug_Restart" xml:space="preserve"><value>Restart</value></data>
   <data name="Menu_Debug_Continue" xml:space="preserve"><value>Continue</value></data>
   <data name="Menu_Debug_Pause" xml:space="preserve"><value>Break All</value></data>
   <data name="Menu_Debug_StepOver" xml:space="preserve"><value>Step Over</value></data>
@@ -565,6 +566,9 @@
   <data name="Status_RunExited" xml:space="preserve"><value>Application exited with code {0}</value></data>
   <data name="WinFormsDesigner_FormCodeNotOpened" xml:space="preserve"><value>The form code document could not be opened.</value></data>
   <data name="Status_AlreadyRunning" xml:space="preserve"><value>The application is already running. Stop it first.</value></data>
+  <data name="Status_NothingToRestart" xml:space="preserve"><value>Nothing is running to restart.</value></data>
+  <data name="Status_RestartStopTimedOut" xml:space="preserve"><value>The application did not stop, so it was not started again.</value></data>
+  <data name="Status_RestartNotPossible" xml:space="preserve"><value>An attached process or a debugged test cannot be restarted. Stop it and start it again.</value></data>
   <data name="WinFormsCollection_ColumnAdditionalInitialization" xml:space="preserve"><value>The column has additional initialization that must be reviewed before changing its type.</value></data>
   <data name="WinFormsCollection_ColumnAdditionalReferences" xml:space="preserve"><value>The column has additional references that must be reviewed before removal.</value></data>
   <data name="WinFormsCollection_ColumnHeaderSingleLine" xml:space="preserve"><value>Column headers must fit on one line.</value></data>

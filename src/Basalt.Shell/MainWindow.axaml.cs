@@ -3327,6 +3327,10 @@ public partial class MainWindow : Window
                 await StopDebuggingAsync();
                 break;
 
+            case IdeCommands.DebugRestart:
+                await RestartAsync();
+                break;
+
             // Stepping means nothing unless the program is stopped, and the
             // keys are the editor's the rest of the time.
             case IdeCommands.DebugStepOver when _debug.IsPaused:
@@ -5491,6 +5495,9 @@ public partial class MainWindow : Window
             new(Localizer.Get(StringKeys.MenuDebugStop),
                 Action: () => _ = StopDebuggingAsync(),
                 Gesture: Shortcut(IdeCommands.DebugStop)) { Icon = IconKind.Stop },
+            new(Localizer.Get(StringKeys.MenuDebugRestart),
+                Action: () => Guarded.Run(RestartAsync, ViewModel.WriteOutput, "debug"),
+                Gesture: Shortcut(IdeCommands.DebugRestart)),
             MenuEntry.Separator,
             new(Localizer.Get(StringKeys.MenuDebugStepOver),
                 Action: () => _ = _debug.StepOverAsync(),

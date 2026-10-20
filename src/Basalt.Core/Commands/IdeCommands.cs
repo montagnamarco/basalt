@@ -82,6 +82,7 @@ public static class IdeCommands
     public const string DebugContinue = "debug.continue";
     public const string DebugPause = "debug.pause";
     public const string DebugStop = "debug.stop";
+    public const string DebugRestart = "debug.restart";
     public const string DebugStepOver = "debug.stepOver";
     public const string DebugStepInto = "debug.stepInto";
     public const string DebugStepOut = "debug.stepOut";
@@ -278,6 +279,10 @@ public static class IdeCommands
             new(DebugPause, "Break All", CommandCategory.Debug),
             new(DebugStop, "Stop Debugging", CommandCategory.Debug)
                 { DefaultGesture = "Shift+F5" },
+            // Visual Studio's key. It restarts a plain run too, which is what Hot Reload offers when an edit
+            // cannot be applied to the running program.
+            new(DebugRestart, "Restart", CommandCategory.Debug)
+                { DefaultGesture = "Ctrl+Shift+F5" },
             new(DebugStepOver, "Step Over", CommandCategory.Debug)
                 { DefaultGesture = "F10" },
             new(DebugStepInto, "Step Into", CommandCategory.Debug)
