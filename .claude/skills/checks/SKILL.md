@@ -24,4 +24,4 @@ Token-lean output:
 
 Record every run: command, revision, environment (OS, SDK), exit code, counts and log path. A failing test, a dependency change or a new commit touching the shared parser or mapping table invalidates earlier evidence.
 
-Cross-platform: the suite must pass on Windows, macOS and Linux. Guard Unix-only behaviour (PTY, `file`, clang cross-compiling) explicitly. Debugger tests are skipped unless netcoredbg is found (`BASALT_NETCOREDBG`, `~/.basalt/debugger/<rid>/`, PATH). Report a skip as a skip, never as a pass.
+Cross-platform: the suite must pass on Windows, macOS and Linux. Guard Unix-only behaviour (PTY, `file`) explicitly. Debugger tests are skipped unless netcoredbg is found (`BASALT_NETCOREDBG`, `~/.basalt/debugger/<rid>/`, PATH). Report a skip as a skip, never as a pass.

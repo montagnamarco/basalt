@@ -37,6 +37,19 @@ public static partial class SolutionFile
 
     private sealed record CachedListing(DateTime WriteTimeUtc, long Length, IReadOnlyList<string> Entries);
 
+    /// <summary>
+    /// The extensions of the solution and project files the IDE opens. File &gt; Open
+    /// offers exactly these, and a path outside them is refused.
+    /// </summary>
+    public static IReadOnlyList<string> OpenableExtensions { get; } = [".sln", ".slnx", ".csproj", ".vbproj"];
+
+    /// <summary>The <see cref="OpenableExtensions"/> as the patterns of a file picker.</summary>
+    public static IReadOnlyList<string> OpenablePatterns { get; } = OpenableExtensions.Select(extension => "*" + extension).ToList();
+
+    /// <summary>Whether File &gt; Open, a recent entry or the command line may open this path.</summary>
+    public static bool IsOpenable(string path) =>
+        OpenableExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
     public static bool IsSolutionFile(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".sln" or ".slnx";
 

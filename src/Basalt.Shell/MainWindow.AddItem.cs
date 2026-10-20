@@ -2,6 +2,7 @@ using Avalonia.Platform.Storage;
 using Basalt.Core.Localization;
 using Basalt.Designer;
 using Basalt.Workspace;
+using Basalt.Workspace.Projects;
 
 namespace Basalt.Shell;
 
@@ -16,9 +17,6 @@ namespace Basalt.Shell;
 /// </summary>
 public partial class MainWindow
 {
-    /// <summary>The language registry's id for QuickBASIC, whose programs File &gt; Open must list.</summary>
-    private const string QuickBasicLanguageId = "quickbasic";
-
     /// <summary>
     /// Project &gt; Add New Item…: into the folder of the selected node, or
     /// else of the project the tree shows, the one Add Window acts on.
@@ -125,31 +123,10 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The file types File &gt; Open offers. The first is the one the dialog
-    /// starts on: the solutions and projects, and, only with the legacy switch,
-    /// the QuickBASIC extensions the registry claims, so a lone .bas file can be
-    /// opened from it as from the Recent list. The Visual Basic 6 project filter
-    /// is also legacy-only.
+    /// The file types File &gt; Open offers: the solutions and projects.
     /// </summary>
     internal IReadOnlyList<FilePickerFileType> SolutionOpenFilters()
     {
-        var patterns = new List<string> { "*.sln", "*.slnx", "*.csproj", "*.vbproj" };
-
-        var filters = new List<FilePickerFileType>();
-
-        if (Features.LegacyBasic)
-        {
-            var programs = Languages.ById(QuickBasicLanguageId)?.Identity.FileExtensions ?? [];
-            patterns.AddRange(programs.Select(extension => "*" + extension));
-        }
-
-        filters.Add(new FilePickerFileType(Localizer.Get(StringKeys.OpenFilterSolutions)) { Patterns = patterns });
-
-        // A Visual Basic 6 project opens by being converted, and a filter that
-        // does not offer it means nobody finds out that it can be.
-        if (Features.LegacyBasic)
-            filters.Add(new FilePickerFileType("Visual Basic 6 projects") { Patterns = ["*.vbp"] });
-
-        return filters;
+        return [new FilePickerFileType(Localizer.Get(StringKeys.OpenFilterSolutions)) { Patterns = SolutionFile.OpenablePatterns }];
     }
 }

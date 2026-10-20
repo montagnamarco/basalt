@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using Basalt.Core.Localization;
 using Basalt.Core.Settings;
 using Basalt.Shell;
 
@@ -57,6 +58,19 @@ public sealed class StartPageButtonFitTests : IDisposable
                 }
 
         return (first, last);
+    }
+
+    [AvaloniaFact]
+    public async Task TheDescriptionsUnderTheButtonsAreTheLocalizedTexts()
+    {
+        using var host = new TestWindow();
+        await host.SettleAsync(2);
+
+        var newProject = host.Window.FindControl<TextBlock>("WelcomeNewProjectDescription")!.Text;
+        var openProject = host.Window.FindControl<TextBlock>("WelcomeOpenProjectDescription")!.Text;
+
+        Assert.Equal(Localizer.Get(StringKeys.WelcomeNewProjectDescription), newProject);
+        Assert.Equal(Localizer.Get(StringKeys.WelcomeOpenProjectDescription), openProject);
     }
 
     [AvaloniaTheory]

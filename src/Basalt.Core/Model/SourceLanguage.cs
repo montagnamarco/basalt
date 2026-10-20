@@ -3,10 +3,9 @@ namespace Basalt.Core.Model;
 /// <summary>
 /// The languages the IDE understands.
 ///
-/// Basalt is for Visual Basic and its dialects. C# was here and has been
-/// taken out: a language the IDE half-supports is worse than one it does not
-/// claim to support at all, and every feature written for both was written
-/// twice.
+/// Basalt is for Visual Basic .NET. C# was here and has been taken out: a
+/// language the IDE half-supports is worse than one it does not claim to
+/// support at all, and every feature written for both was written twice.
 /// </summary>
 public enum SourceLanguage
 {

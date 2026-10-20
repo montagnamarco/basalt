@@ -48,13 +48,6 @@ public sealed class LanguageRegistry
         lock (_gate) return _providers.FirstOrDefault(p => p.Identity.Matches(filePath));
     }
 
-    public ILanguageProvider? ById(string languageId)
-    {
-        lock (_gate)
-            return _providers.FirstOrDefault(p =>
-                string.Equals(p.Identity.Id, languageId, StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>Every extension any registered language claims.</summary>
     public IReadOnlyList<string> KnownExtensions
     {

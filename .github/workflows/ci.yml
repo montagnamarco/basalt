@@ -22,16 +22,15 @@ jobs:
         with:
           global-json-file: global.json
 
-      # netcoredbg and clang, so the debugger and native QuickBASIC tests run
-      # instead of being skipped. Optional: a runner without them skips those
-      # tests, which say why, rather than failing the build.
+      # netcoredbg, so the debugger tests run instead of being skipped.
+      # Optional: a runner without it skips those tests, which say why,
+      # rather than failing the build.
       - name: Tools (Windows)
         if: runner.os == 'Windows'
         continue-on-error: true
         shell: pwsh
         run: |
           build/setup-dev.ps1
-          "C:\Program Files\LLVM\bin" | Out-File -Append $env:GITHUB_PATH
 
       - name: Tools (macOS/Linux)
         if: runner.os != 'Windows'

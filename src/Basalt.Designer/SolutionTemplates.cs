@@ -49,25 +49,7 @@ public enum ProjectTemplate
     /// use, so this needs no runtime of its own — only the reference and a
     /// component to start from.
     /// </remarks>
-    Blazor,
-
-    /// <summary>
-    /// A Visual Basic 6 project, written the way Visual Basic 6 wrote them.
-    /// </summary>
-    /// <remarks>
-    /// A .vbp and a .frm, not a .vbproj: the point is a project that opens
-    /// both here and in Visual Basic 6, and Basalt writes the .NET project
-    /// beside it when the .vbp is opened.
-    /// </remarks>
-    VisualBasic6,
-
-    /// <summary>
-    /// A QuickBASIC program compiled to a native executable.
-    ///
-    /// Not a .NET project: there is no project file, only the source, which
-    /// the QuickBASIC backend compiles through C.
-    /// </summary>
-    QuickBasic
+    Blazor
 }
 
 /// <summary>Which templates produce a web project.</summary>
@@ -128,19 +110,6 @@ public static partial class SolutionTemplates
             ? root
             : Path.Combine(root, project);
         Directory.CreateDirectory(projectDirectory);
-
-        // QuickBASIC has no project file and no solution: the source is the
-        // program, and the compiler takes it directly.
-        if (template == ProjectTemplate.QuickBasic)
-            return await CreateQuickBasicAsync(projectDirectory, project, ct)
-                .ConfigureAwait(false);
-
-        // A Visual Basic 6 project is a .vbp and a .frm, not a .vbproj: the
-        // point is a project that opens both here and in Visual Basic 6, and
-        // Basalt writes the .NET project beside it when the .vbp is opened.
-        if (template == ProjectTemplate.VisualBasic6)
-            return await CreateVisualBasic6Async(projectDirectory, project, ct)
-                .ConfigureAwait(false);
 
         var projectPath = Path.Combine(projectDirectory, $"{project}.vbproj");
 
@@ -250,42 +219,6 @@ public static partial class SolutionTemplates
     }
 
     /// <summary>
-    /// Writes a QuickBASIC program.
-    ///
-    /// The example is chosen to use what the compiler supports and to print
-    /// something at once, so that "new project, then run" works.
-    /// </summary>
-    private static async Task<NewSolutionResult> CreateQuickBasicAsync(
-        string projectDirectory, string name, CancellationToken ct)
-    {
-        var sourcePath = Path.Combine(projectDirectory, $"{name}.bas");
-
-        await File.WriteAllTextAsync(sourcePath, $"""
-            ' {name} — a QuickBASIC program.
-            ' Compiled to a native executable, through C.
-
-            DECLARE FUNCTION Square%(n%)
-
-            DIM total AS INTEGER
-            total = 0
-
-            FOR i = 1 TO 5
-                total = total + Square%(i)
-            NEXT i
-
-            PRINT "The sum of the first five squares is"
-            PRINT total
-
-            FUNCTION Square%(n%)
-                Square% = n% * n%
-            END FUNCTION
-
-            """, ct).ConfigureAwait(false);
-
-        return new NewSolutionResult(sourcePath, sourcePath, null);
-    }
-
-    /// <summary>
     /// Writes a Blazor application whose components are Visual Basic.
     /// </summary>
     /// <remarks>
@@ -349,100 +282,12 @@ public static partial class SolutionTemplates
             """, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Writes a Visual Basic 6 project, in the format Visual Basic 6 wrote.
-    /// </summary>
-    /// <remarks>
-    /// CRLF throughout, because that is what a .frm is: a file with Unix
-    /// endings is one no copy of Visual Basic 6 ever produced, and the point
-    /// of this template is a project that opens in both.
-    ///
-    /// The .vbproj is not written here. It is written when the .vbp is opened,
-    /// so the two cannot drift apart — and so the folder holds only what
-    /// Visual Basic 6 would have put in it.
-    /// </remarks>
-    private static async Task<NewSolutionResult> CreateVisualBasic6Async(
-        string projectDirectory, string name, CancellationToken ct)
-    {
-        var projectPath = Path.Combine(projectDirectory, $"{name}.vbp");
-        var formPath = Path.Combine(projectDirectory, "Form1.frm");
-
-        await File.WriteAllTextAsync(projectPath, Crlf($"""
-            Type=Exe
-            Form=Form1.frm
-            Startup="Form1"
-            Name="{name}"
-            MajorVer=1
-            MinorVer=0
-            RevisionVer=0
-
-            """), ct).ConfigureAwait(false);
-
-        await File.WriteAllTextAsync(formPath, Crlf($$"""
-            VERSION 5.00
-            Begin VB.Form Form1 
-               Caption         =   "{{name}}"
-               ClientHeight    =   3195
-               ClientWidth     =   4680
-               StartUpPosition =   3  'Windows Default
-               Begin VB.TextBox txtNome 
-                  Height          =   285
-                  Left            =   1320
-                  TabIndex        =   1
-                  Top             =   480
-                  Width           =   2295
-               End
-               Begin VB.CommandButton cmdSaluta 
-                  Caption         =   "Saluta"
-                  Height          =   375
-                  Left            =   1320
-                  TabIndex        =   0
-                  Top             =   1080
-                  Width           =   1215
-               End
-               Begin VB.Label lblNome 
-                  Caption         =   "Nome:"
-                  Height          =   255
-                  Left            =   240
-                  TabIndex        =   2
-                  Top             =   525
-                  Width           =   975
-               End
-            End
-            Attribute VB_Name = "Form1"
-            Attribute VB_GlobalNameSpace = False
-            Attribute VB_Creatable = False
-            Attribute VB_PredeclaredId = True
-            Attribute VB_Exposed = False
-            Option Explicit
-
-            Private Sub cmdSaluta_Click()
-                If Trim$(txtNome.Text) = "" Then
-                    MsgBox "Inserire il nome", vbExclamation
-                    Exit Sub
-                End If
-                MsgBox "Ciao " & txtNome.Text
-            End Sub
-
-            Private Sub Form_Load()
-                txtNome.Text = ""
-            End Sub
-
-            """), ct).ConfigureAwait(false);
-
-        return new NewSolutionResult(projectPath, projectPath, formPath);
-    }
-
-    /// <summary>The text with the line endings Visual Basic 6 wrote.</summary>
-    private static string Crlf(string text) =>
-        text.Replace("\r\n", "\n").Replace("\n", "\r\n");
-
     private static string ProjectFile(ProjectTemplate template, BasaltWinFormsReference? winForms)
     {
         var outputType = template switch
         {
             ProjectTemplate.AvaloniaApp or ProjectTemplate.WinFormsApp => "WinExe",
-            ProjectTemplate.ConsoleApp or ProjectTemplate.QuickBasic => "Exe",
+            ProjectTemplate.ConsoleApp => "Exe",
             _ => "Library"
         };
 

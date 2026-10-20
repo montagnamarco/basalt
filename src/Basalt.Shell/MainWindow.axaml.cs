@@ -9,12 +9,10 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Dock.Model.Core;
-using Basalt.Core.Features;
 using Basalt.Core.Localization;
 using Basalt.Core.Model;
 using Basalt.Core.Commands;
 using Basalt.Core.Services;
-using Basalt.Extensibility.Interpretation;
 using Basalt.Core.Settings;
 using Basalt.Designer;
 using Basalt.Extensibility;
@@ -167,20 +165,12 @@ public partial class MainWindow : Window
     public MainWindow(string? solutionToOpen) : this(solutionToOpen, null) { }
 
     /// <summary>
-    /// What this build offers the user. Chosen by the caller, so a test can
-    /// show the legacy Basic dialects without any static switch.
-    /// </summary>
-    public IdeFeatures Features { get; }
-
-    /// <summary>
     /// The window with its assistant's key store and backend chosen by the
     /// caller. Tests pass an in-memory store and a fake backend, so nothing
-    /// reaches the OS keychain or a model provider. The features default to
-    /// <see cref="IdeFeatures.Default"/>, which is what a user sees.
+    /// reaches the OS keychain or a model provider.
     /// </summary>
-    internal MainWindow(string? solutionToOpen, AiAssistantServices? assistant, IdeFeatures? features = null)
+    internal MainWindow(string? solutionToOpen, AiAssistantServices? assistant)
     {
-        Features = features ?? IdeFeatures.Default;
         _aiServices = assistant;
         _apiKeys = assistant?.Keys ?? new ApiKeyStore();
 
@@ -202,7 +192,7 @@ public partial class MainWindow : Window
         if (File.Exists(_settingsStore.FilePath))
             ApplyTheme(_settingsStore.Load().Appearance.Theme);
 
-        var viewModel = new MainWindowViewModel(Features);
+        var viewModel = new MainWindowViewModel();
         _viewModel = viewModel;
 
         // The window owns the settings file, so it is what lends the view
@@ -243,18 +233,12 @@ public partial class MainWindow : Window
 
         InstallMenu(viewModel);
         ShowRecentOnWelcome();
-        ShowWelcomeDescriptions();
         BuildLayout(viewModel);
 
         if (solutionToOpen is not null)
             Loaded += (_, _) => Guarded.Run(
                 () => viewModel.OpenSolutionAsync(solutionToOpen),
                 ViewModel.WriteOutput, "ide");
-
-
-
-
-
     }
 
     /// <summary>Creates the dockable layout and wires up the panel contents.</summary>
@@ -655,15 +639,6 @@ public partial class MainWindow : Window
         var surface = new DesignSurface
         {
             Session = session,
-
-            // A form opened from a .frm gets the designer Visual Basic 6 had:
-            // the dotted grid, the grey surface and the small filled handles
-            // are most of why one is recognisable at a glance, and someone
-            // opening a twenty-year-old form is expecting to recognise it.
-            Look = document.FilePath is { } path
-                && path.EndsWith(".frm", StringComparison.OrdinalIgnoreCase)
-                    ? DesignerLook.VisualBasic6
-                    : DesignerLook.Modern,
         };
 
         surface.MenuCommand += (_, command) => RunDesignerMenu(session, surface, command);
@@ -1104,36 +1079,6 @@ public partial class MainWindow : Window
             _debugTarget = null;
             ShowDebugState();
         };
-
-        _debug.InputRequested += OnInputRequested;
-    }
-
-    /// <summary>
-    /// Answers a program that is asking for a line to be typed.
-    ///
-    /// An interpreted program has no console of its own, so INPUT comes here.
-    /// The interpreter is waiting inside a statement on a background thread,
-    /// so the dialog is shown on the interface thread and waited for: letting
-    /// the program carry on with nothing typed would be a wrong answer rather
-    /// than a slow one.
-    /// </summary>
-    private void OnInputRequested(object? sender, InputRequest request)
-    {
-        // Waiting like this is safe only because the interpreter runs its
-        // program under Task.Run, so this never arrives on the interface
-        // thread; waiting on that thread for itself would deadlock.
-        if (Dispatcher.UIThread.CheckAccess())
-        {
-            ViewModel.WriteOutput(
-                "[debug] " + Localizer.Get(StringKeys.DebugInputOnInterfaceThread));
-
-            request.Response = "";
-            return;
-        }
-
-        request.Response = Dispatcher.UIThread.InvokeAsync(
-            async () => await AskForTextAsync(Localizer.Get(StringKeys.InputTitle), request.Prompt, ""),
-            DispatcherPriority.Normal).GetAwaiter().GetResult();
     }
 
     /// <summary>Shows where execution stopped, and what is in scope there.</summary>
@@ -1286,7 +1231,6 @@ public partial class MainWindow : Window
             ".cs" => "C#",
             ".vbhtml" => "Razor (VB)",
             ".cshtml" or ".razor" => "Razor (C#)",
-            ".bas" or ".qb" when Features.LegacyBasic => "QuickBASIC",
             ".html" or ".htm" => "HTML",
             ".css" => "CSS",
             ".js" => "JavaScript",
@@ -2128,26 +2072,6 @@ public partial class MainWindow : Window
         // Output, so Output is brought to the front before anything is said.
         ShowTool(_factory.Output);
 
-        // A QuickBASIC program is debugged by interpreting its source, so
-        // there is nothing to build first: the file itself is what runs.
-        if (Features.LegacyBasic
-            && ViewModel.ActiveDocument is { FilePath: var path }
-            && Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase))
-        {
-            // Saved first: the interpreter reads the file from disk, and
-            // debugging text the user has since changed would step through a
-            // different program than the one on screen.
-            await ViewModel.ActiveDocument.SaveAsync();
-
-            _debugTarget = Path.GetFileName(path);
-            ViewModel.WriteOutput($"[debug] {Localizer.Get(StringKeys.DebugStarting, _debugTarget)}");
-            ShowStartingBanner();
-
-            await _debug.StartAsync(path, Path.GetDirectoryName(path));
-            ShowDebugState();
-            return;
-        }
-
         // Before anything builds: with the program already running from an
         // earlier F5 (no debug adapter installed) a build would only fail on
         // the locked output, or clear the Problems list for nothing.
@@ -2875,12 +2799,10 @@ public partial class MainWindow : Window
     {
         if (ActingDocument is not { } document) return;
 
-        var languages = new List<string> { "Visual Basic", "C#" };
-        if (Features.LegacyBasic) languages.Add("QuickBASIC");
-        languages.Add(Localizer.Get(StringKeys.LanguagePlainText));
+        string[] languages = ["Visual Basic", "C#", Localizer.Get(StringKeys.LanguagePlainText)];
 
         var chosen = await AskForChoiceAsync(
-            Localizer.Get(StringKeys.LanguageTitle), Localizer.Get(StringKeys.LanguagePrompt), [.. languages]);
+            Localizer.Get(StringKeys.LanguageTitle), Localizer.Get(StringKeys.LanguagePrompt), languages);
 
         if (chosen is not { Length: > 0 }) return;
 
@@ -5734,7 +5656,7 @@ public partial class MainWindow : Window
         // Save"d while solution and tabs stayed untouched) and not after a
         // solution was already generated on disk (cancelling the prompt
         // then left it there, unopened — critical-review finding).
-        var dialog = new NewSolutionDialog(Features);
+        var dialog = new NewSolutionDialog();
         var parameters = await dialog.ShowDialog<NewSolutionParameters?>(this);
         if (parameters is null) return;
 

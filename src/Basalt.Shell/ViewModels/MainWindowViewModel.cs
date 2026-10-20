@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Basalt.Core.Features;
 using Basalt.Core.Model;
 using Basalt.Core.Localization;
 using Basalt.Core.Settings;
@@ -31,9 +30,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// opened once and both code languages read from that one workspace.
     /// </summary>
     public LanguageRegistry Languages { get; }
-
-    /// <summary>What this build offers the user; see <see cref="IdeFeatures"/>.</summary>
-    public IdeFeatures Features { get; }
 
     private GitSourceControlService? _git;
 
@@ -75,18 +71,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>The generation Stop most recently asked to end, or none.</summary>
     private int _stoppedRunGeneration = -1;
 
-    public MainWindowViewModel() : this(IdeFeatures.Default) { }
-
-    /// <summary>
-    /// The view model with the features the window was built with. What the
-    /// user is offered follows these, and the language catalogue is built from them.
-    /// </summary>
-    public MainWindowViewModel(IdeFeatures features)
+    public MainWindowViewModel()
     {
-        Features = features;
-        Explorer = new SolutionExplorerViewModel(features);
+        Explorer = new SolutionExplorerViewModel();
         ShareCompatibilitySession();
-        Languages = LanguageCatalog.CreateDefault(_languageService, _formattingService, features);
+        Languages = LanguageCatalog.CreateDefault(_languageService, _formattingService);
 
         _buildService.OutputReceived += (_, line) => AppendOutput(line);
         Diagnostics.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ErrorSummary));
@@ -165,66 +154,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// store, and the model has no business writing to disk.
     /// </summary>
     public event EventHandler<(string Path, bool IsSolution)>? Opened;
-
-    /// <summary>
-    /// What a designer edit should leave in the document.
-    /// </summary>
-    /// <remarks>
-    /// For a .frm, the form's own text with the changed positions written into
-    /// it — never the markup. Writing XAML into a .frm destroys it, and the
-    /// file is the one thing this whole approach promises not to touch.
-    ///
-    /// The original is edited rather than regenerated because a .frm holds
-    /// more than the converter understands: fonts, an OCX's property bag, the
-    /// .frx offsets pointing at binary beside it. All of that survives by
-    /// never being written.
-    /// </remarks>
-    private static string WriteBack(EditorDocumentViewModel document, DesignerSession session)
-    {
-        var markup = session.Document.ToXaml();
-
-        if (document.FilePath is not { } path
-            || !path.EndsWith(".frm", StringComparison.OrdinalIgnoreCase))
-            return markup;
-
-        try
-        {
-            return Basalt.Vb6.AxamlToForm.Apply(document.Text, markup);
-        }
-        catch (Exception)
-        {
-            // The form as it was. A failure here would otherwise replace a
-            // Visual Basic 6 form with Avalonia markup, which is not a change
-            // anybody could undo.
-            return document.Text;
-        }
-    }
-
-    /// <summary>
-    /// Turns a Visual Basic 6 project into one this IDE can open.
-    /// </summary>
-    /// <remarks>
-    /// Written beside the .vbp rather than over it. What could not be brought
-    /// over — a control from an OCX this machine does not have — is put in the
-    /// output window, because a conversion that quietly leaves something out
-    /// is found later and by accident.
-    /// </remarks>
-    private string ConvertVisualBasic6Project(string vbpPath)
-    {
-        var result = Basalt.Vb6.ProjectConversion.Convert(vbpPath);
-
-        AppendOutput($"[vb6] {Path.GetFileName(vbpPath)} -> {Path.GetFileName(result.ProjectPath)}");
-
-        foreach (var source in result.Sources)
-            AppendOutput($"[vb6] {source}");
-
-        foreach (var ocx in result.MissingObjects)
-            AppendOutput(
-                $"[warning] {ocx} is not available here. Controls from it open " +
-                "as placeholders.");
-
-        return result.ProjectPath;
-    }
 
     /// <summary>
     /// What was open, so it can be put back next time.
@@ -377,11 +306,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public async Task OpenSolutionAsync(string path)
     {
-        // A Visual Basic 6 project is refused while the legacy switch is off,
-        // before anything is closed: the solution being used stays open.
-        if (!Features.LegacyBasic && Path.GetExtension(path).Equals(".vbp", StringComparison.OrdinalIgnoreCase))
+        // Refused before anything is closed: a file that is not a solution or a project (an old Recent entry,
+        // a path given on the command line) would otherwise close the solution in use, land in Recent as a
+        // solution and only then fail to load.
+        if (!SolutionFile.IsOpenable(path))
         {
-            StatusMessage = Localizer.Get(StringKeys.StatusOpenFailed, Path.GetFileName(path));
+            StatusMessage = Localizer.Get(StringKeys.StatusNotSolutionOrProject, Path.GetFileName(path));
             return;
         }
 
@@ -402,20 +332,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         StatusMessage = Localizer.Get(StringKeys.StatusOpening, Path.GetFileName(path));
         try
         {
-            // A Visual Basic 6 project is opened by writing a .NET one beside
-            // it and opening that: from there it is an ordinary project, with
-            // the IntelliSense and the debugger that already work. The .frm
-            // and .bas files are left exactly as Visual Basic 6 wrote them and
-            // are read during the build.
-            if (Path.GetExtension(path).Equals(".vbp", StringComparison.OrdinalIgnoreCase))
-                path = ConvertVisualBasic6Project(path);
-
-            // A single source file that another language claims (QuickBASIC
-            // today) is not a project MSBuild can load. It is opened as a
-            // document and Roslyn is told nothing about it; see
-            // MainWindowViewModel.SourceFiles.cs for how it is run.
-            var sourceFileLanguage = RoutedProviderFor(path);
-
             // Read once, off the interface thread: the solution file, each of
             // its project files, and the launch settings an older IDE left in
             // Properties/. The explorer then reuses the parsed solution file.
@@ -434,10 +350,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // Also makes this the solution Windows desktop projects are
             // retargeted for (see Compatibility).
-            if (sourceFileLanguage is null)
-                await _languageService.OpenSolutionAsync(path).ConfigureAwait(true);
-            else
-                await _languageService.CloseSolutionAsync().ConfigureAwait(true);
+            await _languageService.OpenSolutionAsync(path).ConfigureAwait(true);
 
             foreach (var warning in _languageService.LoadWarnings) AppendOutput($"[warning] {warning}");
             await ReportMissingWindowsDesktopSourcesAsync(path).ConfigureAwait(true);
@@ -449,13 +362,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if ((SolutionUserSessionStore.Read(path)
                  ?? LoadSettings?.Invoke().Session.For(path)) is { } remembered)
                 await RestoreSessionAsync(remembered).ConfigureAwait(true);
-
-            // The source file is what the user opened, so it is the document
-            // in front; OpenFileAsync leaves it alone when a restored tab has
-            // it already.
-            if (sourceFileLanguage is not null)
-                await OpenFileAsync(path).ConfigureAwait(true);
-
 
             // Guarded: opening a solution runs in the background from the
             // moment the window loads, and nothing else waits for it. By the
@@ -637,11 +543,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!document.OpenInDesigner) return null;
         if (document.FilePath.EndsWith(".Designer.vb", StringComparison.OrdinalIgnoreCase)) return null;
 
-        // A Visual Basic 6 form is edited as text while the legacy switch is
-        // off: the designer would otherwise try to read it as markup.
-        if (!Features.LegacyBasic && document.FilePath.EndsWith(".frm", StringComparison.OrdinalIgnoreCase))
-            return null;
-
         if (_designerSessions.ContainsKey(document)
             && (!_designerSessionText.TryGetValue(document, out var lastSynced)
                 || !string.Equals(document.Text, lastSynced, StringComparison.Ordinal)))
@@ -657,19 +558,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             try
             {
-                // A Visual Basic 6 form is read and turned into the markup the
-                // designer works on. Its controls carry Canvas.Left and
-                // Canvas.Top, which is what a .frm is: everything positioned
-                // absolutely and staying where it was put.
-                var markup = document.FilePath is { } path
-                    && path.EndsWith(".frm", StringComparison.OrdinalIgnoreCase)
-                        ? Basalt.Vb6.FormToAxaml.Convert(
-                            Basalt.Vb6.FormFile.Parse(document.Text),
-                            Path.GetFileNameWithoutExtension(path))
-                        : document.Text;
-
                 session = new DesignerSession(
-                    XamlDocument.Parse(markup, document.FilePath), language);
+                    XamlDocument.Parse(document.Text, document.FilePath), language);
             }
             catch (System.Xml.XmlException ex)
             {
@@ -691,7 +581,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             // against it instead of re-serialising (see _designerSessionText).
             session.DocumentModified += (_, _) =>
             {
-                document.Text = WriteBack(document, session);
+                document.Text = session.Document.ToXaml();
                 _designerSessionText[document] = document.Text;
             };
 
@@ -748,8 +638,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         // In the designer the source of truth is the XAML document, not the
         // tab's text: it must be realigned before writing to disk. Through the
-        // same path as an edit, because this is the one that reaches the file
-        // — writing markup here would leave Avalonia XAML in a .frm.
+        // same path as an edit, because this is the one that reaches the file.
         //
         // Looked up per document, not through ActiveDesigner: that only
         // describes whichever document is active, and Save All walks every
@@ -764,7 +653,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (_designerSessionText.TryGetValue(document, out var produced) && produced == document.Text)
             {
-                document.Text = WriteBack(document, session);
+                document.Text = session.Document.ToXaml();
                 _designerSessionText[document] = document.Text;
             }
             else
@@ -1400,8 +1289,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>
     /// What the symbol at a position is, in the shape every language fills.
     ///
-    /// Asked of the language that owns the file rather than of Roslyn: a
-    /// QuickBASIC file has no compilation and still has something to say.
+    /// Asked of the language that owns the file rather than of Roslyn, so a
+    /// language with no compilation still has something to say.
     /// </summary>
     public async Task<Basalt.Extensibility.SymbolDescription?> DescribeSymbolAsync(
         string filePath, int offset, string currentText)
@@ -1616,9 +1505,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        // A single-file program is not owned by the run service, so the run
-        // service's Dispose does not end it: closing the IDE would orphan it.
-        StopSourceFileRun();
         EndHotReload();
 
         _languageService.Dispose();

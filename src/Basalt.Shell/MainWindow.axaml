@@ -229,9 +229,9 @@
               a StackPanel measures each child with infinite available width,
               so the inner TextBlock's TextWrapping="Wrap" had no width to
               wrap within and the description's last words were clipped at
-              the button's right edge instead ("…QuickBASIC p"). The Grid's
-              "*" column gives the text an actual width to wrap inside, and
-              the button grows taller to fit.
+              the button's right edge instead. The Grid's "*" column gives the
+              text an actual width to wrap inside, and the button grows taller
+              to fit.
             -->
             <Button x:Name="WelcomeNewProjectButton" Classes="primary"
                     Click="OnNewSolutionClick" HorizontalAlignment="Stretch"
@@ -242,6 +242,7 @@
                   <TextBlock Text="{l:LocalizedString Welcome_NewProject}" FontWeight="SemiBold" />
                   <!-- Full strength: dimmed white on the accent blue fell below 4.5:1. -->
                   <TextBlock x:Name="WelcomeNewProjectDescription"
+                             Text="{l:LocalizedString Welcome_NewProject_Description}"
                              FontSize="11" TextWrapping="Wrap"
                              MinHeight="28" />
                 </StackPanel>
@@ -256,6 +257,7 @@
                 <StackPanel Grid.Column="2" Spacing="2">
                   <TextBlock Text="{l:LocalizedString Welcome_OpenProject}" FontWeight="SemiBold" />
                   <TextBlock x:Name="WelcomeOpenProjectDescription"
+                             Text="{l:LocalizedString Welcome_OpenProject_Description}"
                              FontSize="11" Opacity="0.75" TextWrapping="Wrap"
                              MinHeight="28" />
                 </StackPanel>

@@ -700,6 +700,10 @@ public sealed class SolutionExplorerCommandTests
             int reference, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Basalt.Core.Services.VariableValue>>([]);
 
+        public Task<Basalt.Core.Services.ReplEvaluation> EvaluateReplAsync(
+            string text, bool isExpression, int frameIndex, CancellationToken ct = default) =>
+            Task.FromResult(new Basalt.Core.Services.ReplEvaluation(false, ""));
+
         public void Dispose() { }
     }
 

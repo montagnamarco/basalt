@@ -39,7 +39,7 @@ public sealed partial class MainWindowViewModel
     {
         var deadline = DateTime.UtcNow + RestartStopTimeout;
 
-        while (_runService.IsRunning || ConsoleRunIsRunning || _sourceFileProcess is { HasExited: false })
+        while (_runService.IsRunning || ConsoleRunIsRunning)
         {
             if (DateTime.UtcNow >= deadline) return false;
 

@@ -4,7 +4,6 @@
     <ProjectReference Include="..\Basalt.Core\Basalt.Core.csproj" />
     <ProjectReference Include="..\Basalt.Extensibility\Basalt.Extensibility.csproj" />
     <ProjectReference Include="..\Basalt.Razor.Vb\Basalt.Razor.Vb.csproj" />
-    <ProjectReference Include="..\Basalt.QuickBasic\Basalt.QuickBasic.csproj" />
   </ItemGroup>
 
   <ItemGroup>

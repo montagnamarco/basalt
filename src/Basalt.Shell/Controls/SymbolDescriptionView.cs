@@ -11,9 +11,9 @@ namespace Basalt.Shell.Controls;
 /// Draws what the IDE knows about a symbol.
 ///
 /// One control for every language: it is handed a description and never asks
-/// where it came from. Visual Basic fills that description from Roslyn and
-/// QuickBASIC from a table of intrinsics, and both look the same here — which
-/// is the whole point of describing symbols in a shape no language owns.
+/// where it came from. Visual Basic fills that description from Roslyn, and
+/// any other language fills it from what it has — which is the whole point of
+/// describing symbols in a shape no language owns.
 /// </summary>
 public sealed class SymbolDescriptionView : UserControl
 {

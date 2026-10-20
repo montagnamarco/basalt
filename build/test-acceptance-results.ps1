@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
   <Results>
     <UnitTestResult testName="A" outcome="Passed" />
-    <UnitTestResult testName="B" outcome="NotExecuted"><Output><ErrorInfo><Message>clang missing</Message></ErrorInfo></Output></UnitTestResult>
+    <UnitTestResult testName="B" outcome="NotExecuted"><Output><ErrorInfo><Message>netcoredbg missing</Message></ErrorInfo></Output></UnitTestResult>
   </Results>
   <ResultSummary><Counters total="2" executed="1" passed="1" failed="0" notExecuted="0" /></ResultSummary>
 </TestRun>

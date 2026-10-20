@@ -243,10 +243,8 @@
   <data name="Welcome_GetStarted" xml:space="preserve"><value>Get started</value></data>
   <data name="Welcome_NewProject" xml:space="preserve"><value>New Project…</value></data>
   <data name="Welcome_NewProject_Description" xml:space="preserve"><value>Create a Windows Forms, Avalonia or web project from a template.</value></data>
-  <data name="Welcome_NewProject_Description_LegacyBasic" xml:space="preserve"><value>Create a Windows Forms, Avalonia, web or QuickBASIC project from a template.</value></data>
   <data name="Welcome_OpenProject" xml:space="preserve"><value>Open Project or Solution…</value></data>
   <data name="Welcome_OpenProject_Description" xml:space="preserve"><value>Open an existing .slnx, .vbproj or .csproj project.</value></data>
-  <data name="Welcome_OpenProject_Description_LegacyBasic" xml:space="preserve"><value>Open an existing .slnx, .vbproj, .csproj or Visual Basic 6 project.</value></data>
   <data name="Welcome_Recent_Missing" xml:space="preserve"><value>{0} is no longer on disk, so it has been taken off the recent list.</value></data>
 
   <!-- New Solution dialog -->
@@ -266,8 +264,6 @@
 
   <!-- New Solution dialog: the tree's dialects and categories -->
   <data name="NewSolution_Dialect_VisualBasicNet" xml:space="preserve"><value>Visual Basic .NET</value></data>
-  <data name="NewSolution_Dialect_VisualBasic6" xml:space="preserve"><value>Visual Basic 6</value></data>
-  <data name="NewSolution_Dialect_QuickBasic" xml:space="preserve"><value>QuickBASIC</value></data>
   <data name="NewSolution_Category_WindowsDesktop" xml:space="preserve"><value>Windows Desktop</value></data>
   <data name="NewSolution_Category_Web" xml:space="preserve"><value>Web</value></data>
 
@@ -282,8 +278,6 @@
   <data name="NewSolution_Target_RazorPages" xml:space="preserve"><value>.NET 10 • ASP.NET Core</value></data>
   <data name="NewSolution_Target_Mvc" xml:space="preserve"><value>.NET 10 • ASP.NET Core</value></data>
   <data name="NewSolution_Target_Blazor" xml:space="preserve"><value>.NET 10 • ASP.NET Core</value></data>
-  <data name="NewSolution_Target_VisualBasic6" xml:space="preserve"><value>Visual Basic 6 • Windows (opens here and in Visual Basic 6)</value></data>
-  <data name="NewSolution_Target_QuickBasic" xml:space="preserve"><value>QuickBASIC • compiled to a native executable</value></data>
 
   <!-- Project templates -->
   <data name="Template_AvaloniaApp" xml:space="preserve"><value>Avalonia Application</value></data>
@@ -329,6 +323,7 @@
   <data name="Status_Opening" xml:space="preserve"><value>Opening {0}…</value></data>
   <data name="Status_Opened" xml:space="preserve"><value>Opened {0}</value></data>
   <data name="Status_OpenFailed" xml:space="preserve"><value>Could not open: {0}</value></data>
+  <data name="Status_NotSolutionOrProject" xml:space="preserve"><value>{0} is not a solution or a project.</value></data>
   <data name="Status_Saved" xml:space="preserve"><value>Saved {0}</value></data>
   <data name="Status_Building" xml:space="preserve"><value>Building…</value></data>
   <data name="Status_BuildSucceeded" xml:space="preserve"><value>Build succeeded in {0:F1}s ({1} warnings)</value></data>
@@ -405,10 +400,6 @@
   <data name="Template_TestProject_Description" xml:space="preserve"><value>Unit tests with xunit, discovered and run from the test window.</value></data>
   <data name="Template_WebApp" xml:space="preserve"><value>Web Application</value></data>
   <data name="Template_WebApp_Description" xml:space="preserve"><value>Minimal web application serving one page.</value></data>
-  <data name="Template_VisualBasic6" xml:space="preserve"><value>Standard EXE</value></data>
-  <data name="Template_VisualBasic6_Description" xml:space="preserve"><value>A .vbp and a .frm compatible with Visual Basic 6.</value></data>
-  <data name="Template_QuickBasic" xml:space="preserve"><value>QuickBASIC Program</value></data>
-  <data name="Template_QuickBasic_Description" xml:space="preserve"><value>Classic BASIC compiled to a native executable.</value></data>
   <data name="WinFormsDesigner_Toolbox" xml:space="preserve"><value>Toolbox — double-click to add</value></data>
   <data name="WinFormsDesigner_Properties" xml:space="preserve"><value>Properties</value></data>
   <data name="WinFormsDesigner_PreviewProblems" xml:space="preserve"><value>Some expressions cannot be previewed and are preserved: {0}</value></data>
@@ -1079,7 +1070,7 @@
   <data name="ProjectProperties_TrimUnusedCode" xml:space="preserve"><value>Trim unused code</value></data>
   <!-- About window -->
   <data name="About_Version" xml:space="preserve"><value>Version {0}</value></data>
-  <data name="About_Description" xml:space="preserve"><value>An IDE for Visual Basic and the Basic dialects, on macOS, Windows and Linux.</value></data>
+  <data name="About_Description" xml:space="preserve"><value>An IDE for Visual Basic .NET, on macOS, Windows and Linux.</value></data>
   <data name="About_Licence" xml:space="preserve"><value>MIT licence</value></data>
   <data name="About_CopyDetails" xml:space="preserve"><value>Copy details</value></data>
   <!-- Change Signature dialog -->
@@ -1115,7 +1106,6 @@
   <data name="Debug_OutputException" xml:space="preserve"><value>[debug] Stopped on an unhandled exception: {0}</value></data>
   <data name="Debug_Exited" xml:space="preserve"><value>{0} exited with code {1}.</value></data>
   <data name="Debug_TheProgram" xml:space="preserve"><value>The program</value></data>
-  <data name="Debug_InputOnInterfaceThread" xml:space="preserve"><value>A program asked for input from the interface thread, which cannot be answered without stopping it.</value></data>
   <!-- MainWindow: refactoring prompts -->
   <data name="Refactor_ExtractPartial_Title" xml:space="preserve"><value>Extract to Partial View</value></data>
   <data name="Refactor_ExtractPartial_Prompt" xml:space="preserve"><value>Name the partial:</value></data>
@@ -1232,13 +1222,11 @@
   <!-- Designer problems -->
   <data name="Designer_CannotShowAt" xml:space="preserve"><value>This file cannot be shown in the designer: {0} (line {1}, column {2})</value></data>
   <data name="Designer_CannotShowMessage" xml:space="preserve"><value>This file cannot be shown in the designer: {0}</value></data>
-  <data name="Designer_OcxPlaceholders" xml:space="preserve"><value>{0} is not available here. Controls from it open as placeholders.</value></data>
   <data name="Debug_AdapterNotFound" xml:space="preserve"><value>The debugger (netcoredbg) was not found, so there is nothing to debug with. Put a copy in {0}, or on the PATH, or point BASALT_NETCOREDBG at it. Run without debugging works meanwhile.</value></data>
   <!-- Change Signature: the preview row for a new parameter -->
   <data name="ChangeSignature_NewParameter" xml:space="preserve"><value>{0} As {1}   (new, passing {2})</value></data>
   <!-- Code editor and Output messages -->
   <data name="Editor_Copied" xml:space="preserve"><value>Copied {0}</value></data>
-  <data name="Input_Title" xml:space="preserve"><value>Input</value></data>
   <data name="BreakpointCondition_Title" xml:space="preserve"><value>Breakpoint — {0}:{1}</value></data>
   <!-- Theme names shown in Settings -->
   <data name="Theme_Light" xml:space="preserve"><value>Light</value></data>

@@ -192,7 +192,7 @@ public sealed class UserJourneyGitTests : IDisposable
 
     /// <summary>
     /// A file saved by something other than Save or Save All - the designer writing a form's code
-    /// when an event is wired, a QuickBASIC run saving first - shows in Git Changes all the same.
+    /// when an event is wired - shows in Git Changes all the same.
     /// </summary>
     [Avalonia.Headless.XUnit.AvaloniaFact]
     public async Task AFileSavedOutsideTheSaveCommandsStillListsInGitChanges()

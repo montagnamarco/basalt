@@ -115,7 +115,6 @@ Claude IDs and agents apply only in Claude Code.
 | Planning, handing off, recording evidence | [Workflow templates](docs/agent-workflow.md) |
 | Razor for VB language, packages, templates | [README.md](README.md) sections on `.vbhtml`, Blazor, `.vbpage` |
 | Editor extensions state | `extensions/README.md` and each extension's README |
-| QuickBASIC cross-compiling | `src/Basalt.QuickBasic/CROSS-COMPILING.md` |
 
 ## Checks and local work
 
@@ -136,4 +135,4 @@ Claude IDs and agents apply only in Claude Code.
   Visual Studio: needs the "Visual Studio extension development" workload.
 - Choose checks from the change; instruction-only edits need reference checks,
   not the suite. The suite must stay green on Windows, macOS and Linux: guard
-  Unix-only behaviour (PTY, `file`, clang cross-compiling) explicitly.
+  Unix-only behaviour (PTY, `file`) explicitly.

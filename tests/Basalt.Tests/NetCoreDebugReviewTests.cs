@@ -490,7 +490,7 @@ public sealed class NetCoreDebugReviewTests : IDisposable
         await session.StartWithAsync(new NetCoreDebugService(() => old), "/app/App.dll", "/app");
         await session.StartWithAsync(new NetCoreDebugService(() => current), "/app/App.dll", "/app");
 
-        // The first service reports late, as the interpreter does from its own thread.
+        // The first service reports late, as a late exit from its own thread does.
         old.Raise("process", new JsonObject());
         old.Raise("exited", new JsonObject { ["exitCode"] = 0 });
 

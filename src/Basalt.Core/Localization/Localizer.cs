@@ -198,10 +198,8 @@ public static class StringKeys
     public const string WelcomeGetStarted = "Welcome_GetStarted";
     public const string WelcomeNewProject = "Welcome_NewProject";
     public const string WelcomeNewProjectDescription = "Welcome_NewProject_Description";
-    public const string WelcomeNewProjectDescriptionLegacyBasic = "Welcome_NewProject_Description_LegacyBasic";
     public const string WelcomeOpenProject = "Welcome_OpenProject";
     public const string WelcomeOpenProjectDescription = "Welcome_OpenProject_Description";
-    public const string WelcomeOpenProjectDescriptionLegacyBasic = "Welcome_OpenProject_Description_LegacyBasic";
     public const string WelcomeRecentMissing = "Welcome_Recent_Missing";
 
     public const string ExplorerShowAllFiles = "Explorer_ShowAllFiles";
@@ -380,16 +378,10 @@ public static class StringKeys
     public const string TemplateTestProjectDescription = "Template_TestProject_Description";
     public const string TemplateWebApp = "Template_WebApp";
     public const string TemplateWebAppDescription = "Template_WebApp_Description";
-    public const string TemplateVisualBasic6 = "Template_VisualBasic6";
-    public const string TemplateVisualBasic6Description = "Template_VisualBasic6_Description";
-    public const string TemplateQuickBasic = "Template_QuickBasic";
-    public const string TemplateQuickBasicDescription = "Template_QuickBasic_Description";
 
-    // The New Solution window's tree: three dialects, Visual Basic .NET split
+    // The New Solution window's tree: Visual Basic .NET, split
     // into categories, each leaf naming the one project template it creates.
     public const string NewSolutionDialectVisualBasicNet = "NewSolution_Dialect_VisualBasicNet";
-    public const string NewSolutionDialectVisualBasic6 = "NewSolution_Dialect_VisualBasic6";
-    public const string NewSolutionDialectQuickBasic = "NewSolution_Dialect_QuickBasic";
     public const string NewSolutionCategoryWindowsDesktop = "NewSolution_Category_WindowsDesktop";
     public const string NewSolutionCategoryWeb = "NewSolution_Category_Web";
 
@@ -405,8 +397,6 @@ public static class StringKeys
     public const string NewSolutionTargetRazorPages = "NewSolution_Target_RazorPages";
     public const string NewSolutionTargetMvc = "NewSolution_Target_Mvc";
     public const string NewSolutionTargetBlazor = "NewSolution_Target_Blazor";
-    public const string NewSolutionTargetVisualBasic6 = "NewSolution_Target_VisualBasic6";
-    public const string NewSolutionTargetQuickBasic = "NewSolution_Target_QuickBasic";
 
     public const string NewSolutionSolutionName = "NewSolution_SolutionName";
     public const string NewSolutionPlaceInSameDirectory = "NewSolution_PlaceInSameDirectory";
@@ -434,6 +424,7 @@ public static class StringKeys
     public const string StatusOpening = "Status_Opening";
     public const string StatusOpened = "Status_Opened";
     public const string StatusOpenFailed = "Status_OpenFailed";
+    public const string StatusNotSolutionOrProject = "Status_NotSolutionOrProject";
     public const string StatusSaved = "Status_Saved";
     public const string StatusBuilding = "Status_Building";
     public const string StatusBuildSucceeded = "Status_BuildSucceeded";
@@ -1153,7 +1144,6 @@ public static class StringKeys
     public const string DebugAttachTimedOut = "Debug_AttachTimedOut";
     public const string DebugExited = "Debug_Exited";
     public const string DebugTheProgram = "Debug_TheProgram";
-    public const string DebugInputOnInterfaceThread = "Debug_InputOnInterfaceThread";
     // MainWindow: refactoring prompts
     public const string RefactorExtractPartialTitle = "Refactor_ExtractPartial_Title";
     public const string RefactorExtractPartialPrompt = "Refactor_ExtractPartial_Prompt";
@@ -1271,14 +1261,12 @@ public static class StringKeys
     // Designer problems
     public const string DesignerCannotShowAt = "Designer_CannotShowAt";
     public const string DesignerCannotShowMessage = "Designer_CannotShowMessage";
-    public const string DesignerOcxPlaceholders = "Designer_OcxPlaceholders";
     public const string DebugAdapterNotFound = "Debug_AdapterNotFound";
 
     // Change Signature: the preview row for a new parameter
     public const string ChangeSignatureNewParameter = "ChangeSignature_NewParameter";
     // Code editor and Output messages
     public const string EditorCopied = "Editor_Copied";
-    public const string InputTitle = "Input_Title";
     public const string BreakpointConditionTitle = "BreakpointCondition_Title";
     // Theme names shown in Settings
     public const string ThemeLight = "Theme_Light";

@@ -3,7 +3,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
-using Basalt.Core.Features;
 using Basalt.Designer;
 using Basalt.Shell;
 
@@ -16,17 +15,15 @@ namespace Basalt.Tests;
 public sealed class NewSolutionDialogTreeTests
 {
     [AvaloniaFact]
-    public void TheTreeShowsTheThreeDialectsWithTheirLeaves()
+    public void TheTreeShowsTheDialectWithItsLeaves()
     {
-        var dialog = new NewSolutionDialog(new IdeFeatures { LegacyBasic = true });
+        var dialog = new NewSolutionDialog();
         var tree = dialog.FindControl<TreeView>("TemplateTree")!;
 
         var dialects = tree.ItemsSource!.OfType<TreeViewItem>()
             .Select(i => (i.Header as TextBlock)?.Text).ToList();
 
-        Assert.Contains("Visual Basic .NET", dialects);
-        Assert.Contains("Visual Basic 6", dialects);
-        Assert.Contains("QuickBASIC", dialects);
+        Assert.Equal(["Visual Basic .NET"], dialects);
 
         // Every ProjectTemplate the generator supports is reachable as a leaf.
         var leaves = Flatten(tree.ItemsSource).Select(LeafTemplate).Where(t => t is not null).ToList();
@@ -39,8 +36,8 @@ public sealed class NewSolutionDialogTreeTests
     {
         var dialog = new NewSolutionDialog();
 
-        // Windows Forms Application is the default selection already (the
-        // VB6 spirit): nothing needs to be selected in the tree.
+        // Windows Forms Application is the default selection already:
+        // nothing needs to be selected in the tree.
         dialog.FindControl<TextBox>("NameBox")!.Text = "MyApp";
         dialog.FindControl<TextBox>("PathBox")!.Text =
             Path.Combine(Path.GetTempPath(), "basalt-newsolution-" + Guid.NewGuid().ToString("N"));

@@ -105,10 +105,9 @@ public sealed class AiConversation
     /// on, so nothing that varies (date, file, user) may ever be added here.
     /// </summary>
     public const string SystemPrompt =
-        "You are the assistant built into Basalt, an IDE for Visual Basic .NET and the other Basic "
-      + "dialects (also C#, WinForms, Avalonia and Razor for Visual Basic: .vbhtml, .vbrazor and .vbpage "
-      + "files), running on macOS, Windows and Linux. Answer in Visual Basic unless the user's code is "
-      + "in another language. Be brief.\n\n"
+        "You are the assistant built into Basalt, an IDE for Visual Basic .NET (with WinForms, Avalonia "
+      + "and Razor for Visual Basic: .vbhtml, .vbrazor and .vbpage files), running on macOS, Windows and "
+      + "Linux. Answer in Visual Basic unless the user's code is in another language. Be brief.\n\n"
       + "You can look at the user's solution with tools: list_files, read_file, search_text, "
       + "find_symbol and get_diagnostics. Use them rather than guessing, and rather than asking the "
       + "user to paste code; the active file and selection are named in the context, and the rest you fetch. "

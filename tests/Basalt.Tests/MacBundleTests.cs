@@ -62,8 +62,7 @@ public class MacBundleTests
         foreach (var extension in new[] { "vb", "vbhtml", "slnx" })
             Assert.Contains($"<string>{extension}</string>", text, StringComparison.Ordinal);
 
-        // QuickBASIC is hidden behind IdeFeatures.LegacyBasic, off by default, and
-        // the bundle cannot follow a switch: Finder must not offer Basalt for a .bas.
+        // QuickBASIC was removed: Finder must not offer Basalt for a .bas.
         Assert.DoesNotContain("<string>bas</string>", text, StringComparison.Ordinal);
     }
 

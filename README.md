@@ -44,7 +44,6 @@ Everything is MIT licensed.
 - [`.vbpage` pages: Classic ASP, modernised](#vbpage-pages-classic-asp-modernised)
 - [IDE support for `.vbhtml`](#ide-support-for-vbhtml)
 - [Project templates](#project-templates)
-- [QuickBASIC, for the fun of it](#quickbasic-for-the-fun-of-it)
 - [Building the packages and the extensions](#building-the-packages-and-the-extensions)
 - [Repository layout](#repository-layout)
 - [Design decisions](#design-decisions)
@@ -383,7 +382,7 @@ use another file).
 
 Only for the packages and extensions, not for the IDE: Node.js 20 or later (VS
 Code extension), JDK 21 (Rider plugin), the Visual Studio extension development
-workload (Visual Studio extension), clang (the QuickBASIC native tests).
+workload (Visual Studio extension).
 
 ### How Basalt finds netcoredbg
 
@@ -597,9 +596,6 @@ Format Document is Ctrl+Shift+I and works.
 - **Refactorings** work on Visual Basic projects.
 - **No installer or release.** Build from source; macOS has a bundle script.
 - **Packages are not on nuget.org.** See Part II.
-- **Visual Basic 6 and QuickBASIC.** The code for both is in the repository, but
-  the IDE does not offer them (a build-time switch that is off by default, with
-  no setting for it). Treat them as experimental.
 - **Database client** lists the four providers above; other databases are
   "not supported yet".
 - **Extensions** for Rider, Visual Studio and VS Code have not been run end to
@@ -638,9 +634,6 @@ Windows and Linux in `~/.basalt/keys`.
 **Does the assistant send my code anywhere?** Only to the provider you chose
 (Claude, Gemini or ChatGPT), only when you ask, and with the open file and
 errors only if those switches are on. Inline suggestions are off by default.
-
-**Is there VB6 support?** Not in the IDE you get by default; see the
-limitations.
 
 **Are the packages on nuget.org?** Not yet. Part II explains how to build and
 use them locally.
@@ -1309,32 +1302,6 @@ a terminal works, and the resulting project opens and builds in Rider normally.
 
 ---
 
-## QuickBASIC, for the fun of it
-
-This one is here because it was enjoyable to write, not because anyone asked
-for it. Basalt is an IDE for Visual Basic *and its dialects*, and QuickBASIC is
-where the family started.
-
-It is a complete implementation all the same: a lexer, a parser, a symbol
-table, an interpreter for running a program straight from the editor, and a
-native compiler that translates to C and hands it to clang — so a `.bas` file
-becomes a real executable. Cross-compiling works too, and the test suite
-verifies it by building for the other architecture and reading back what
-`file` says about the result.
-
-`PRINT`, `INPUT`, `GOTO`, `GOSUB`, `DIM`, `WHILE`/`WEND`, `SELECT CASE`, `SUB`
-and `FUNCTION` are understood, with editor support alongside the rest.
-
-The IDE you get by default does not offer QuickBASIC (or Visual Basic 6): both
-sit behind a feature switch, `IdeFeatures.LegacyBasic` in `src/Basalt.Core`,
-that is off. The code behind it is unchanged, builds, and is tested; treat it as
-experimental.
-
-See [`src/Basalt.QuickBasic/CROSS-COMPILING.md`](src/Basalt.QuickBasic/CROSS-COMPILING.md)
-for which targets build out of the box and which need a sysroot first.
-
----
-
 ## Building the packages and the extensions
 
 Extensions need **Node 20+** (VS Code), **JDK 21** (Rider; the Gradle wrapper is
@@ -1445,7 +1412,6 @@ And the rest:
 
 | Path | |
 |---|---|
-| `src/Basalt.QuickBasic`, `src/Basalt.Vb6`, `src/Basalt.Vb6.Generator` | the QuickBASIC and Visual Basic 6 dialects: experimental and not offered by the IDE by default (see [`CROSS-COMPILING.md`](src/Basalt.QuickBasic/CROSS-COMPILING.md)) |
 | `tests/` | the test projects: `Basalt.Tests`, `Basalt.Web.Tests`, `Basalt.E2E.Tests` and the Drawing and Forms suites |
 | `build/` | setup, pack, bundle and acceptance scripts |
 

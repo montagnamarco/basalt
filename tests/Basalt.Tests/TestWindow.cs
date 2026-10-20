@@ -1,4 +1,3 @@
-using Basalt.Core.Features;
 using Basalt.Shell;
 
 namespace Basalt.Tests;
@@ -12,13 +11,9 @@ namespace Basalt.Tests;
 /// </summary>
 public sealed class TestWindow : IDisposable
 {
-    /// <param name="features">
-    /// What the window offers. Left out, it is what a user sees; a test of the
-    /// legacy Basic dialects passes <c>new IdeFeatures { LegacyBasic = true }</c>.
-    /// </param>
-    public TestWindow(string? solutionToOpen = null, IdeFeatures? features = null)
+    public TestWindow(string? solutionToOpen = null)
     {
-        Window = new MainWindow(solutionToOpen, null, features);
+        Window = new MainWindow(solutionToOpen, null);
         Window.Show();
     }
 

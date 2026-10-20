@@ -5,7 +5,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
-using Basalt.Core.Features;
 using Basalt.Core.Localization;
 using Basalt.Shell;
 using Basalt.Shell.Controls;
@@ -242,64 +241,5 @@ public sealed class UserJourneyLanguagesTests : IDisposable
         panel.Input.Text = "? 7 * 6";
         await panel.SubmitAsync();
         Assert.Contains("42", panel.TranscriptLines);
-    }
-
-    // ---- journey 3: QuickBASIC -------------------------------------------
-
-    /// <summary>
-    /// A .bas file opens in an editor that colours it: the QuickBASIC
-    /// language provider declares the Visual Basic definition, and the Shell
-    /// is the one that has to apply it, because no TextMate grammar covers
-    /// .bas.
-    /// </summary>
-    /// <remarks>
-    /// Before the fix nothing consulted <c>ISyntaxHighlightProvider.BuiltInDefinitionName</c>,
-    /// so the editor for a .bas file had no highlighting definition at all.
-    /// </remarks>
-    [AvaloniaFact]
-    public async Task AQuickBasicFileOpensWithItsKeywordsColoured()
-    {
-        var project = WriteVbConsoleProject("Module Program\n    Sub Main()\n    End Sub\nEnd Module\n");
-        var basPath = WriteFile(Path.Combine(_root, "game.bas"),
-            "DIM score AS INTEGER\nscore = 1\nPRINT score\nEND\n");
-
-        using var host = new TestWindow(project, new IdeFeatures { LegacyBasic = true });
-        await host.SettleAsync(10);
-        var w = host.Window;
-        var vm = (MainWindowViewModel)w.DataContext!;
-
-        await vm.OpenFileAsync(basPath);
-        await host.SettleAsync(5);
-
-        var editor = TextEditorFor(w, basPath);
-        Assert.Equal("VB", editor.SyntaxHighlighting?.Name);
-    }
-
-    /// <summary>
-    /// Debug > Start on an open QuickBASIC file interprets the file itself:
-    /// there is nothing to build, and what the program prints reaches the
-    /// Output panel.
-    /// </summary>
-    [AvaloniaFact]
-    public async Task StartingAnOpenQuickBasicFileRunsItsProgramThroughTheInterpreter()
-    {
-        var project = WriteVbConsoleProject("Module Program\n    Sub Main()\n    End Sub\nEnd Module\n");
-        var basPath = WriteFile(Path.Combine(_root, "hello.bas"), "PRINT \"basalt-quick\"\nEND\n");
-
-        using var host = new TestWindow(project, new IdeFeatures { LegacyBasic = true });
-        await host.SettleAsync(10);
-        var w = host.Window;
-        var vm = (MainWindowViewModel)w.DataContext!;
-
-        await vm.OpenFileAsync(basPath);
-        await host.SettleAsync(5);
-
-        InvokeMenu(w, L(StringKeys.MenuDebug), L(StringKeys.MenuDebugStart));
-
-        var printed = await WaitUntilAsync(host,
-            () => vm.BuildOutput.Any(line => line.Contains("basalt-quick", StringComparison.Ordinal)),
-            maxPasses: 600);
-
-        Assert.True(printed, "Debug > Start printed nothing. Output:\n" + string.Join("\n", vm.BuildOutput));
     }
 }

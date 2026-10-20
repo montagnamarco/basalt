@@ -395,6 +395,52 @@ public sealed class SaveChangesPromptTests
     }
 
     /// <summary>
+    /// A stale Recent entry that is not a solution or a project (an old .vbp)
+    /// is refused without asking: the prompt would offer Don't Save, which
+    /// discards the edit, for an open that never happens.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task OpeningAFileThatIsNotASolutionDoesNotAskToSave()
+    {
+        var root = Directory.CreateTempSubdirectory("basalt-saveprompt-notsolution-").FullName;
+        var project = WriteProject(root);
+        var file = Path.Combine(root, "M.vb");
+        File.WriteAllText(file, "Module M\nEnd Module\n");
+
+        var notSolution = Path.Combine(root, "Old.vbp");
+        File.WriteAllText(notSolution, "Type=Exe\n");
+
+        using var host = new TestWindow(project);
+        await host.SettleAsync(10);
+        var w = host.Window;
+        var vm = (MainWindowViewModel)w.DataContext!;
+        var before = vm.SolutionPath;
+
+        await vm.OpenFileAsync(file);
+        await host.SettleAsync(5);
+
+        vm.ActiveDocument!.Text += "\n' edited\n";
+
+        var opening = (Task)typeof(MainWindow)
+            .GetMethod("OpenSolutionAskingToSaveAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(w, [notSolution])!;
+
+        // Cancelled when it appears, so a regression fails on the assertion
+        // below instead of hanging on a dialog nobody answers.
+        var dialog = await WaitForDialogAsync(host);
+        if (dialog is not null)
+            ClickButton(dialog, b => b.IsCancel);
+
+        await opening;
+        await host.SettleAsync(5);
+
+        Assert.Null(dialog);
+        Assert.Equal(before, vm.SolutionPath);
+        Assert.Single(vm.OpenDocuments);
+        Assert.True(vm.OpenDocuments[0].IsModified);
+    }
+
+    /// <summary>
     /// Close All with two dirty documents asks once, in a single dialog
     /// that lists both — not one dialog per tab.
     /// </summary>

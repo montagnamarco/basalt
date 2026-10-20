@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using Basalt.Core.Localization;
 using Basalt.Shell.Docking;
 using Basalt.Shell.ViewModels;
+using Basalt.Workspace.Projects;
 using Dock.Model.Core.Events;
 
 namespace Basalt.Shell;
@@ -193,7 +194,14 @@ public partial class MainWindow
     /// <summary>Opens a solution or project once the current one may be left.</summary>
     private async Task OpenSolutionAskingToSaveAsync(string path)
     {
-        if (!await ConfirmLeavingSolutionAsync()) return;
+        // A file that is not a solution or a project is refused by the view
+        // model without closing anything, so asking first could only make the
+        // user save or discard edits for an open that will not happen.
+        if (SolutionFile.IsOpenable(path))
+        {
+            var mayLeave = await ConfirmLeavingSolutionAsync();
+            if (!mayLeave) return;
+        }
 
         await ViewModel.OpenSolutionAsync(path);
     }

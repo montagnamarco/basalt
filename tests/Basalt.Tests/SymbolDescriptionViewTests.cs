@@ -4,7 +4,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Basalt.Extensibility;
-using Basalt.QuickBasic;
 using Basalt.Shell.Controls;
 
 namespace Basalt.Tests;
@@ -13,8 +12,8 @@ namespace Basalt.Tests;
 /// The one control that draws a symbol, for every language.
 ///
 /// It is handed a description and never asks where it came from: these tests
-/// build descriptions by hand and from QuickBASIC, and the control cannot
-/// tell the difference.
+/// build descriptions by hand, and the control cannot tell where they came
+/// from.
 /// </summary>
 public class SymbolDescriptionViewTests
 {
@@ -151,29 +150,5 @@ public class SymbolDescriptionViewTests
             .Select(t => t.Text ?? ""));
 
         Assert.Contains("2 of 3", text, StringComparison.Ordinal);
-    }
-
-    [AvaloniaFact]
-    public async Task ItDrawsWhatQuickBasicGivesIt()
-    {
-        // The control is not told which language this came from.
-        var provider = new QuickBasicSymbolDescriptionProvider();
-
-        var text = "PRINT MID$(a$, 2, ";
-
-        var set = await provider.DescribeCallAsync(
-            new LanguageDocument("/p.bas", text), text.Length);
-
-        Assert.NotNull(set);
-
-        var view = Shown(new SymbolDescriptionView(set.Overloads[0], "1 of 1"));
-
-        var bold = RunsIn(view)
-            .Where(r => r.FontWeight == FontWeight.Bold)
-            .Select(r => r.Text ?? "")
-            .ToList();
-
-        // The third argument is the one being written.
-        Assert.Contains(bold, t => t.Contains("count", StringComparison.Ordinal));
     }
 }

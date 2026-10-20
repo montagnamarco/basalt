@@ -5,7 +5,7 @@ using Basalt.Workspace.Languages;
 namespace Basalt.Tests;
 
 /// <summary>
-/// Visual Basic filling the same shape QuickBASIC fills.
+/// Visual Basic filling the shared description shape.
 ///
 /// Built from Roslyn's display parts rather than from a formatted string: a
 /// tooltip has to know which run is the parameter being written, and a string

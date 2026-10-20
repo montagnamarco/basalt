@@ -3,7 +3,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
-using Basalt.Core.Features;
 using Basalt.Core.Localization;
 using Basalt.Core.Settings;
 using Basalt.Designer;
@@ -329,22 +328,20 @@ public sealed class UserJourneyItemsTests : IDisposable
     // ==================================================================
 
     // ------------------------------------------------------------------
-    // File > Open lists the QuickBASIC programs the language registry
-    // claims, so a lone .bas file that opens fine by the Recent list can be
-    // found from the dialog too. The projects and solutions it listed still are.
+    // File > Open offers the solutions and projects, first.
     // ------------------------------------------------------------------
     [AvaloniaFact]
-    public async Task FileOpenFilterListsTheQuickBasicExtensionsTheRegistryClaims()
+    public async Task FileOpenFilterListsTheSolutionAndProjectExtensions()
     {
-        using var host = new TestWindow(features: new IdeFeatures { LegacyBasic = true });
+        using var host = new TestWindow();
         await host.SettleAsync(10);
 
         var filters = host.Window.SolutionOpenFilters();
 
         var patterns = filters[0].Patterns!;
-        Assert.Contains("*.bas", patterns);
-        Assert.Contains("*.qb", patterns);
         Assert.Contains("*.sln", patterns);
+        Assert.Contains("*.slnx", patterns);
+        Assert.Contains("*.csproj", patterns);
         Assert.Contains("*.vbproj", patterns);
     }
 

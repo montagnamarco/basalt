@@ -196,33 +196,6 @@ public sealed class SolutionTemplatesTests : IDisposable
     }
 
     [Fact]
-    public async Task TheVisualBasic6TemplateWritesWhatVisualBasic6Wrote()
-    {
-        // A .vbp and a .frm, not a .vbproj: the point of this template is a
-        // project that opens both here and in Visual Basic 6, and Basalt
-        // writes the .NET project beside it when the .vbp is opened.
-        var result = await SolutionTemplates.CreateAsync(
-            _root, "Anagrafica", ProjectTemplate.VisualBasic6);
-
-        Assert.EndsWith(".vbp", result.ProjectPath);
-
-        var directory = Path.GetDirectoryName(result.ProjectPath)!;
-        var form = File.ReadAllText(Path.Combine(directory, "Form1.frm"));
-
-        // CRLF, because that is what a .frm is. A file with Unix endings is
-        // one no copy of Visual Basic 6 ever produced.
-        Assert.Contains("\r\n", form);
-
-        // And it reads back as a form, which is the only thing that matters:
-        // a template that writes something the parser cannot read is a
-        // template that produces nothing.
-        var parsed = Basalt.Vb6.FormFile.Parse(form);
-
-        Assert.Contains(parsed.Root.Children, c => c.Name == "cmdSaluta");
-        Assert.Contains("cmdSaluta_Click", parsed.Code);
-    }
-
-    [Fact]
     public async Task TheBlazorTemplateWritesAComponentAndHostsIt()
     {
         var result = await SolutionTemplates.CreateAsync(

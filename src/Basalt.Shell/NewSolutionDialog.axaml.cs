@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
-using Basalt.Core.Features;
 using Basalt.Core.Model;
 using Basalt.Core.Localization;
 using Basalt.Designer;
@@ -54,8 +53,8 @@ public partial class NewSolutionDialog : Window
     private abstract record TemplateTreeNode;
 
     /// <summary>
-    /// Visual Basic .NET, the dialect every user is offered: its leaves group
-    /// under categories.
+    /// Visual Basic .NET, the dialect the tree offers: its leaves group under
+    /// categories.
     /// </summary>
     private static readonly TemplateCategory VisualBasicNetDialect =
         new(StringKeys.NewSolutionDialectVisualBasicNet,
@@ -87,31 +86,6 @@ public partial class NewSolutionDialog : Window
                     StringKeys.TemplateBlazorDescription, StringKeys.NewSolutionTargetBlazor, IconKind.RazorFile),
             ]),
         ]);
-
-    /// <summary>
-    /// The legacy dialects, each a single leaf: a category above a lone
-    /// project kind would be a click with nothing to choose. Offered only with
-    /// <see cref="IdeFeatures.LegacyBasic"/>.
-    /// </summary>
-    private static readonly IReadOnlyList<TemplateCategory> LegacyBasicDialects =
-    [
-        new TemplateCategory(StringKeys.NewSolutionDialectVisualBasic6,
-        [
-            new TemplateLeaf(ProjectTemplate.VisualBasic6, StringKeys.TemplateVisualBasic6,
-                StringKeys.TemplateVisualBasic6Description, StringKeys.NewSolutionTargetVisualBasic6, IconKind.VisualBasicFile),
-        ]),
-        new TemplateCategory(StringKeys.NewSolutionDialectQuickBasic,
-        [
-            new TemplateLeaf(ProjectTemplate.QuickBasic, StringKeys.TemplateQuickBasic,
-                StringKeys.TemplateQuickBasicDescription, StringKeys.NewSolutionTargetQuickBasic, IconKind.ScriptFile),
-        ]),
-    ];
-
-    /// <summary>The dialects this dialog offers: Visual Basic .NET, and the legacy ones only when switched on.</summary>
-    private static IReadOnlyList<TemplateCategory> DialectsFor(IdeFeatures features) =>
-        features.LegacyBasic
-            ? [VisualBasicNetDialect, .. LegacyBasicDialects]
-            : [VisualBasicNetDialect];
 
     /// <summary>
     /// Characters a solution name cannot contain, so the folder and the
@@ -160,13 +134,7 @@ public partial class NewSolutionDialog : Window
     /// </summary>
     private bool _updatingSolutionName;
 
-    public NewSolutionDialog() : this(IdeFeatures.Default) { }
-
-    /// <summary>
-    /// The dialog with the dialects the given features offer. Tests set the
-    /// legacy switch here rather than through a static.
-    /// </summary>
-    public NewSolutionDialog(IdeFeatures features)
+    public NewSolutionDialog()
     {
         InitializeComponent();
 
@@ -203,12 +171,11 @@ public partial class NewSolutionDialog : Window
         PathBox.TextChanged += (_, _) => UpdatePreview();
         SameDirectoryCheck.IsCheckedChanged += (_, _) => UpdatePreview();
 
-        TemplateTree.ItemsSource = DialectsFor(features).Select(BuildNode).ToList();
+        TemplateTree.ItemsSource = new[] { BuildNode(VisualBasicNetDialect) };
         TemplateTree.SelectionChanged += (_, _) => UpdateTemplateInfo();
 
-        // Windows Forms, in the spirit of Visual Basic 6: the dialog opens
-        // ready to create the one project every dialect's own classic tool
-        // would have made the easy choice.
+        // Windows Forms is chosen first: the dialog opens ready to create the
+        // project most people start with.
         SelectLeaf(ProjectTemplate.WinFormsApp);
 
         UpdateTemplateInfo();

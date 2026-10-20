@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Basalt.Core.Features;
 using Basalt.Shell;
 
 namespace Basalt.Tests;
@@ -31,9 +30,7 @@ public class ThemeAndDialogTests
         // Every template the generator supports must be reachable as a leaf
         // of the tree: WinForms and Avalonia are now two separate leaves
         // under "Windows Desktop" rather than one item plus a GUI picker.
-        // The legacy switch is on here because "every" includes the two
-        // legacy templates, which a user sees only with it on.
-        var dialog = new NewSolutionDialog(new Basalt.Core.Features.IdeFeatures { LegacyBasic = true });
+        var dialog = new NewSolutionDialog();
         var tree = dialog.FindControl<TreeView>("TemplateTree")!;
 
         var leaves = Flatten(tree.ItemsSource).Select(LeafTemplate).Where(t => t is not null).ToList();
@@ -74,10 +71,8 @@ public class ThemeAndDialogTests
     [AvaloniaFact]
     public void DefaultsToTheWindowsFormsTemplate()
     {
-        // By what is selected rather than by where it sits in the tree: in
-        // the spirit of Visual Basic 6, the dialog opens with the one
-        // project every dialect's own classic tool would have made the easy
-        // choice already picked.
+        // By what is selected rather than by where it sits in the tree: the
+        // dialog opens with the project most people start with already picked.
         var dialog = new NewSolutionDialog();
 
         Assert.Equal(Basalt.Designer.ProjectTemplate.WinFormsApp, dialog.SelectedTemplate);
@@ -150,24 +145,20 @@ public class ThemeAndDialogTests
     [AvaloniaFact]
     public void GroupsTheTemplatesByDialect()
     {
-        // Basalt is an IDE for Visual Basic and its dialects, and the first
-        // question anyone has is which dialect they are writing — not whether
-        // the result is a window or a service.
-        var dialog = new NewSolutionDialog(new IdeFeatures { LegacyBasic = true });
+        // The templates sit under the dialect they are written in, not
+        // directly in a flat list of project kinds.
+        var dialog = new NewSolutionDialog();
         var tree = dialog.FindControl<TreeView>("TemplateTree")!;
 
         var headings = tree.ItemsSource!.OfType<TreeViewItem>()
             .Select(i => (i.Header as TextBlock)?.Text).ToList();
 
-        Assert.Contains("Visual Basic .NET", headings);
-        Assert.Contains("Visual Basic 6", headings);
-        Assert.Contains("QuickBASIC", headings);
+        Assert.Equal(["Visual Basic .NET"], headings);
 
-        // And the two newest are there to be chosen.
+        // And the newest is there to be chosen.
         var leaves = Flatten(tree.ItemsSource).Select(LeafTemplate).Where(t => t is not null).ToList();
 
         Assert.Contains(Basalt.Designer.ProjectTemplate.Blazor, leaves);
-        Assert.Contains(Basalt.Designer.ProjectTemplate.VisualBasic6, leaves);
     }
 
     private static void SelectLeaf(TreeView tree, Basalt.Designer.ProjectTemplate template)

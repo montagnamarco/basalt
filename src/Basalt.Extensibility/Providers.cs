@@ -104,9 +104,8 @@ public interface ISyntaxHighlightProvider
 ///
 /// Separate from navigation and completion because the same description
 /// answers two questions — what is this, and what does this call expect —
-/// and because a dialect can offer it without offering the rest. QuickBASIC
-/// has a table of intrinsics and no compiler; it can still say what MID$
-/// takes.
+/// and because a language can offer it without offering the rest: one with a
+/// table of intrinsics and no compiler can still say what a call takes.
 /// </summary>
 public interface ISymbolDescriptionProvider
 {
@@ -204,14 +203,6 @@ public sealed record CompilationTarget(string RuntimeIdentifier)
 
     /// <summary>Runs without a runtime installed on the target machine.</summary>
     public bool SelfContained { get; init; }
-
-    /// <summary>
-    /// Which of a language's outputs to produce, where it has more than one.
-    ///
-    /// Null asks for the language's usual one, so a caller that does not care
-    /// gets what it always got.
-    /// </summary>
-    public string? CodeTarget { get; init; }
 }
 
 /// <summary>What came out of a compilation.</summary>

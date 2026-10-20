@@ -42,7 +42,6 @@
     <ProjectReference Include="..\..\src\Basalt.Workspace\Basalt.Workspace.csproj" />
 
     <ProjectReference Include="..\..\src\Basalt.Core\Basalt.Core.csproj" />
-    <ProjectReference Include="..\..\src\Basalt.Vb6\Basalt.Vb6.csproj" />
     <!-- Built, not referenced: the test loads it from disk the way the IDE
          does, so the loading path itself is what is being tested. -->
     <ProjectReference Include="..\..\samples\Basalt.Sample.Plugin\Basalt.Sample.Plugin.vbproj">
@@ -60,7 +59,6 @@
     <ProjectReference Include="..\..\src\Basalt.Razor.Vb\Basalt.Razor.Vb.csproj" />
     <ProjectReference Include="..\..\src\Basalt.Razor.Vb.Hosting\Basalt.Razor.Vb.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Basalt.Extensibility\Basalt.Extensibility.csproj" />
-    <ProjectReference Include="..\..\src\Basalt.QuickBasic\Basalt.QuickBasic.csproj" />
     <ProjectReference Include="..\..\src\Basalt.Razor.Vb.LanguageServer\Basalt.Razor.Vb.LanguageServer.csproj" />
   </ItemGroup>
 

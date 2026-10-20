@@ -242,10 +242,7 @@ public sealed partial class MainWindowViewModel
         var configuration = Configuration;
         if (StartupProject is null)
         {
-            // Without a project the file being edited is the program, when a
-            // language compiles it (QuickBASIC); MSBuild is not asked for it.
-            if (SourceFileToRun() is { } sourceFile) await RunSourceFileAsync(sourceFile).ConfigureAwait(true);
-            else StatusMessage = Localizer.Get(StringKeys.StatusNoProject);
+            StatusMessage = Localizer.Get(StringKeys.StatusNoProject);
             return;
         }
 
@@ -464,7 +461,6 @@ public sealed partial class MainWindowViewModel
         EndHotReload();
         _runService.Stop();
         StopConsoleRun();
-        StopSourceFileRun();
         IsRunning = false;
         StatusMessage = Localizer.Get(StringKeys.StatusStopped);
     }

@@ -163,6 +163,10 @@ public sealed class WindowTitleTests
         public Task<IReadOnlyList<VariableValue>> ExpandAsync(int reference, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<VariableValue>>([]);
 
+        public Task<ReplEvaluation> EvaluateReplAsync(
+            string text, bool isExpression, int frameIndex, CancellationToken ct = default) =>
+            Task.FromResult(new ReplEvaluation(false, ""));
+
         public Task StopAsync(CancellationToken ct = default)
         {
             IsRunning = false;

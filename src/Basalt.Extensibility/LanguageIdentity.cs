@@ -42,7 +42,7 @@ public sealed record LanguageIdentity
     /// <summary>
     /// Whether identifiers differ by case.
     ///
-    /// Visual Basic and the BASIC dialects do not, which changes how completion
+    /// Visual Basic does not, which changes how completion
     /// filters and how casing is corrected.
     /// </summary>
     public bool IsCaseSensitive { get; }

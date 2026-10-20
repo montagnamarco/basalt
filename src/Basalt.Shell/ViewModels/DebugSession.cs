@@ -1,7 +1,5 @@
 using Avalonia.Threading;
 using Basalt.Core.Services;
-using Basalt.Extensibility.Interpretation;
-using Basalt.QuickBasic.Interpretation;
 using Basalt.Workspace.Debugging;
 using Basalt.Workspace.Immediate;
 using Basalt.Core.Localization;
@@ -207,10 +205,7 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
     /// <summary>
     /// Starts debugging.
     ///
-    /// Which debugger is used follows what is being debugged: a .NET assembly
-    /// goes to netcoredbg, and a QuickBASIC source file to the interpreter,
-    /// which is the only way to step through one since netcoredbg speaks
-    /// .NET and nothing else.
+    /// A .NET assembly is debugged with netcoredbg.
     ///
     /// Fails with a message rather than an exception when the debugger is not
     /// installed, since that is a setup problem the user can act on.
@@ -225,27 +220,20 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
     {
         await StopAsync(ct).ConfigureAwait(true);
 
-        if (IsInterpreted(assemblyPath))
-        {
-            _service = CreateInterpreter(assemblyPath);
-        }
-        else
-        {
-            var adapter = DebugAdapterLocator.Find();
+        var adapter = DebugAdapterLocator.Find();
 
-            if (adapter is null)
-            {
-                // Naming only what is missing leaves the user with a name and
-                // nowhere to go. The three places that are looked in are the
-                // three places a copy can be put, so they are the answer.
-                Failed?.Invoke(this,
-                    Localizer.Get(StringKeys.DebugAdapterNotFound,
-                    Path.Combine("~", ".basalt", "debugger", DebugAdapterLocator.RuntimeIdentifier)));
-                return;
-            }
-
-            _service = new NetCoreDebugService(adapter);
+        if (adapter is null)
+        {
+            // Naming only what is missing leaves the user with a name and
+            // nowhere to go. The three places that are looked in are the
+            // three places a copy can be put, so they are the answer.
+            Failed?.Invoke(this,
+                Localizer.Get(StringKeys.DebugAdapterNotFound,
+                Path.Combine("~", ".basalt", "debugger", DebugAdapterLocator.RuntimeIdentifier)));
+            return;
         }
+
+        _service = new NetCoreDebugService(adapter);
 
         await StartWithOptionsAsync(_service, assemblyPath, options, ct).ConfigureAwait(true);
     }
@@ -314,8 +302,8 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
         //
         // Started, Faulted and Exited are dropped only when another session has taken its place: while the field is
         // empty (the session was just stopped) the end of a service that raises Exited as it is disposed is still how the
-        // window learns the session is over, but a late Exited (the interpreter raises it from its own thread) must not
-        // end the layout of the session that replaced it.
+        // window learns the session is over, but a late Exited must not end
+        // the layout of the session that replaced it.
         _service.Paused += (_, frame) => OnUiThread(() => { if (ReferenceEquals(_service, service)) OnPaused(this, frame); });
         _service.Resumed += (_, _) => OnUiThread(() => { if (ReferenceEquals(_service, service)) OnResumed(this, EventArgs.Empty); });
         _service.Exited += (_, code) => OnUiThread(() => { if (IsCurrentOrNone(service)) OnExited(this, code); });
@@ -325,12 +313,6 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
         if (_service is NetCoreDebugService netCore)
             netCore.DebugOutputReceived += (_, text) => OnUiThread(() => DebugOutputReceived?.Invoke(this, text));
         _service.Faulted += (_, ex) => OnUiThread(() => { if (IsCurrentOrNone(service)) Failed?.Invoke(this, ex.Message); });
-
-        // Not marshalled: the interpreter blocks inside a statement waiting
-        // for the answer, so posting to the interface thread and returning
-        // would answer with nothing typed. The handler moves itself.
-        if (_service is InterpreterDebugService interpreted)
-            interpreted.InputRequested += (_, request) => InputRequested?.Invoke(this, request);
 
         foreach (var (file, list) in _breakpoints)
             await _service.SetBreakpointsAsync(file, list, ct).ConfigureAwait(true);
@@ -349,38 +331,6 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
             await StopAsync(ct).ConfigureAwait(true);
         }
     }
-
-    /// <summary>
-    /// Whether a file is one the interpreter runs.
-    ///
-    /// By extension rather than by asking a registry: what is being started
-    /// is a path, and the answer has to be known before anything is loaded.
-    /// </summary>
-    private static bool IsInterpreted(string path) =>
-        Path.GetExtension(path).Equals(".bas", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>The interpreter for a file, behind the debug service.</summary>
-    private static IDebugSessionService CreateInterpreter(string path) =>
-        new InterpreterDebugService(new QuickBasicInterpreter());
-
-    /// <summary>
-    /// Changes a variable while the program is stopped.
-    ///
-    /// Only the interpreter offers this so far; netcoredbg would need a
-    /// setVariable request, which is not written yet, so it says no rather
-    /// than pretending to have done it.
-    /// </summary>
-    public bool SetVariable(string name, string value) =>
-        _service is InterpreterDebugService interpreted
-        && IsPaused
-        && interpreted.SetVariable(name, value, SelectedFrame);
-
-    /// <summary>
-    /// The program is waiting for a line to be typed.
-    ///
-    /// Only an interpreted program asks: a compiled one has its own console.
-    /// </summary>
-    public event EventHandler<InputRequest>? InputRequested;
 
     /// <summary>
     /// Runs something on the interface thread, where there is one.
@@ -451,9 +401,8 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
     /// <summary>
     /// Breaks into a running program.
     ///
-    /// Only worth offering where the debugger can do it: an interpreted
-    /// program has no way to interrupt itself, so <see cref="CanPause"/>
-    /// says so and the button is greyed rather than doing nothing.
+    /// <see cref="CanPause"/> says whether it can be done, so the button is
+    /// greyed rather than doing nothing.
     /// </summary>
     public Task PauseAsync(CancellationToken ct = default) =>
         CanPause ? _service!.PauseAsync(ct) : Task.CompletedTask;

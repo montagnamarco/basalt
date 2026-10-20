@@ -224,18 +224,6 @@ public sealed class ImmediateWindowTests
     }
 
     [Fact]
-    public async Task TheInterpretersDefaultAlsoRefusesStatements()
-    {
-        var interpreter = new Basalt.Workspace.Debugging.InterpreterDebugService(
-            new Basalt.QuickBasic.Interpretation.QuickBasicInterpreter());
-
-        var answer = await ((IDebugSessionService)interpreter).EvaluateReplAsync("x = 3", isExpression: false, frameIndex: 0);
-
-        Assert.False(answer.Succeeded);
-        Assert.Contains("Statements can't run while debugging", answer.Text);
-    }
-
-    [Fact]
     public async Task ASessionStoppedMidEvaluationIsReportedAsEnded()
     {
         var (service, dap) = await LaunchedAndPausedAsync();

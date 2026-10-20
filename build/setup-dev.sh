@@ -7,7 +7,7 @@
 # installs netcoredbg into ~/.basalt/debugger/<rid>, where the IDE and the
 # debugger tests look for it. Running it twice changes nothing the second time.
 #
-# clang, Node.js and the JDK are only checked: they come from the system's
+# Node.js and the JDK are only checked: they come from the system's
 # package manager (Xcode command line tools, apt, brew), which is the user's
 # to drive.
 #
@@ -95,6 +95,5 @@ if [[ -x "$netcoredbg" ]]; then found_debugger="$netcoredbg"; fi
 if [[ -z "$found_debugger" && -n "${BASALT_NETCOREDBG:-}" ]]; then found_debugger="$BASALT_NETCOREDBG"; fi
 row "netcoredbg" "$found_debugger" "debugging, debugger tests"
 
-row "clang" "$(command -v clang >/dev/null && first_line clang --version)" "native QuickBASIC tests"
 row "Node.js 20+" "$(command -v node >/dev/null && first_line node --version)" "VS Code extension (check only)"
 row "JDK 21" "${JAVA_HOME:-}" "Rider plugin (check only)"

@@ -1,5 +1,3 @@
-using Basalt.Core.Localization;
-
 namespace Basalt.Core.Services;
 
 /// <summary>
@@ -31,8 +29,9 @@ public sealed record LaunchOptions(
 ///
 /// IDebugService says what debugging is; this adds the few things a session
 /// needs on top — whether it is still running, what the program printed, and
-/// when something went wrong — so that the session can hold either the .NET
-/// debugger or an interpreter without knowing which.
+/// when something went wrong — so that what the session reads and reacts to
+/// goes through one interface. The session still creates the .NET debugger
+/// itself, for attaching to a process and for the adapter's own log.
 /// </summary>
 public interface IDebugSessionService : IDebugService, IDisposable
 {
@@ -68,7 +67,7 @@ public interface IDebugSessionService : IDebugService, IDisposable
 
     /// <summary>
     /// Launches a program with the arguments and environment of its launch profile. A debugger that cannot pass
-    /// them (the interpreter runs a source file) starts it as <see cref="IDebugService.LaunchAsync"/> does.
+    /// them starts it as <see cref="IDebugService.LaunchAsync"/> does.
     /// </summary>
     Task LaunchAsync(string assemblyPath, LaunchOptions options, CancellationToken ct = default) =>
         LaunchAsync(assemblyPath, options.WorkingDirectory, ct);
@@ -91,8 +90,7 @@ public interface IDebugSessionService : IDebugService, IDisposable
     /// <summary>
     /// The children of a variable that has them.
     ///
-    /// Empty where the debugger cannot expand one, which is the honest answer
-    /// for an interpreter whose values are all plain.
+    /// Empty where the debugger cannot expand one.
     /// </summary>
     Task<IReadOnlyList<VariableValue>> ExpandAsync(
         int reference, CancellationToken ct = default);
@@ -102,23 +100,7 @@ public interface IDebugSessionService : IDebugService, IDisposable
     ///
     /// <paramref name="isExpression"/> says the line was asked for its value
     /// ("?x") rather than run for its effect ("x = 3").
-    ///
-    /// The default asks for the value the way a watch does, which is all an
-    /// interpreter can offer; the .NET debugger overrides it to send the
-    /// "repl" context, where assignments and calls are allowed.
     /// </summary>
-    async Task<ReplEvaluation> EvaluateReplAsync(
-        string text, bool isExpression, int frameIndex, CancellationToken ct = default)
-    {
-        // An interpreter evaluates values; running a statement as one would
-        // read "x = 3" as a comparison and answer False without assigning.
-        if (!isExpression)
-            return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateNoStatements));
-
-        var value = await EvaluateAsync(text, frameIndex, ct).ConfigureAwait(false);
-
-        return value is null
-            ? new ReplEvaluation(false, "")
-            : new ReplEvaluation(true, value);
-    }
+    Task<ReplEvaluation> EvaluateReplAsync(
+        string text, bool isExpression, int frameIndex, CancellationToken ct = default);
 }

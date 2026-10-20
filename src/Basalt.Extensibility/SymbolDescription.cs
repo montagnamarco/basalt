@@ -54,8 +54,8 @@ public sealed record ParameterDescription(string Name, string? Type = null)
 /// The same description serves the tooltip shown by resting the pointer on a
 /// name and the help shown while writing a call: they are the same question
 /// asked two ways, and answering them separately made two things to keep in
-/// step. Visual Basic fills this from Roslyn; QuickBASIC from its table of
-/// intrinsics; a dialect added later fills it from whatever it has.
+/// step. Visual Basic fills this from Roslyn; a language added later fills it
+/// from whatever it has.
 /// </summary>
 public sealed record SymbolDescription(IReadOnlyList<SymbolPart> Signature)
 {

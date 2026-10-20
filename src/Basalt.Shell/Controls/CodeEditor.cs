@@ -210,10 +210,8 @@ public sealed partial class CodeEditor : UserControl
             _ => null
         };
 
-        // A language the extension list above does not name, such as
-        // QuickBASIC, colours itself: its provider declares the built-in
-        // definition it wants. Nothing asked the provider before, so a .bas
-        // file opened with no colours at all.
+        // A language the extension list above does not name colours itself:
+        // its provider declares the built-in definition it wants.
         name ??= _shell.Languages.ForFile(_document.FilePath)?.Highlighting?.BuiltInDefinitionName;
 
         if (name is null) return;
@@ -1283,7 +1281,7 @@ public sealed partial class CodeEditor : UserControl
     /// Feeds the described overloads to the window AvaloniaEdit draws.
     ///
     /// It knows nothing of Visual Basic: it is handed descriptions, and the
-    /// same class serves QuickBASIC and whatever dialect comes next.
+    /// same class serves whatever language comes next.
     /// </summary>
     private sealed class DescriptionOverloads : IOverloadProvider
     {

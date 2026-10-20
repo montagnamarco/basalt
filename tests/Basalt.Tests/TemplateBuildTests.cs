@@ -3,9 +3,6 @@ using System.Text;
 using Basalt.Core.Model;
 using Basalt.Core.Platform;
 using Basalt.Designer;
-using Basalt.Extensibility;
-using Basalt.QuickBasic;
-using Basalt.Vb6;
 using Basalt.Workspace;
 using DiagnosticSeverity = Basalt.Core.Model.DiagnosticSeverity;
 
@@ -21,10 +18,7 @@ namespace Basalt.Tests;
 /// does not compile was found by the user on the first build. Each row takes
 /// the path the IDE takes. The project is written by
 /// <see cref="SolutionTemplates.CreateAsync"/> and built by the same
-/// <see cref="MsBuildBuildService"/>; a Visual Basic 6 project is converted
-/// into a .NET one the way the IDE converts a .vbp when it is opened; a
-/// QuickBASIC program is compiled by its backend, which is not an MSBuild
-/// project.
+/// <see cref="MsBuildBuildService"/>.
 ///
 /// Only Visual Basic is generated: <see cref="SolutionTemplates.CreateAsync"/>
 /// has no language parameter, so there is no other language to cover.
@@ -35,10 +29,6 @@ namespace Basalt.Tests;
 /// generated view), because the controller or Program.vb drove the view by
 /// hand. Both build now. This test only builds them: it does not run them or
 /// request a page, so nothing here shows that they answer GET /.
-/// VisualBasic6 failed with BC30420 (Sub Main was not found in Form1): the
-/// converter named the form as StartupObject, and the converted project
-/// referenced neither the runtime nor the generator. It passes now that a
-/// startup module is generated and both are referenced.
 /// </remarks>
 public sealed class TemplateBuildTests : IDisposable
 {
@@ -67,16 +57,7 @@ public sealed class TemplateBuildTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var created = await SolutionTemplates.CreateAsync(_root, $"Tpl{template}", template, ct);
 
-        if (template == ProjectTemplate.QuickBasic)
-        {
-            await CompileAndRunQuickBasicAsync(created.ProjectPath, ct);
-            return;
-        }
-
-        // The project the IDE builds: a .vbp is converted beside itself when it is opened.
-        var projectPath = template == ProjectTemplate.VisualBasic6
-            ? ProjectConversion.Convert(created.ProjectPath).ProjectPath
-            : created.ProjectPath;
+        var projectPath = created.ProjectPath;
 
         await BuildAsync(projectPath, ct);
 
@@ -163,42 +144,6 @@ public sealed class TemplateBuildTests : IDisposable
 
         return (process.ExitCode, await stdout + await stderr);
     }
-
-    /// <summary>
-    /// Compiles the QuickBASIC template through the backend the IDE reaches,
-    /// then runs the native program and expects its output and a zero exit code.
-    /// </summary>
-    private async Task CompileAndRunQuickBasicAsync(string sourcePath, CancellationToken ct)
-    {
-        Clang.SkipUnlessInstalled();
-
-        var backend = new QuickBasicLanguageProvider().Compiler!;
-        var output = Path.Combine(_root, Path.GetFileNameWithoutExtension(sourcePath) + ".out");
-
-        var compiled = await backend.CompileAsync(
-            sourcePath, new CompilationTarget(HostRuntimeIdentifier) { OutputPath = output }, ct);
-
-        Assert.True(compiled.Succeeded,
-            string.Join("\n", compiled.Diagnostics.Select(d => d.Message)));
-
-        using var process = Process.Start(new ProcessStartInfo(output)
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false
-        })!;
-
-        var printed = await process.StandardOutput.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
-
-        Assert.True(process.ExitCode == 0, $"exit code {process.ExitCode}:\n{printed}");
-
-        // 1 + 4 + 9 + 16 + 25.
-        Assert.Contains("55", printed, StringComparison.Ordinal);
-    }
-
-    private static string HostRuntimeIdentifier =>
-        (OperatingSystem.IsMacOS() ? "osx-" : OperatingSystem.IsWindows() ? "win-" : "linux-")
-        + (NativeCompiler.HostArchitecture == "arm64" ? "arm64" : "x64");
 
     public void Dispose()
     {
