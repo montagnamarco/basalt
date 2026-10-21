@@ -125,7 +125,7 @@ public sealed class DatabaseTool : IdeTool
     {
         Id = "Database";
         Title = Localizer.Get(StringKeys.DbExplorerTitle);
-        Icon = IconKind.JsonFile;
+        Icon = IconKind.DatabaseFile;
     }
 }
 

@@ -10,6 +10,15 @@ public enum IconKind
     Solution, Project, Folder, FolderOpen,
     VisualBasicFile, CSharpFile, RazorFile, WebFile, StyleFile, ScriptFile,
     XmlFile, JsonFile, TextFile, ImageFile, DesignerFile,
+
+    // The file types the Solution Explorer tells apart. Each is a page (or, for a
+    // project, the project box) with its own mark inside, so the shape differs and
+    // not only the colour; ForFile and ExplorerIcons choose among them.
+    VisualBasicFormFile, VisualBasicDesignerFile,
+    ResourceFile, SettingsFile, MyApplicationFile, ConfigFile,
+    VisualBasicProjectFile, CSharpProjectFile, AvaloniaViewFile,
+    RazorViewFile, BlazorComponentFile, RazorPageFile,
+    DatabaseFile, DocumentFile,
     New, Open, Save, SaveAll, Undo, Redo, Cut, Copy, Paste,
     Find, Replace, Build, Run, Stop, Debug, StepOver, StepInto, StepOut,
     Continue, Pause,
@@ -129,9 +138,25 @@ public static class IdeIcons
         IconKind.WebFile => Color.FromRgb(0xE4, 0x4D, 0x26),
         IconKind.StyleFile => Color.FromRgb(0x4A, 0x7F, 0xE8),
         IconKind.ScriptFile => Color.FromRgb(0xA6, 0x7C, 0x00),
-        IconKind.JsonFile => Color.FromRgb(0x8A, 0x8A, 0x00),
+        IconKind.JsonFile => Color.FromRgb(0x85, 0x85, 0x00),
         IconKind.Solution => Color.FromRgb(0xB9, 0x54, 0xD2),
-        IconKind.Project => Color.FromRgb(0x3A, 0x84, 0xC2),
+        IconKind.Project or IconKind.VisualBasicProjectFile or IconKind.CSharpProjectFile => Color.FromRgb(0x3A, 0x84, 0xC2),
+
+        // The Solution Explorer's file types. Every one sits between a luminance of 0.14 and 0.24, so it is at
+        // least 3:1 on the side bar and the editor of every palette (SolutionExplorerIconTests checks it). The VB
+        // family is blue, the designer file a muted slate of it, Razor violet, C# magenta, markup orange, data
+        // teal, resources amber, configuration orange-brown, images pink, Avalonia cyan, XML green.
+        IconKind.VisualBasicFormFile or IconKind.MyApplicationFile
+            => Color.FromRgb(0x2F, 0x80, 0xD0),
+        IconKind.VisualBasicDesignerFile => Color.FromRgb(0x69, 0x80, 0x9E),
+        IconKind.RazorViewFile or IconKind.BlazorComponentFile or IconKind.RazorPageFile
+            => Color.FromRgb(0x8A, 0x6F, 0xC9),
+        IconKind.ResourceFile => Color.FromRgb(0xA8, 0x7B, 0x2C),
+        IconKind.SettingsFile or IconKind.ConfigFile => Color.FromRgb(0xB3, 0x6E, 0x14),
+        IconKind.XmlFile => Color.FromRgb(0x3F, 0x8A, 0x30),
+        IconKind.ImageFile => Color.FromRgb(0xC5, 0x60, 0x9A),
+        IconKind.AvaloniaViewFile => Color.FromRgb(0x1B, 0x88, 0xA6),
+        IconKind.DatabaseFile => Color.FromRgb(0x27, 0x89, 0x7F),
         IconKind.Folder or IconKind.FolderOpen => Color.FromRgb(0xDC, 0xB6, 0x7A),
         IconKind.Run or IconKind.Continue => Color.FromRgb(0x2E, 0xA0, 0x43),
         IconKind.Stop or IconKind.Error or IconKind.Breakpoint => Color.FromRgb(0xE5, 0x14, 0x00),
@@ -170,23 +195,44 @@ public static class IdeIcons
         _ => null
     };
 
-    /// <summary>The icon a file's extension calls for.</summary>
-    public static IconKind ForFile(string filePath) =>
-        Path.GetExtension(filePath).ToLowerInvariant() switch
+    /// <summary>
+    /// The icon a file's name calls for. A form is a plain .vb to this method: whether a file is a form is
+    /// something the Solution Explorer knows from its companion designer file (ExplorerIcons).
+    /// </summary>
+    public static IconKind ForFile(string filePath)
+    {
+        // A designer file is a .vb by extension and is told by its double extension; the generated half of a
+        // form is not the form, and shows quieter.
+        if (filePath.EndsWith(".Designer.vb", StringComparison.OrdinalIgnoreCase))
+            return IconKind.VisualBasicDesignerFile;
+
+        return Path.GetExtension(filePath).ToLowerInvariant() switch
         {
             ".vb" or ".bas" => IconKind.VisualBasicFile,
             ".cs" => IconKind.CSharpFile,
-            ".vbhtml" or ".cshtml" or ".razor" => IconKind.RazorFile,
+            ".vbhtml" => IconKind.RazorViewFile,
+            ".vbrazor" => IconKind.BlazorComponentFile,
+            ".vbpage" => IconKind.RazorPageFile,
+            ".cshtml" or ".razor" => IconKind.RazorFile,
             ".html" or ".htm" => IconKind.WebFile,
             ".css" or ".scss" or ".less" => IconKind.StyleFile,
             ".js" or ".mjs" or ".ts" => IconKind.ScriptFile,
             ".json" => IconKind.JsonFile,
-            ".xml" or ".config" or ".props" or ".targets"
-                or ".csproj" or ".vbproj" or ".slnx" => IconKind.XmlFile,
-            ".axaml" or ".xaml" => IconKind.DesignerFile,
-            ".png" or ".jpg" or ".jpeg" or ".gif" or ".svg" or ".ico" => IconKind.ImageFile,
+            ".xml" or ".props" or ".targets" => IconKind.XmlFile,
+            ".resx" => IconKind.ResourceFile,
+            ".settings" => IconKind.SettingsFile,
+            ".myapp" => IconKind.MyApplicationFile,
+            ".config" or ".editorconfig" or ".yml" or ".yaml" => IconKind.ConfigFile,
+            ".vbproj" => IconKind.VisualBasicProjectFile,
+            ".csproj" => IconKind.CSharpProjectFile,
+            ".sln" or ".slnx" => IconKind.Solution,
+            ".axaml" or ".xaml" => IconKind.AvaloniaViewFile,
+            ".sql" or ".db" or ".sqlite" or ".sqlite3" => IconKind.DatabaseFile,
+            ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".svg" or ".ico" => IconKind.ImageFile,
+            ".md" or ".txt" => IconKind.DocumentFile,
             _ => IconKind.TextFile
         };
+    }
 
     /// <summary>
     /// The geometry of each icon, in a 16 by 16 box.
@@ -199,21 +245,72 @@ public static class IdeIcons
     private const string ConnectionBase =
         "M2,3.5 A5,1.75 0 1 1 12,3.5 A5,1.75 0 1 1 2,3.5 Z M2,3.5 V10 A5,1.75 0 0 0 8.5,11.75 M2,6.75 A5,1.75 0 0 0 12,6.75 M12,3.5 V7 ";
 
+    /// <summary>A document with a folded corner, the page every file icon is drawn on.</summary>
+    private const string FilePage = "M3,1 H10 L13,4 V15 H3 Z M10,1 V4 H13 ";
+
+    /// <summary>The box of a project: a frame with a title bar.</summary>
+    private const string ProjectBox = "M2,2 H14 V14 H2 Z M2,5 H14 ";
+
+    /// <summary>An at sign in the page: a small ring, and the arc that opens round it.</summary>
+    private const string RazorAt =
+        "M7.8,8.6 A1.4,1.4 0 1 1 7.8,11.4 A1.4,1.4 0 0 1 7.8,8.6 M9.2,8.8 V10.6 C9.2,11.6 10.9,11.6 10.9,10 A3,3 0 1 0 8,13 ";
+
     private static string? Data(IconKind kind) => kind switch
     {
-        // A document with a folded corner is the base for every file icon;
-        // the accent colour is what distinguishes them.
-        IconKind.TextFile or IconKind.VisualBasicFile or IconKind.CSharpFile
-            or IconKind.RazorFile or IconKind.WebFile or IconKind.StyleFile
-            or IconKind.ScriptFile or IconKind.JsonFile or IconKind.XmlFile
-            or IconKind.ImageFile or IconKind.DesignerFile =>
-            "M3,1 H10 L13,4 V15 H3 Z M10,1 V4 H13",
+        // A document with a folded corner is the base for every file icon; the
+        // accent colour and the mark inside it are what distinguish them. The
+        // mark stays within x 4.5 to 11.5 and y 6.8 to 13.2, clear of the fold.
+        IconKind.TextFile or IconKind.DesignerFile => FilePage,
+
+        // VB: a V. A form: a window with a title bar. A user control: a
+        // diamond with a core, a control made of parts. The generated
+        // designer half: the corner marks of a selection, quiet.
+        IconKind.VisualBasicFile => FilePage + "M5.5,7.5 L8,13 L10.5,7.5",
+        IconKind.VisualBasicFormFile => FilePage + "M5,7 H11 V13 H5 Z M5,9 H11 M7,11.3 H9",
+        IconKind.VisualBasicDesignerFile => FilePage + "M5,9 V7 H7 M11,9 V7 H9 M5,11 V13 H7 M11,11 V13 H9",
+
+        // C#: the hash. Razor: the at sign, with a mark that tells the kinds
+        // apart: a view is an opening bracket and a ring, a component a block with
+        // the tab that plugs it in, a page a small page of its own.
+        IconKind.CSharpFile => FilePage + "M7.2,6.8 L6.6,13 M9.8,6.8 L9.2,13 M5,8.8 H11.5 M4.5,11.2 H11",
+        IconKind.RazorFile => FilePage + RazorAt,
+        IconKind.RazorViewFile => FilePage + "M7.5,7.5 L5,10 L7.5,12.5 M10.2,8.8 A1.2,1.2 0 1 1 10.2,11.2 A1.2,1.2 0 0 1 10.2,8.8",
+        IconKind.BlazorComponentFile => FilePage + "M5,8.5 H7.5 V7 H9 V8.5 H11 V13 H5 Z",
+        IconKind.RazorPageFile => FilePage + "M5.5,7 H9 L10.5,8.5 V13 H5.5 Z M9,7 V8.5 H10.5",
+
+        // Web and data. HTML: a shield. CSS: a drop of colour. A script: an arrow
+        // to run. JSON: braces. XML: tag brackets around a slash. An image: two
+        // hills. A database: the cylinder. Prose: lines of text.
+        IconKind.WebFile => FilePage + "M5.5,7 H10.5 L10,12 L8,13.2 L6,12 Z M6.6,9.5 H9.4",
+        IconKind.StyleFile => FilePage + "M8,6.8 C8,6.8 5.5,10 5.5,11.3 A2.5,2.5 0 0 0 10.5,11.3 C10.5,10 8,6.8 8,6.8 Z",
+        IconKind.ScriptFile => FilePage + "M5,10 H11 M8.5,7.5 L11,10 L8.5,12.5",
+        IconKind.JsonFile => FilePage
+            + "M7.5,7 C6,7 6.8,10 5.2,10 C6.8,10 6,13 7.5,13 M8.5,7 C10,7 9.2,10 10.8,10 C9.2,10 10,13 8.5,13",
+        IconKind.XmlFile => FilePage + "M6,7.5 L4.5,10 L6,12.5 M10,7.5 L11.5,10 L10,12.5 M8.8,7 L7.2,13",
+        IconKind.ImageFile => FilePage + "M5,12.5 L7.5,9 L9.5,12.5 M8.5,11 L10,9.5 L11.5,12.5",
+        IconKind.DatabaseFile => FilePage
+            + "M5.5,8 A2.5,1 0 1 1 10.5,8 A2.5,1 0 1 1 5.5,8 Z M5.5,8 V12 A2.5,1 0 0 0 10.5,12 V8 M5.5,10 A2.5,1 0 0 0 10.5,10",
+        IconKind.DocumentFile => FilePage + "M5,7.5 H11 M5,10 H11 M5,12.5 H8.5",
+
+        // Resources: rows of a name and its value. Settings: sliders. Other
+        // configuration: a cog. The application's own settings: a start arrow.
+        IconKind.ResourceFile => FilePage + "M5,7.5 H6.5 M8,7.5 H11 M5,10 H6.5 M8,10 H11 M5,12.5 H6.5 M8,12.5 H11",
+        IconKind.SettingsFile => FilePage + "M5,8 H11 M5,12 H11 M9,6.5 V9.5 M7,10.5 V13.5",
+        IconKind.ConfigFile => FilePage + "M8,8.5 A1.5,1.5 0 1 1 8,11.5 A1.5,1.5 0 0 1 8,8.5 M8,7 V8 M8,12 V13 M5.5,10 H6.5 M9.5,10 H10.5",
+        IconKind.MyApplicationFile => FilePage + "M6.5,7 L11,10 L6.5,13 Z",
+
+        // Avalonia's own markup: an A.
+        IconKind.AvaloniaViewFile => FilePage + "M5.5,13 L8,7 L10.5,13 M6.5,11 H9.5",
 
         IconKind.Folder => "M1,3 H6 L7.5,5 H15 V13 H1 Z",
         IconKind.FolderOpen => "M1,3 H6 L7.5,5 H15 V6 H3 L1,13 Z M3,6 H15 L13,13 H1 Z",
 
         IconKind.Solution => "M8,1 L15,5 V11 L8,15 L1,11 V5 Z M8,1 V8 M8,8 L15,5 M8,8 L1,5",
-        IconKind.Project => "M2,2 H14 V14 H2 Z M2,5 H14",
+        IconKind.Project => ProjectBox,
+
+        // The project box with the mark of its language below the title bar.
+        IconKind.VisualBasicProjectFile => ProjectBox + "M5.5,7.5 L8,12.5 L10.5,7.5",
+        IconKind.CSharpProjectFile => ProjectBox + "M7,6.8 L6.6,13 M9.6,6.8 L9.2,13 M4.8,8.8 H11.5 M4.5,11.2 H11",
 
         IconKind.New => "M3,1 H10 L13,4 V15 H3 Z M8,7 V12 M5.5,9.5 H10.5",
         IconKind.Open => "M1,4 H6 L7.5,6 H15 V13 H1 Z",

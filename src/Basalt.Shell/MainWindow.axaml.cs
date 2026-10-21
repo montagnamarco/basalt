@@ -5230,7 +5230,7 @@ public partial class MainWindow : Window
             new(Localizer.Get(StringKeys.ToolObjectBrowser),
                 Action: ShowObjectBrowser) { Icon = IconKind.ObjectBrowser },
             new(Localizer.Get(StringKeys.DbExplorerTitle),
-                Action: () => ShowTool(_factory.Database)) { Icon = IconKind.JsonFile },
+                Action: () => ShowTool(_factory.Database)) { Icon = IconKind.DatabaseFile },
             MenuEntry.Separator,
             // The rest of these belong to the debug layout (IdeDockFactory.
             // EnterDebugLayout) and open here too, so one closed while not

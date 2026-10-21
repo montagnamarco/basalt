@@ -367,20 +367,8 @@ public sealed partial class SolutionExplorerPanel : UserControl
         : OperatingSystem.IsWindows() ? "Show in Explorer"
         : "Show in File Manager";
 
-    /// <summary>
-    /// The icon a node calls for.
-    ///
-    /// Containers are named by their kind; a file is named by its extension,
-    /// which is what tells a stylesheet from a script.
-    /// </summary>
-    private static IconKind IconFor(SolutionTreeNode? node) => node?.Kind switch
-    {
-        null => IconKind.None,
-        NodeKind.Solution => IconKind.Solution,
-        NodeKind.Project => IconKind.Project,
-        NodeKind.Folder => IconKind.Folder,
-        _ => IdeIcons.ForFile(node.Path)
-    };
+    /// <summary>The icon a node calls for; <see cref="ExplorerIcons"/> decides, so the choice can be tested without a panel.</summary>
+    private static IconKind IconFor(SolutionTreeNode? node) => ExplorerIcons.For(node);
 
     private static Control BuildTreeRow(SolutionTreeNode? node)
     {

@@ -9,13 +9,15 @@ public class IdeIconsTests
     [Theory]
     [InlineData("Program.vb", IconKind.VisualBasicFile)]
     [InlineData("Program.cs", IconKind.CSharpFile)]
-    [InlineData("Index.vbhtml", IconKind.RazorFile)]
+    [InlineData("Index.vbhtml", IconKind.RazorViewFile)]
+    [InlineData("Index.cshtml", IconKind.RazorFile)]
     [InlineData("page.html", IconKind.WebFile)]
     [InlineData("site.css", IconKind.StyleFile)]
     [InlineData("app.js", IconKind.ScriptFile)]
     [InlineData("appsettings.json", IconKind.JsonFile)]
-    [InlineData("Project.vbproj", IconKind.XmlFile)]
-    [InlineData("Window.axaml", IconKind.DesignerFile)]
+    [InlineData("Project.vbproj", IconKind.VisualBasicProjectFile)]
+    [InlineData("layout.xml", IconKind.XmlFile)]
+    [InlineData("Window.axaml", IconKind.AvaloniaViewFile)]
     [InlineData("logo.png", IconKind.ImageFile)]
     public void PicksTheIconAFileCallsFor(string fileName, IconKind expected)
     {
