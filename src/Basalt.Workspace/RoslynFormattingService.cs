@@ -3,6 +3,9 @@ using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Text;
 using Basalt.Core.Model;
 using Basalt.Core.Services;
+using Basalt.Core.Settings;
+using Basalt.Workspace.CodeStyle;
+using Microsoft.CodeAnalysis.Options;
 
 namespace Basalt.Workspace;
 
@@ -18,23 +21,53 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
 {
     private readonly AdhocWorkspace _workspace = new();
 
+    /// <summary>
+    /// The user's code style from Settings: the indentation the formatter lays out with when no
+    /// .editorconfig says otherwise. Replaced whole when Settings change, so a reader needs no lock.
+    /// </summary>
+    public IdeSettings CodeStyleDefaults { get; set; } = new();
+
+    /// <summary>
+    /// This service, formatting as the file at <paramref name="filePath"/> should be: the .editorconfig
+    /// files above it are read and win over the user's defaults. Without it only the defaults apply.
+    /// </summary>
+    public IFormattingService ForFile(string? filePath) => new FileFormatting(this, filePath);
+
+    /// <summary>The formatter's options for a file: its effective indentation, from .editorconfig then Settings.</summary>
+    private (OptionSet Options, EffectiveCodeStyle Style) OptionsFor(string? filePath, SourceLanguage language)
+    {
+        var style = EffectiveCodeStyle.Resolve(filePath, CodeStyleDefaults);
+        var name = language.ToRoslynName();
+
+        var options = _workspace.Options
+            .WithChangedOption(FormattingOptions.IndentationSize, name, style.IndentSize)
+            .WithChangedOption(FormattingOptions.TabSize, name, style.TabSize)
+            .WithChangedOption(FormattingOptions.UseTabs, name, style.UseTabs);
+
+        return (options, style);
+    }
+
     public Task<FormattingResult> FormatAsync(
         string text, SourceLanguage language, CancellationToken ct = default) =>
-        RunAsync(text, language, span: null, ct);
+        RunAsync(text, language, span: null, filePath: null, ct);
 
     public Task<FormattingResult> FormatRangeAsync(
-        string text, SourceLanguage language, int start, int length, CancellationToken ct = default)
+        string text, SourceLanguage language, int start, int length, CancellationToken ct = default) =>
+        FormatRangeAsync(text, language, start, length, filePath: null, ct);
+
+    internal Task<FormattingResult> FormatRangeAsync(
+        string text, SourceLanguage language, int start, int length, string? filePath, CancellationToken ct)
     {
         // A span reaching past the end of the text would throw inside Roslyn;
         // clamping keeps a stale caret position from breaking formatting.
         var from = Math.Clamp(start, 0, text.Length);
         var to = Math.Clamp(start + length, from, text.Length);
 
-        return RunAsync(text, language, new TextSpan(from, to - from), ct);
+        return RunAsync(text, language, new TextSpan(from, to - from), filePath, ct);
     }
 
-    private Task<FormattingResult> RunAsync(
-        string text, SourceLanguage language, TextSpan? span, CancellationToken ct)
+    internal Task<FormattingResult> RunAsync(
+        string text, SourceLanguage language, TextSpan? span, string? filePath, CancellationToken ct)
     {
         if (language is not SourceLanguage.VisualBasic)
             return Task.FromResult(new FormattingResult(text, Changed: false));
@@ -50,18 +83,19 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
                 : text;
 
             var document = CreateScratchDocument(cased, language);
+            var (options, style) = OptionsFor(filePath, language);
 
             var formatted = span is { } range
-                ? await Formatter.FormatAsync(document, range, cancellationToken: ct).ConfigureAwait(false)
-                : await Formatter.FormatAsync(document, cancellationToken: ct).ConfigureAwait(false);
+                ? await Formatter.FormatAsync(document, range, options, ct).ConfigureAwait(false)
+                : await Formatter.FormatAsync(document, options, ct).ConfigureAwait(false);
 
             var result = (await formatted.GetTextAsync(ct).ConfigureAwait(false)).ToString();
 
             // Whole documents also get the lambda columns Visual Studio uses; a
-            // selection is left to the formatter, as it is typed.
-            if (span is null)
-                result = VisualBasicLambdaBodyIndentation.Apply(result,
-                    _workspace.Options.GetOption(FormattingOptions.IndentationSize, language.ToRoslynName()));
+            // selection is left to the formatter, as it is typed. The columns are
+            // counted in spaces, so a file indented with tabs keeps the formatter's own.
+            if (span is null && !style.UseTabs)
+                result = VisualBasicLambdaBodyIndentation.Apply(result, style.IndentSize);
 
             return new FormattingResult(result, !string.Equals(result, text, StringComparison.Ordinal));
         }, ct);
@@ -108,10 +142,14 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
     /// </remarks>
     public Task<TypingFormattingResult> FormatLineAsync(
         string text, SourceLanguage language, int caret, CancellationToken ct = default) =>
-        Task.Run(() => FormatLineOnThreadPoolAsync(text, language, caret, ct), ct);
+        FormatLineAsync(text, language, caret, filePath: null, ct);
+
+    internal Task<TypingFormattingResult> FormatLineAsync(
+        string text, SourceLanguage language, int caret, string? filePath, CancellationToken ct) =>
+        Task.Run(() => FormatLineOnThreadPoolAsync(text, language, caret, filePath, ct), ct);
 
     private async Task<TypingFormattingResult> FormatLineOnThreadPoolAsync(
-        string text, SourceLanguage language, int caret, CancellationToken ct)
+        string text, SourceLanguage language, int caret, string? filePath, CancellationToken ct)
     {
         if (language is not SourceLanguage.VisualBasic)
             return new TypingFormattingResult(text, caret, Changed: false);
@@ -128,8 +166,9 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
         if (root is null) return new TypingFormattingResult(text, caret, Changed: false);
 
         var span = ContextSpan(source, root, line, position);
+        var (options, style) = OptionsFor(filePath, language);
 
-        var formatted = await Formatter.FormatAsync(document, span, cancellationToken: ct)
+        var formatted = await Formatter.FormatAsync(document, span, options, ct)
             .ConfigureAwait(false);
 
         // Only the changes landing on the caret's own line are applied: a wider
@@ -145,8 +184,9 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
         // A line inside a lambda gets the columns Format Document gives it, not
         // the formatter's own (see VisualBasicLambdaBodyIndentation).
         var moved = changes.Any(change => VisualBasicLambdaBodyIndentation.MovesIndentation(change, line, source));
-        var (aligned, alignedCaret) = VisualBasicLambdaBodyIndentation.AlignLine(
-            laidOut.ToString(), laidOutCaret, line.LineNumber, moved);
+        var (aligned, alignedCaret) = style.UseTabs
+            ? (laidOut.ToString(), laidOutCaret)
+            : VisualBasicLambdaBodyIndentation.AlignLine(laidOut.ToString(), laidOutCaret, line.LineNumber, moved);
 
         return aligned == text
             ? new TypingFormattingResult(text, caret, Changed: false)
@@ -203,7 +243,11 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
         (char.IsWhiteSpace(character) || character is '(' or ')' or ',' or '.' or '=' or ':');
 
     public Task<TypingFormattingResult> CompleteLineAsync(
-        string text, SourceLanguage language, int caret, CancellationToken ct = default)
+        string text, SourceLanguage language, int caret, CancellationToken ct = default) =>
+        CompleteLineAsync(text, language, caret, filePath: null, ct);
+
+    internal Task<TypingFormattingResult> CompleteLineAsync(
+        string text, SourceLanguage language, int caret, string? filePath, CancellationToken ct)
     {
         if (language != SourceLanguage.VisualBasic)
             return Task.FromResult(new TypingFormattingResult(text, caret, Changed: false));
@@ -232,7 +276,7 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
                 completedCaret = ShiftCaret(completedCaret, invocations);
             }
             var result = await ApplyTypingConventionsAsync(
-                completed.ToString(), language, completedCaret, ct).ConfigureAwait(false);
+                completed.ToString(), language, completedCaret, filePath, ct).ConfigureAwait(false);
             return result with { Changed = result.Changed || changes.Count > 0 || invocations.Count > 0 };
         }, ct);
     }
@@ -243,10 +287,14 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
     /// </remarks>
     public Task<TypingFormattingResult> ApplyTypingConventionsAsync(
         string text, SourceLanguage language, int caret, CancellationToken ct = default) =>
-        Task.Run(() => ApplyTypingConventionsOnThreadPoolAsync(text, language, caret, ct), ct);
+        ApplyTypingConventionsAsync(text, language, caret, filePath: null, ct);
+
+    internal Task<TypingFormattingResult> ApplyTypingConventionsAsync(
+        string text, SourceLanguage language, int caret, string? filePath, CancellationToken ct) =>
+        Task.Run(() => ApplyTypingConventionsOnThreadPoolAsync(text, language, caret, filePath, ct), ct);
 
     private async Task<TypingFormattingResult> ApplyTypingConventionsOnThreadPoolAsync(
-        string text, SourceLanguage language, int caret, CancellationToken ct)
+        string text, SourceLanguage language, int caret, string? filePath, CancellationToken ct)
     {
         if (language != SourceLanguage.VisualBasic)
             return new TypingFormattingResult(text, caret, Changed: false);
@@ -283,8 +331,9 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
             return Result(text, cased.ToString(), caret, conventions);
 
         var span = ContextSpan(cased, root, cased.Lines.GetLineFromPosition(position), position);
+        var (options, style) = OptionsFor(filePath, language);
 
-        var formatted = await Formatter.FormatAsync(document, span, cancellationToken: ct)
+        var formatted = await Formatter.FormatAsync(document, span, options, ct)
             .ConfigureAwait(false);
 
         var currentLine = cased.Lines.GetLineFromPosition(position);
@@ -302,8 +351,9 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
 
         // A lambda body line gets the columns Format Document gives it.
         var moved = layout.Any(change => VisualBasicLambdaBodyIndentation.MovesIndentation(change, currentLine, cased));
-        var (aligned, alignedCaret) = VisualBasicLambdaBodyIndentation.AlignLine(
-            laidOut.ToString(), laidOutCaret, currentLine.LineNumber, moved);
+        var (aligned, alignedCaret) = style.UseTabs
+            ? (laidOut.ToString(), laidOutCaret)
+            : VisualBasicLambdaBodyIndentation.AlignLine(laidOut.ToString(), laidOutCaret, currentLine.LineNumber, moved);
 
         return new TypingFormattingResult(
             aligned,
@@ -358,13 +408,23 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
     /// resulting column measured. A statement probe works for block bodies;
     /// a continuation needs an expression that can join the preceding statement.
     /// </summary>
-    public async Task<int> GetIndentationAsync(
-        string text, SourceLanguage language, int position, CancellationToken ct = default)
+    public Task<int> GetIndentationAsync(
+        string text, SourceLanguage language, int position, CancellationToken ct = default) =>
+        GetIndentationAsync(text, language, position, filePath: null, ct);
+
+    internal async Task<int> GetIndentationAsync(
+        string text, SourceLanguage language, int position, string? filePath, CancellationToken ct)
     {
         if (language is not SourceLanguage.VisualBasic) return 0;
 
         return await Task.Run(async () =>
         {
+            // Columns, not characters: callers turn the answer into whitespace themselves, so the probe
+            // is laid out in spaces even in a file indented with tabs.
+            var (options, style) = OptionsFor(filePath, language);
+            options = options.WithChangedOption(FormattingOptions.UseTabs, language.ToRoslynName(), false);
+            var indentationSize = style.IndentSize;
+
             var probe = $"zzIndentProbe_{Guid.NewGuid():N}";
             var at = Math.Clamp(position, 0, text.Length);
 
@@ -386,7 +446,7 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
             // The body sits one level inside the Select Case, as in Visual Studio.
             if (!continuation
                 && await SelectCaseColumnBeforeAsync(CreateScratchDocument(text, language), at, ct).ConfigureAwait(false) is { } selectColumn)
-                return selectColumn + _workspace.Options.GetOption(FormattingOptions.IndentationSize, language.ToRoslynName());
+                return selectColumn + indentationSize;
 
             // A declaration cannot be used as an operand or argument: Roslyn
             // would recover it as invalid syntax and report column zero. Keep
@@ -403,7 +463,7 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
                 document = document.WithText(SourceText.From(candidate));
             }
 
-            var formatted = await Formatter.FormatAsync(document, cancellationToken: ct).ConfigureAwait(false);
+            var formatted = await Formatter.FormatAsync(document, options, ct).ConfigureAwait(false);
             var result = (await formatted.GetTextAsync(ct).ConfigureAwait(false)).ToString();
             var index = result.IndexOf(probe, StringComparison.Ordinal);
             if (index < 0) return 0;
@@ -411,8 +471,7 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
             {
                 var formattedRoot = await formatted.GetSyntaxRootAsync(ct).ConfigureAwait(false);
                 var lambdaColumn = formattedRoot is null ? null : VisualBasicLambdaBodyIndentation.ColumnFor(
-                    formattedRoot, SourceText.From(result), index,
-                    _workspace.Options.GetOption(FormattingOptions.IndentationSize, language.ToRoslynName()));
+                    formattedRoot, SourceText.From(result), index, indentationSize);
                 if (lambdaColumn is { } column) return column;
             }
             if (continuation)
@@ -440,7 +499,6 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
                 if (anchor is not null)
                 {
                     var anchorLine = formattedSource.Lines.GetLineFromPosition(anchor.Span.Start);
-                    var indentationSize = _workspace.Options.GetOption(FormattingOptions.IndentationSize, language.ToRoslynName());
                     return anchor.Span.Start - anchorLine.Start + indentationSize;
                 }
             }

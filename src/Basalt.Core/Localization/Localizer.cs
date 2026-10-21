@@ -1648,4 +1648,36 @@ public static class StringKeys
     public const string AddItemTplAnyFileName = "AddItem_Tpl_AnyFile_Name";
     public const string AddItemTplAnyFileDescription = "AddItem_Tpl_AnyFile_Description";
     public const string AddItemNameShadows = "AddItem_NameShadows";
+
+    public const string SettingsCodeStyle = "Settings_CodeStyle";
+    public const string CodeStyleIntro = "CodeStyle_Intro";
+    public const string CodeStyleGroupFormatting = "CodeStyle_Group_Formatting";
+    public const string CodeStyleIndentSize = "CodeStyle_IndentSize";
+    public const string CodeStyleInsertSpaces = "CodeStyle_InsertSpaces";
+    public const string CodeStylePrettyListing = "CodeStyle_PrettyListing";
+    public const string CodeStylePrettyListingNote = "CodeStyle_PrettyListingNote";
+    public const string CodeStyleEndOfLine = "CodeStyle_EndOfLine";
+    public const string CodeStyleEndOfLineKeep = "CodeStyle_EndOfLine_Keep";
+    public const string CodeStyleEndOfLineLf = "CodeStyle_EndOfLine_Lf";
+    public const string CodeStyleEndOfLineCrLf = "CodeStyle_EndOfLine_CrLf";
+    public const string CodeStyleTrimTrailing = "CodeStyle_TrimTrailing";
+    public const string CodeStyleFinalNewline = "CodeStyle_FinalNewline";
+    public const string CodeStyleSetByEditorConfig = "CodeStyle_SetByEditorConfig";
+    public const string CodeStyleEditorConfigFound = "CodeStyle_EditorConfigFound";
+    public const string CodeStyleNoSolution = "CodeStyle_NoSolution";
+    public const string CodeStyleExportButton = "CodeStyle_Export";
+    public const string CodeStyleExportNote = "CodeStyle_ExportNote";
+    public const string CodeStyleExportTitle = "CodeStyle_Export_Title";
+    public const string CodeStyleExportSummary = "CodeStyle_Export_Summary";
+    public const string CodeStyleExportNewFile = "CodeStyle_Export_NewFile";
+    public const string CodeStyleExportWrite = "CodeStyle_Export_Write";
+    public const string CodeStyleExportNothing = "CodeStyle_Export_Nothing";
+    public const string CodeStyleExportDone = "CodeStyle_Export_Done";
+    public const string CodeStyleExportNoSolution = "CodeStyle_Export_NoSolution";
+    public const string CodeStyleExportFailed = "CodeStyle_Export_Failed";
+    public const string CodeStyleChangeAdded = "CodeStyle_Change_Added";
+    public const string CodeStyleChangeUpdated = "CodeStyle_Change_Updated";
+    public const string CodeStyleChangeRemoved = "CodeStyle_Change_Removed";
+    public const string CodeStyleExportReadFailed = "CodeStyle_Export_ReadFailed";
+    public const string CodeStyleSeverityLabel = "CodeStyle_SeverityLabel";
 }

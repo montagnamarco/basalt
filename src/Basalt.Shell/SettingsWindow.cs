@@ -123,6 +123,18 @@ public sealed class SettingsWindow : Window
         Opened += (_, _) => _search.Focus();
     }
 
+    /// <summary>
+    /// The open solution or project, if any. The Code Style page reads its .editorconfig from the
+    /// folder and exports to it; with none open it only offers the user's defaults.
+    /// </summary>
+    internal string? SolutionPath { get; init; }
+
+    /// <summary>The Code Style page the window shows, kept so a test can export without clicking through a dialog.</summary>
+    internal CodeStylePage? CodeStyle { get; private set; }
+
+    /// <summary>Asks for the export of the code style to be confirmed. A test replaces it.</summary>
+    internal Func<EditorConfigExportPreview, Task<bool>>? ConfirmExportForTests { get; set; }
+
     /// <summary>The settings being edited, exposed for tests.</summary>
     internal IdeSettings Settings => _settings;
 
@@ -178,6 +190,11 @@ public sealed class SettingsWindow : Window
             new("General", Localizer.Get(StringKeys.SettingsEditor), EditorPage,
                 "font size tabs indentation wrap whitespace brackets completion format",
                 nameof(IdeSettings.Editor)),
+            new("General", Localizer.Get(StringKeys.SettingsCodeStyle), BuildCodeStylePage,
+                "code style formatting indent tabs spaces editorconfig me qualification predefined "
+                + "types integer int32 naming imports expression initializer readonly modifier unused "
+                + "newline trailing whitespace pretty listing",
+                nameof(IdeSettings.CodeStyle)),
             new("General", Localizer.Get(StringKeys.SettingsAppearance), AppearancePage,
                 "theme dark light colour color density language solarized contrast",
                 nameof(IdeSettings.Appearance)),
@@ -397,6 +414,24 @@ public sealed class SettingsWindow : Window
         || page.Keywords.Contains(term, StringComparison.OrdinalIgnoreCase);
 
     // Pages
+
+    private Control BuildCodeStylePage()
+    {
+        CodeStyle = new CodeStylePage(_settings, Apply, SolutionPath, ConfirmExportAsync);
+
+        return CodeStyle.Build();
+    }
+
+    private async Task<bool> ConfirmExportAsync(EditorConfigExportPreview preview)
+    {
+        if (ConfirmExportForTests is { } answer) return await answer(preview).ConfigureAwait(true);
+
+        var dialog = new EditorConfigExportDialog(preview);
+
+        await dialog.ShowDialog(this).ConfigureAwait(true);
+
+        return dialog.Confirmed;
+    }
 
     private Control EditorPage() => Page(
         Text("Font family", _settings.Editor.FontFamily,
@@ -1105,7 +1140,7 @@ public sealed class SettingsWindow : Window
         return Labelled(label, box, hint);
     }
 
-    private static Control Number(
+    internal static Control Number(
         string label, double value, double minimum, double maximum,
         Action<double> apply, string? hint = null)
     {
@@ -1149,7 +1184,7 @@ public sealed class SettingsWindow : Window
         return Labelled(label, combo, hint);
     }
 
-    private static Control Switch(string label, bool value, Action<bool> apply, string? hint = null)
+    internal static Control Switch(string label, bool value, Action<bool> apply, string? hint = null)
     {
         var box = new CheckBox { Content = label, IsChecked = value };
         box.IsCheckedChanged += (_, _) => apply(box.IsChecked == true);
@@ -1159,7 +1194,7 @@ public sealed class SettingsWindow : Window
             : new StackPanel { Spacing = 2, Children = { box, Hint(hint) } };
     }
 
-    private static Control Labelled(string label, Control editor, string? hint)
+    internal static Control Labelled(string label, Control editor, string? hint)
     {
         var panel = new StackPanel { Spacing = 4 };
 
@@ -1171,7 +1206,7 @@ public sealed class SettingsWindow : Window
         return panel;
     }
 
-    private static Control Hint(string text) => new TextBlock
+    internal static Control Hint(string text) => new TextBlock
     {
         Text = text,
         FontSize = 11,

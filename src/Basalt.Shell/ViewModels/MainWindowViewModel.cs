@@ -82,6 +82,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OpenDocuments.CollectionChanged += (_, _) => OnPropertyChanged(nameof(IsWelcomeVisible));
         OpenDocuments.CollectionChanged += ForwardSavesOfOpenDocuments;
         _runService.OutputReceived += (_, line) => AppendOutput(line);
+        _languageService.CodeStyleChanged += (_, _) => OnUiThread(CheckOpenDocumentsAgainForCodeStyle);
     }
 
     /// <summary>
@@ -665,6 +666,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (FormatOnSave && !document.OpenInDesigner)
             await FormatDocumentAsync(document).ConfigureAwait(true);
 
+        if (!document.OpenInDesigner)
+            await ApplySaveRulesAsync(document).ConfigureAwait(true);
+
         await document.SaveAsync().ConfigureAwait(true);
         await _languageService.UpdateDocumentAsync(document.FilePath, document.Text).ConfigureAwait(true);
         await SaveWinFormsCompanionAsync(document).ConfigureAwait(true);
@@ -679,7 +683,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public async Task<Basalt.Core.Services.FormattingResult> FormatRangeAsync(
         string text, SourceLanguage language, int start, int length)
     {
-        var result = await _formattingService.FormatRangeAsync(text, language, start, length).ConfigureAwait(true);
+        var result = await ActiveFormatting.FormatRangeAsync(text, language, start, length).ConfigureAwait(true);
         if (FormattingGateForTests is { } gate) await gate().ConfigureAwait(true);
         return result;
     }
@@ -1101,6 +1105,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // Format on Save then saves the text the user has.
         var input = document.Text;
         var result = await _formattingService
+            .ForFile(document.FilePath)
             .FormatAsync(input, document.Language)
             .ConfigureAwait(true);
 
@@ -1133,7 +1138,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public async Task<TypingFormattingResult> FormatLineAsync(
         string text, SourceLanguage language, int caret)
     {
-        var result = await _formattingService.FormatLineAsync(text, language, caret).ConfigureAwait(true);
+        var result = await ActiveFormatting.FormatLineAsync(text, language, caret).ConfigureAwait(true);
         if (FormattingGateForTests is { } gate) await gate().ConfigureAwait(true);
         return result;
     }
@@ -1149,12 +1154,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Applies Visual Basic typing conventions to the caret's line.</summary>
     public Task<TypingFormattingResult> ApplyTypingConventionsAsync(
         string text, SourceLanguage language, int caret) =>
-        _formattingService.ApplyTypingConventionsAsync(text, language, caret);
+        ActiveFormatting.ApplyTypingConventionsAsync(text, language, caret);
 
     /// <summary>Completes conventions for a line the author has finished.</summary>
     public Task<TypingFormattingResult> CompleteLineAsync(
         string text, SourceLanguage language, int caret) =>
-        _formattingService.CompleteLineAsync(text, language, caret);
+        ActiveFormatting.CompleteLineAsync(text, language, caret);
 
     /// <summary>
     /// Corrects identifier casing on a line against the symbols in the project,
@@ -1216,7 +1221,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>Indentation a new line at this position should start with.</summary>
     public Task<int> GetIndentationAsync(string text, SourceLanguage language, int position) =>
-        _formattingService.GetIndentationAsync(text, language, position);
+        ActiveFormatting.GetIndentationAsync(text, language, position);
 
     /// <summary>Where the user has been, for stepping back and forward.</summary>
     public NavigationHistory History { get; } = new();
@@ -1339,7 +1344,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// from the Razor provider, already placed on the template; Visual Basic
     /// keeps the compiler path it always had.
     /// </summary>
-    public async Task RefreshDiagnosticsAsync(EditorDocumentViewModel document)
+    /// <param name="document">The document to check.</param>
+    /// <param name="cancellation">Ends the analysis when a newer code style made it pointless.</param>
+    public async Task RefreshDiagnosticsAsync(EditorDocumentViewModel document, CancellationToken cancellation = default)
     {
         // A closed document is not checked: pushing its text into the
         // workspace would bring back an edit the user discarded.
@@ -1348,22 +1355,32 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // A check that finishes after the text changed describes text that is
         // gone: a slower, older one (the first, which builds the compilation)
         // used to overwrite a newer one's result. The newer check reports.
+        // The same goes for a check that started under an older code style:
+        // the style change started its own check of this document.
         var text = document.Text;
+        var codeStyleGeneration = _codeStyleGeneration;
 
         if (RoutedProviderFor(document.FilePath) is { } provider)
         {
             var found = await ProviderDiagnosticsAsync(provider, document.FilePath, text)
                 .ConfigureAwait(true);
 
-            if (document.Text == text && OpenDocuments.Contains(document)) ReplaceDiagnosticsOf(document.FilePath, found);
+            if (IsCurrent(document, text, codeStyleGeneration)) ReplaceDiagnosticsOf(document.FilePath, found);
             return;
         }
 
-        await _languageService.UpdateDocumentAsync(document.FilePath, text).ConfigureAwait(true);
-        var diagnostics = await _languageService.GetDiagnosticsAsync(document.FilePath).ConfigureAwait(true);
+        await _languageService.UpdateDocumentAsync(document.FilePath, text, cancellation).ConfigureAwait(true);
+        var diagnostics = await _languageService.GetDiagnosticsAsync(document.FilePath, cancellation).ConfigureAwait(true);
 
-        if (document.Text == text && OpenDocuments.Contains(document)) ReplaceDiagnosticsOf(document.FilePath, diagnostics);
+        if (DiagnosticsComputedForTests is { } hold) await hold(document).ConfigureAwait(true);
+
+        if (IsCurrent(document, text, codeStyleGeneration)) ReplaceDiagnosticsOf(document.FilePath, diagnostics);
     }
+
+    private bool IsCurrent(EditorDocumentViewModel document, string checkedText, int codeStyleGeneration) =>
+        document.Text == checkedText
+        && codeStyleGeneration == _codeStyleGeneration
+        && OpenDocuments.Contains(document);
 
     /// <summary>
     /// Replaces the diagnostics of one file and keeps those of every other, as

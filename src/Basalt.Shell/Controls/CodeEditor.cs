@@ -1104,6 +1104,9 @@ public sealed partial class CodeEditor : UserControl
         _editor.Options.ShowSpaces = editor.ShowWhitespace;
         _editor.Options.ShowTabs = editor.ShowWhitespace;
 
+        // A file the solution's .editorconfig gives other indentation is adjusted once that is read.
+        _ = ApplyEditorConfigIndentationAsync(settings);
+
         AutoCloseBrackets = editor.AutoCloseBrackets;
 
         // A language may override the general setting for its own files.

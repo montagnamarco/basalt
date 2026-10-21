@@ -15,6 +15,7 @@ using Basalt.Core.Services;
 using Basalt.Extensibility;
 using Basalt.Razor.Vb;
 using Basalt.Razor.Vb.Generator;
+using Basalt.Workspace.CodeStyle;
 using Basalt.Workspace.Completion;
 using RoslynDiagnostic = Microsoft.CodeAnalysis.Diagnostic;
 using RoslynCompletionItem = Microsoft.CodeAnalysis.Completion.CompletionItem;
@@ -120,6 +121,10 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
             }
 
             LoadWarnings = warnings;
+
+            // The user's code style goes under whatever .editorconfig the projects brought.
+            await ApplyCodeStyleLockedAsync().ConfigureAwait(false);
+            WatchEditorConfigLocked(solutionOrProjectPath);
         }
         finally
         {
@@ -201,7 +206,10 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     public async Task<IReadOnlyList<IdeDiagnostic>> GetDiagnosticsAsync(
         string filePath, string? currentText, CancellationToken ct = default)
     {
-        var document = GetDocument(filePath)
+        var projectDocument = GetDocument(filePath);
+        var isProjectFile = projectDocument is not null;
+
+        var document = projectDocument
                     ?? (currentText is null ? null : ScratchDocument(currentText));
 
         if (document is null) return [];
@@ -224,9 +232,14 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 
                 if (model is null) return (IReadOnlyList<IdeDiagnostic>)[];
 
-                return model.GetDiagnostics(cancellationToken: ct)
+                var found = model.GetDiagnostics(cancellationToken: ct)
                     .Select(ToIdeDiagnostic)
                     .ToList();
+
+                // Only the user's own files: generated Razor and scratch text have no style to hold to.
+                if (isProjectFile) found.AddRange(StyleDiagnosticsAsync(document, ct).GetAwaiter().GetResult());
+
+                return found;
             },
             ct).ConfigureAwait(false);
     }
@@ -2334,6 +2347,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 
     public void Dispose()
     {
+        _editorConfigWatch?.Dispose();
         _workspace?.Dispose();
         _gate.Dispose();
     }

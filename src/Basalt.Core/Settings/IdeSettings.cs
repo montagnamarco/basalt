@@ -201,6 +201,10 @@ public sealed class AiSettings
 public sealed class IdeSettings
 {
     public EditorSettings Editor { get; set; } = new();
+
+    /// <summary>The user's code style defaults; an .editorconfig in the solution wins where it sets the same option.</summary>
+    public CodeStyleSettings CodeStyle { get; set; } = new();
+
     public AppearanceSettings Appearance { get; set; } = new();
     public TerminalSettings Terminal { get; set; } = new();
     public DebugSettings Debug { get; set; } = new();

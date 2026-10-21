@@ -200,7 +200,9 @@ public partial class MainWindow : Window
 
         // Read here as well as on every change in Settings: a window opened on
         // a file that says "don't format on save" must not format on save.
-        viewModel.FormatOnSave = _settingsStore.Load().Editor.FormatOnSave;
+        var startupSettings = _settingsStore.Load();
+        viewModel.FormatOnSave = startupSettings.Editor.FormatOnSave;
+        viewModel.ApplyCodeStyle(startupSettings);
 
         // The tree is a control here; what was unfolded in it belongs to the
         // session, which the view model keeps.
@@ -2852,7 +2854,10 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task ShowSettingsAsync()
     {
-        var window = new SettingsWindow(_settingsStore, Languages, _apiKeys);
+        var window = new SettingsWindow(_settingsStore, Languages, _apiKeys)
+        {
+            SolutionPath = ViewModel.SolutionPath
+        };
 
         window.SettingsChanged += (_, settings) => ApplySettings(settings);
         window.ApiKeyChanged += (_, _) =>
@@ -2908,6 +2913,7 @@ public partial class MainWindow : Window
 
         // The document is formatted before saving only when the setting says so.
         ViewModel.FormatOnSave = settings.Editor.FormatOnSave;
+        ViewModel.ApplyCodeStyle(settings);
 
         // The panel says whether an assistant is set up and has its key. Only a
         // change of vendor or model alters that: asking the key store on every

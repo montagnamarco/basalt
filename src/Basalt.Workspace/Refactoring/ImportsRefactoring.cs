@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.CodeAnalysis.VisualBasic.Syntax;
 
@@ -7,9 +8,11 @@ namespace Basalt.Workspace.Refactoring;
 /// <summary>
 /// Tidying the Imports at the top of a file.
 ///
-/// Written here rather than taken from Roslyn: without an analyser configured
-/// it reports no diagnostic for an unused import, so there is no code fix to
-/// offer. Verified by asking for the quick actions on one.
+/// Removing the unused imports is written here rather than taken from Roslyn:
+/// without an analyser configured it reports no diagnostic for an unused
+/// import, so there is no code fix to offer (verified by asking for the quick
+/// actions on one). Sorting and grouping what remains is Roslyn's own
+/// Organize Imports, so it follows the .editorconfig exactly as Visual Studio does.
 /// </summary>
 public sealed class ImportsRefactoring
 {
@@ -51,25 +54,31 @@ public sealed class ImportsRefactoring
 
         var kept = imports
             .Where(i => IsUsed(i, used))
-            .OrderBy(NameOf, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var removed = imports.Count - kept.Count;
-        var reordered = !kept.Select(NameOf).SequenceEqual(
-            imports.Where(i => IsUsed(i, used)).Select(NameOf), StringComparer.Ordinal);
-
-        if (removed == 0 && !reordered)
-            return RefactoringPreview.Refused(Title, "The imports are already tidy.");
-
-        var lineEnding = text.ToString().Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-
-        var replacement = string.Join(lineEnding, kept.Select(k => k.ToString().TrimEnd()));
+        var original = text.ToString();
+        var lineEnding = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
         // From the first import to the end of the last, so what sits between
         // them goes too, and what surrounds them is untouched.
         var block = TextSpan.FromBounds(imports[0].SpanStart, imports[^1].Span.End);
+        var pruned = text.Replace(block, string.Join(lineEnding, kept.Select(k => k.ToString().TrimEnd())));
 
-        var updated = text.Replace(block, replacement).ToString();
+        // The order and the groups are Roslyn's own, read from the document's options: the user's
+        // defaults from Settings, or the solution's .editorconfig where it says otherwise. A homemade
+        // ordering put every namespace but System in one group, where Visual Studio separates them
+        // by their first identifier.
+        var organized = kept.Count == 0
+            ? pruned
+            : await OrganizeAsync(document.WithText(pruned), lineEnding, ct).ConfigureAwait(false);
+
+        var updated = organized.ToString();
+
+        if (removed == 0 && string.Equals(updated, original, StringComparison.Ordinal))
+            return RefactoringPreview.Refused(Title, "The imports are already tidy.");
+
+        var reordered = !string.Equals(updated, pruned.ToString(), StringComparison.Ordinal);
 
         var summary = removed > 0
             ? $"Remove {removed} unused import{(removed == 1 ? "" : "s")}"
@@ -78,6 +87,25 @@ public sealed class ImportsRefactoring
 
         return new RefactoringPreview(
             summary, [new FileChangePreview(filePath, text.ToString(), updated)]);
+    }
+
+    /// <summary>
+    /// Roslyn's Organize Imports on a document, with the line endings of the imports block put back
+    /// to the file's own: Roslyn inserts group separators with the platform's default line ending
+    /// unless an .editorconfig names one, which would mix endings in a file that has one kind.
+    /// </summary>
+    private static async Task<SourceText> OrganizeAsync(Document document, string lineEnding, CancellationToken ct)
+    {
+        var organized = await Formatter.OrganizeImportsAsync(document, ct).ConfigureAwait(false);
+        var root = await organized.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+        var text = await organized.GetTextAsync(ct).ConfigureAwait(false);
+
+        if (root is not CompilationUnitSyntax { Imports.Count: > 0 } unit) return text;
+
+        var block = TextSpan.FromBounds(unit.Imports[0].SpanStart, unit.Imports[^1].Span.End);
+        var normalized = text.ToString(block).Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        return text.Replace(block, normalized.Replace("\n", lineEnding, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -132,8 +160,4 @@ public sealed class ImportsRefactoring
 
         return false;
     }
-
-    /// <summary>An import as its name, for sorting.</summary>
-    private static string NameOf(ImportsStatementSyntax import) =>
-        import.ImportsClauses.FirstOrDefault()?.ToString() ?? import.ToString();
 }

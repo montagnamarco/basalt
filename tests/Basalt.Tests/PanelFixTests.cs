@@ -47,6 +47,13 @@ public sealed class PanelFixTests
 
     private static string L(string key) => Localizer.Get(key);
 
+    private static async Task WaitUntilAsync(TestWindow host, Func<bool> condition, string failure)
+    {
+        for (var pass = 0; pass < 600 && !condition(); pass++) await host.SettleAsync(1);
+
+        Assert.True(condition(), failure);
+    }
+
     private static string WriteProject(string root)
     {
         var projectPath = Path.Combine(root, "Audit.vbproj");
@@ -87,7 +94,20 @@ public sealed class PanelFixTests
         var w = host.Window;
         var vm = (Basalt.Shell.ViewModels.MainWindowViewModel)w.DataContext!;
 
+        // The project has to be loaded and the file's own check finished before the synthetic row goes in:
+        // under load the check landed after it and replaced it with its real, empty result (measured: the
+        // list went from one row to none 300 ms after the test wrote it).
+        await WaitUntilAsync(host, () => vm.StartupProject is not null && !vm.IsBusy, "the project never loaded.");
+
+        var checksReported = 0;
+        vm.DiagnosticsComputedForTests = _ =>
+        {
+            Interlocked.Increment(ref checksReported);
+            return Task.CompletedTask;
+        };
+
         await vm.OpenFileAsync(file);
+        await WaitUntilAsync(host, () => Volatile.Read(ref checksReported) > 0, "the file was never checked.");
         await host.SettleAsync(5);
 
         // A synthetic diagnostic rather than a real build: the panel only

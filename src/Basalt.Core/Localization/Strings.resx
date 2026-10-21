@@ -1596,4 +1596,87 @@
   <data name="AddItem_Tpl_AnyFile_Name" xml:space="preserve"><value>Empty File</value></data>
   <data name="AddItem_Tpl_AnyFile_Description" xml:space="preserve"><value>A file of any kind. The name is kept exactly as you type it, extension included.</value></data>
   <data name="AddItem_NameShadows" xml:space="preserve"><value>'{0}' is the name of the class this item inherits from. Choose another name.</value></data>
+  <data name="Settings_CodeStyle" xml:space="preserve"><value>Code Style</value></data>
+  <data name="CodeStyle_Intro" xml:space="preserve"><value>These are your defaults. An .editorconfig in the solution wins where it sets the same option, so the rules also hold in Visual Studio and Rider.</value></data>
+  <data name="CodeStyle_Group_Formatting" xml:space="preserve"><value>Formatting</value></data>
+  <data name="CodeStyle_IndentSize" xml:space="preserve"><value>Indentation size</value></data>
+  <data name="CodeStyle_InsertSpaces" xml:space="preserve"><value>Insert spaces instead of tabs</value></data>
+  <data name="CodeStyle_PrettyListing" xml:space="preserve"><value>Reformat a line when you leave it (pretty listing)</value></data>
+  <data name="CodeStyle_PrettyListingNote" xml:space="preserve"><value>The same switch as "Apply conventions while typing" on the Editor page.</value></data>
+  <data name="CodeStyle_EndOfLine" xml:space="preserve"><value>Line endings when saving</value></data>
+  <data name="CodeStyle_EndOfLine_Keep" xml:space="preserve"><value>Keep the file's own</value></data>
+  <data name="CodeStyle_EndOfLine_Lf" xml:space="preserve"><value>LF (Unix, macOS)</value></data>
+  <data name="CodeStyle_EndOfLine_CrLf" xml:space="preserve"><value>CRLF (Windows)</value></data>
+  <data name="CodeStyle_TrimTrailing" xml:space="preserve"><value>Trim trailing whitespace when saving</value></data>
+  <data name="CodeStyle_FinalNewline" xml:space="preserve"><value>Insert a final newline when saving</value></data>
+  <data name="CodeStyle_SetByEditorConfig" xml:space="preserve"><value>set by .editorconfig: {0}</value></data>
+  <data name="CodeStyle_EditorConfigFound" xml:space="preserve"><value>{0} sets {1} of these options for Visual Basic files. Those rows are marked, and the file wins over what you choose here.</value></data>
+  <data name="CodeStyle_NoSolution" xml:space="preserve"><value>No solution is open, so no .editorconfig is taken into account.</value></data>
+  <data name="CodeStyle_Export" xml:space="preserve"><value>Export to .editorconfig…</value></data>
+  <data name="CodeStyle_ExportNote" xml:space="preserve"><value>Writes these options under [*.vb] in the solution folder's .editorconfig. Other lines and comments in the file are kept. You review the result before anything is written.</value></data>
+  <data name="CodeStyle_Export_Title" xml:space="preserve"><value>Export to .editorconfig</value></data>
+  <data name="CodeStyle_Export_Summary" xml:space="preserve"><value>{0}: {1} added, {2} changed, {3} removed, {4} already as chosen. Everything else in the file is kept.</value></data>
+  <data name="CodeStyle_Export_NewFile" xml:space="preserve"><value>{0} does not exist yet and will be created.</value></data>
+  <data name="CodeStyle_Export_Write" xml:space="preserve"><value>Write</value></data>
+  <data name="CodeStyle_Export_Nothing" xml:space="preserve"><value>{0} already has these settings. Nothing to write.</value></data>
+  <data name="CodeStyle_Export_Done" xml:space="preserve"><value>Written to {0}.</value></data>
+  <data name="CodeStyle_Export_NoSolution" xml:space="preserve"><value>Open a solution first: the file is written to the solution folder.</value></data>
+  <data name="CodeStyle_Export_Failed" xml:space="preserve"><value>Could not write {0}: {1}</value></data>
+  <data name="CodeStyle_Change_Added" xml:space="preserve"><value>+ {0} = {1}</value></data>
+  <data name="CodeStyle_Change_Updated" xml:space="preserve"><value>~ {0} = {1}   (was {2})</value></data>
+  <data name="CodeStyle_Change_Removed" xml:space="preserve"><value>- {0}   (was {1})</value></data>
+  <data name="CodeStyle_Export_ReadFailed" xml:space="preserve"><value>Could not read {0}: {1}</value></data>
+  <data name="CodeStyle_SeverityLabel" xml:space="preserve"><value>Severity</value></data>
+  <data name="CodeStyle_Group_Imports" xml:space="preserve"><value>Imports</value></data>
+  <data name="CodeStyle_Group_Qualification" xml:space="preserve"><value>Qualification (Me.)</value></data>
+  <data name="CodeStyle_Group_PredefinedTypes" xml:space="preserve"><value>Predefined types</value></data>
+  <data name="CodeStyle_Group_Expressions" xml:space="preserve"><value>Expression preferences</value></data>
+  <data name="CodeStyle_Group_Members" xml:space="preserve"><value>Members</value></data>
+  <data name="CodeStyle_Group_UnusedCode" xml:space="preserve"><value>Unused code</value></data>
+  <data name="CodeStyle_Group_Naming" xml:space="preserve"><value>Naming</value></data>
+  <data name="CodeStyle_Severity_silent" xml:space="preserve"><value>Refactoring only</value></data>
+  <data name="CodeStyle_Severity_suggestion" xml:space="preserve"><value>Suggestion</value></data>
+  <data name="CodeStyle_Severity_warning" xml:space="preserve"><value>Warning</value></data>
+  <data name="CodeStyle_Severity_error" xml:space="preserve"><value>Error</value></data>
+  <data name="CodeStyle_Value_true" xml:space="preserve"><value>Prefer</value></data>
+  <data name="CodeStyle_Value_false" xml:space="preserve"><value>Do not prefer</value></data>
+  <data name="CodeStyle_Value_enforce" xml:space="preserve"><value>Enforce</value></data>
+  <data name="CodeStyle_Value_off" xml:space="preserve"><value>Off</value></data>
+  <data name="CodeStyle_Value_always" xml:space="preserve"><value>Always</value></data>
+  <data name="CodeStyle_Value_for_non_interface_members" xml:space="preserve"><value>For non-interface members</value></data>
+  <data name="CodeStyle_Value_never" xml:space="preserve"><value>Never</value></data>
+  <data name="CodeStyle_Value_omit_if_default" xml:space="preserve"><value>Omit if default</value></data>
+  <data name="CodeStyle_Value_all" xml:space="preserve"><value>All parameters</value></data>
+  <data name="CodeStyle_Value_non_public" xml:space="preserve"><value>Non-public methods only</value></data>
+  <data name="CodeStyle_Value_unused_local_variable" xml:space="preserve"><value>Unused local variable</value></data>
+  <data name="CodeStyle_dotnet_sort_system_directives_first" xml:space="preserve"><value>Place System directives first when sorting imports</value></data>
+  <data name="CodeStyle_dotnet_separate_import_directive_groups" xml:space="preserve"><value>Separate import directive groups with a blank line</value></data>
+  <data name="CodeStyle_dotnet_style_qualification_for_field" xml:space="preserve"><value>Qualify field access with Me</value></data>
+  <data name="CodeStyle_dotnet_style_qualification_for_property" xml:space="preserve"><value>Qualify property access with Me</value></data>
+  <data name="CodeStyle_dotnet_style_qualification_for_method" xml:space="preserve"><value>Qualify method access with Me</value></data>
+  <data name="CodeStyle_dotnet_style_qualification_for_event" xml:space="preserve"><value>Qualify event access with Me</value></data>
+  <data name="CodeStyle_dotnet_style_predefined_type_for_locals_parameters_members" xml:space="preserve"><value>Predefined type (Integer) for locals, parameters and members</value></data>
+  <data name="CodeStyle_dotnet_style_predefined_type_for_member_access" xml:space="preserve"><value>Predefined type (Integer.MaxValue) for member access</value></data>
+  <data name="CodeStyle_dotnet_style_object_initializer" xml:space="preserve"><value>Object initializers</value></data>
+  <data name="CodeStyle_dotnet_style_collection_initializer" xml:space="preserve"><value>Collection initializers</value></data>
+  <data name="CodeStyle_dotnet_style_explicit_tuple_names" xml:space="preserve"><value>Explicit tuple names instead of Item1, Item2</value></data>
+  <data name="CodeStyle_dotnet_style_prefer_inferred_tuple_names" xml:space="preserve"><value>Inferred tuple element names</value></data>
+  <data name="CodeStyle_dotnet_style_prefer_inferred_anonymous_type_member_names" xml:space="preserve"><value>Inferred anonymous type member names</value></data>
+  <data name="CodeStyle_dotnet_style_null_propagation" xml:space="preserve"><value>Null propagation (?.)</value></data>
+  <data name="CodeStyle_dotnet_style_coalesce_expression" xml:space="preserve"><value>Coalesce expression If(x, y)</value></data>
+  <data name="CodeStyle_visual_basic_style_prefer_isnot_expression" xml:space="preserve"><value>IsNot expression</value></data>
+  <data name="CodeStyle_visual_basic_style_prefer_simplified_object_creation" xml:space="preserve"><value>Simplified object creation (Dim x As New T)</value></data>
+  <data name="CodeStyle_dotnet_style_prefer_auto_properties" xml:space="preserve"><value>Auto properties</value></data>
+  <data name="CodeStyle_dotnet_style_prefer_compound_assignment" xml:space="preserve"><value>Compound assignment</value></data>
+  <data name="CodeStyle_dotnet_style_prefer_conditional_expression_over_assignment" xml:space="preserve"><value>Conditional expression over assignment</value></data>
+  <data name="CodeStyle_dotnet_style_prefer_conditional_expression_over_return" xml:space="preserve"><value>Conditional expression over return</value></data>
+  <data name="CodeStyle_dotnet_style_readonly_field" xml:space="preserve"><value>Read-only fields</value></data>
+  <data name="CodeStyle_dotnet_style_require_accessibility_modifiers" xml:space="preserve"><value>Require accessibility modifiers</value></data>
+  <data name="CodeStyle_visual_basic_preferred_modifier_order" xml:space="preserve"><value>Standard modifier order</value></data>
+  <data name="CodeStyle_dotnet_code_quality_unused_parameters" xml:space="preserve"><value>Unused parameters</value></data>
+  <data name="CodeStyle_visual_basic_style_unused_value_assignment_preference" xml:space="preserve"><value>Unnecessary assignment of a value</value></data>
+  <data name="CodeStyle_visual_basic_style_unused_value_expression_statement_preference" xml:space="preserve"><value>Unused value of an expression statement</value></data>
+  <data name="CodeStyle_dotnet_naming_rule_basalt_types_pascal_case" xml:space="preserve"><value>Types are PascalCase</value></data>
+  <data name="CodeStyle_dotnet_naming_rule_basalt_members_pascal_case" xml:space="preserve"><value>Properties, methods and events are PascalCase</value></data>
+  <data name="CodeStyle_dotnet_naming_rule_basalt_interfaces_begin_with_i" xml:space="preserve"><value>Interface names begin with I</value></data>
 </root>

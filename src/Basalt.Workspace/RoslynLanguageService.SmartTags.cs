@@ -53,7 +53,9 @@ public sealed partial class RoslynLanguageService
         var text = await document.GetTextAsync(ct).ConfigureAwait(false);
         var caret = Math.Clamp(position, 0, text.Length);
 
-        var diagnostics = await GetDiagnosticsAtAsync(document, caret, ct).ConfigureAwait(false);
+        var diagnostics = (await GetDiagnosticsAtAsync(document, caret, ct).ConfigureAwait(false))
+            .Concat(await StyleDiagnosticsAtAsync(document, caret, ct).ConfigureAwait(false))
+            .ToList();
 
         // Titles are written as the providers register: in the interface language, not the operating system's.
         RoslynResourceCulture.UseInterfaceLanguage();
