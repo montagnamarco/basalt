@@ -1,0 +1,27 @@
+<!-- summary: Rename a symbol and every use of it across the solution, with a preview before anything is written. -->
+<!-- related: extract-and-inline, generate-and-convert, navigation -->
+<p>Rename a symbol and every use of it across the solution, with a preview before anything is written. Roslyn does the renaming; Basalt adds the checks Roslyn skips and the Razor views Roslyn cannot see.</p>
+<p><strong>Where:</strong> F2, right-click &gt; Rename, Ctrl+. or the command palette</p>
+<h2>Why a rename is not a search and replace</h2>
+<p>Renaming <code>Count</code> where it means one class's property must not touch another class's <code>Count</code>, a local with the same name, or the word in a string. A text search cannot tell them apart; a compiler can. Basalt uses Roslyn's own renamer, which knows which symbol a name binds to, and runs it against the live solution, including the text of editors you have not saved.</p>
+<p>Put the caret on a name (or just after it, as it is after typing it) and press <kbd>F2</kbd>. A prompt reads "Rename 'X' to:", you type the new name, and a <strong>preview</strong> dialog lists the files that would change, with only the lines that differ. Nothing is written until you press Apply. The dialog opens with focus on a button, so Enter or Esc always answers it from the keyboard.</p>
+<h2>What is checked before and after</h2>
+<p>Roslyn's renamer applies exactly the edit it is asked for and does not refuse a colliding name. Renaming <code>Twice</code> to <code>Main</code> in a module that already has a <code>Main</code> produced two <code>Main</code> members, previewed without a word. Basalt therefore checks in two ways that are public in Roslyn:</p>
+<ul><li><strong>The symbol table</strong> says whether the new name is already a member of the container. A member collides with any sibling of that name, overloads included, and the comparison follows Visual Basic's case-insensitive rule (<code>TOTAL</code> collides with <code>Total</code>). The result is the message "X already has a member named Y."</li><li><strong>The compiler</strong> says whether the renamed code now has errors it did not have before. An error counts as the same error when its diagnostic id and message match, and an error the rename fixed cannot hide another it introduced. The message "Renaming would leave an error: ..." quotes the first new one. Only the projects the rename changes are compiled.</li></ul>
+<p>The new name itself is validated before the renamer runs, because the renamer accepts anything and produces code that will not compile. A Visual Basic name may end in a type character, which counts as part of it. Renaming something that comes from a referenced assembly is refused: it would change nothing here and mislead about what is happening.</p>
+<p>One nicety: in <code>Dim p As New Person</code> the name <code>Person</code> binds to the implicit constructor, which used to refuse with "'.ctor' cannot be renamed". On the type's own name, Basalt renames the class, as Visual Studio does.</p>
+<p><strong>A rename that the compiler check catches</strong></p>
+<pre data-lang="vb"><code>Public Class Customer
+    Public Property Total As Decimal
+    Public Property Amount As Decimal
+End Class
+
+' Renaming Amount to Total here is refused:
+' "Customer already has a member named Total."</code></pre>
+<h2>Views and C# projects</h2>
+<p>A <code>.vbhtml</code> file is not a document in the solution, so Roslyn neither sees nor edits it, and renaming a model property would leave every view naming the old one, which breaks only at build time. Basalt finds the views beside the projects, generates each to Visual Basic, asks about the symbol in that form, and carries the positions back through the source map to the template. A use it cannot place exactly is left alone rather than guessed at: an earlier approach that renamed every <code>Name</code> on the use's line also renamed a label's text and another class's <code>Name</code>.</p>
+<p>The workspace loads Visual Basic language services only, so a C# project in the solution cannot be compiled. Basalt therefore leaves out the C# projects that cannot use the symbol and runs the rename without them. A C# project that depends on the declaring project blocks the rename only when it could actually reach the symbol: a public, protected or protected-friend member, or an internal one handed over by <code>InternalsVisibleTo</code>. Locals, parameters and private members are never blocked by a C# project that merely references the project. When a rename is blocked, the message names the project ("Project X is not a Visual Basic project and uses this project, and Basalt cannot compile it to find those uses").</p>
+<h2>Renaming files</h2>
+<p>Renaming a file in Solution Explorer is a related case. Before it offers to rename the code element along with the file, it looks in that file's own source for the class, module or structure named like it, the way Visual Studio offers to rename <code>Form1</code> after <code>Form1.vb</code> becomes <code>Renamed.vb</code>. That lookup uses Roslyn's Visual Basic parser on the ordinary <code>.vb</code> source, not a second opinion about the language.</p>
+<h2>Limits and status</h2>
+<p>Rename works on Visual Basic projects and on the Razor views of the solution. It does not change string contents or comments that merely mention the name, and a C# project that uses the symbol makes the rename refuse instead of leaving it half done.</p>

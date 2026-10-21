@@ -1,0 +1,41 @@
+<!-- summary: The Basalt.WinForms and Basalt.Drawing packages: System.Windows.Forms and System.Drawing under their own names, running on Windows, macOS and Linux. -->
+<!-- related: windows-forms-on-windows-macos-and-linux, windows-forms-designer, razor-for-visual-basic-packages, basalt-templates -->
+
+<h2>What it is</h2>
+<p>A Windows Forms project from Visual Studio targets <code>net10.0-windows</code>, and the .NET SDK refuses to build it anywhere else. <code>Basalt.WinForms</code> and <code>Basalt.Drawing</code> are the two NuGet packages that remove that restriction for a Visual Basic or C# project of your own, with no Basalt IDE involved. <code>Basalt.WinForms</code> holds <code>System.Windows.Forms</code> and its companion assemblies. <code>Basalt.Drawing</code> holds <code>System.Drawing</code>. They are the same assemblies the IDE runs its own Windows Forms projects on, and <a href="windows-forms-on-windows-macos-and-linux.html">Windows Forms on Windows, macOS and Linux</a> describes how the implementation draws and behaves.</p>
+<p>The central decision is to keep Microsoft's names. The package carries five assemblies called <code>System.Windows.Forms</code>, <code>System.Windows.Forms.Primitives</code>, <code>Microsoft.VisualBasic.Forms</code>, <code>System.Windows.Extensions</code> and <code>Accessibility</code>, and Basalt.Drawing's assembly is called <code>System.Drawing.Common</code>. A compiled WinForms binary binds to its dependencies by simple name, so a library built for Windows Forms, or a <code>.resx</code> file holding an image, finds the Basalt assemblies without being rebuilt. The public API is Microsoft's and nothing is added; the repository's tests compare the System.Drawing surface with a reference list of Microsoft's and fail on a member that Microsoft's does not have or that is spelled differently.</p>
+
+<h2>How to use it</h2>
+<p>Reference <code>Basalt.WinForms</code> from a plain <code>net10.0</code> project. The target framework has no <code>-windows</code> suffix, and <code>UseWindowsForms</code> is not set:</p>
+<pre data-lang="xml"><code>&lt;Project Sdk="Microsoft.NET.Sdk"&gt;
+  &lt;PropertyGroup&gt;
+    &lt;OutputType&gt;WinExe&lt;/OutputType&gt;
+    &lt;TargetFramework&gt;net10.0&lt;/TargetFramework&gt;
+  &lt;/PropertyGroup&gt;
+  &lt;ItemGroup&gt;
+    &lt;PackageReference Include="Basalt.WinForms" Version="0.1.0" /&gt;
+  &lt;/ItemGroup&gt;
+&lt;/Project&gt;</code></pre>
+<p>The form is the code you already know:</p>
+<pre data-lang="vb"><code>Imports System.Windows.Forms
+
+Public Class MainForm
+    Inherits Form
+
+    Public Sub New()
+        Text = "Hello"
+        Dim button As New Button With {.Text = "Click me", .Left = 20, .Top = 20}
+        AddHandler button.Click, Sub() MessageBox.Show("Hello from Basalt.WinForms")
+        Controls.Add(button)
+    End Sub
+End Class</code></pre>
+<p>Start it with <code>Application.Run(New MainForm())</code>. Forms made with Visual Studio's designer, the <code>.vb</code> and <code>.Designer.vb</code> pair, and their <code>.resx</code> resources work as they are, and so does the Visual Basic <code>My</code> layer and <code>MsgBox</code>. <code>Basalt.Drawing</code> comes as a dependency. A program that only draws, such as a console tool that writes images, can reference it alone and take no user interface toolkit. The repository's <code>samples/Basalt.Sample.WinForms</code> is a larger form with tabs for input controls, lists, a grid, text, a calendar, drawing and a print preview.</p>
+
+<h2>How it works</h2>
+<p>Every control is drawn by the package and nothing comes from the operating system's native widgets. <code>Basalt.Forms</code>, the project behind <code>System.Windows.Forms</code>, sits on Avalonia and paints its controls onto canvases that Skia renders; the operating system contributes the window, input, the clipboard and the screens. <code>Basalt.Drawing</code> implements <code>Graphics</code>, <code>Bitmap</code>, <code>Pen</code>, <code>Font</code>, regions and the rest on SkiaSharp. The framework's own <code>System.Drawing.dll</code> forwards <code>Bitmap</code> and <code>Image</code> to an assembly called <code>System.Drawing.Common</code>, and the runtime binds by name and ignores the public key, which is why the replacement works for binaries compiled against Microsoft's.</p>
+<p>Because the assemblies are not compiled from the package project itself, <code>Basalt.WinForms</code> is built differently from most packages. It compiles nothing. It references the projects that do, takes their built assemblies out of the resolved references and places them in <code>lib/net10.0</code>, and lists by hand the dependencies a consumer needs at run time: Avalonia, its desktop and WebView packages, <code>System.Resources.Extensions</code> and <code>System.IO.Ports</code>. Basalt.Drawing stays a package of its own and the WinForms package depends on it.</p>
+<p>That is the part <code>build/pack.sh</code> checks. A package can pack and restore cleanly and still fail at run time because a dependency was dropped, and building only proves what the consumer's own code touches. With <code>--winforms-only</code> the script packs just these two packages, and installs nothing on the machine. It checks that the five assemblies are in the package and that it depends on Basalt.Drawing. It also builds a throwaway form project against it from a local feed, and reads the build's dependency file to confirm that Basalt.Drawing, Avalonia, Skia and the other libraries will be loaded.</p>
+
+<h2>Platforms and status</h2>
+<p>Supported: the controls, layout, data binding, dialogs, clipboard, drag and drop, resources and the Visual Basic <code>My</code> layer, on Windows, macOS and Linux. Not supported: what is the Win32 API itself. That is native window handles, <code>WndProc</code> and <code>DefWndProc</code>, <code>CreateParams</code>, P/Invoke that needs an <code>HWND</code>, ActiveX and COM controls, and the Internet Explorer based <code>WebBrowser</code>. Code that depends on them has to be ported, and code that stays inside the public WinForms API does not.</p>
+<p>The packages are not published. They are built from source with <code>build/pack.sh</code> and carry version 0.1.0, a line of versions of their own, apart from the Razor packages. No XML documentation ships with them yet, so IntelliSense falls back to Microsoft's. Printing works through <code>PrintDocument</code>: each job is rendered as a PDF, then written to a file or handed to CUPS with <code>lp</code> on macOS and Linux, or to the Windows spooler; a print preview dialog exists too. It has not yet been proved on real printers on every system. Verification on Linux is still in progress.</p>

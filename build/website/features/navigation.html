@@ -1,0 +1,22 @@
+<!-- summary: Jump to a definition, find every use, or go straight to a file, a symbol or a line, then retrace your steps. -->
+<!-- related: quick-info-and-diagnostics, object-browser-and-procedure-lists, find-replace-and-search-in-files -->
+<p>Jump to a definition, find every use, or go straight to a file, a symbol or a line, then retrace your steps. The commands and keys are Visual Studio's wherever they could be.</p>
+<p><strong>Where:</strong> Navigate menu</p>
+<h2>The commands</h2>
+<p>The <strong>Navigate</strong> menu holds the whole set:</p>
+<ul><li><strong>Go to Definition</strong> (<kbd>F12</kbd>) opens the declaration of the symbol under the caret. For a type that comes from a referenced assembly there is no source to open, and the status bar says so ("No definition found").</li><li><strong>Find All References</strong> (<kbd>Shift+F12</kbd>) lists every use in the <strong>References</strong> panel.</li><li><strong>Go to File...</strong> (<kbd>Ctrl+Shift+O</kbd>, or <kbd>Ctrl+P</kbd> in the VS Code scheme) opens a file by typing part of its name.</li><li><strong>Go to Symbol in Solution...</strong> (<kbd>Ctrl+T</kbd>) jumps to a type or member by name across the solution.</li><li><strong>Go to Symbol in File...</strong> does the same within the open file.</li><li><strong>Go to Line...</strong> (<kbd>Ctrl+G</kbd>) asks for a line number.</li><li><strong>Navigate Backward</strong> (<kbd>Ctrl+-</kbd>) and <strong>Navigate Forward</strong> (<kbd>Ctrl+Shift+-</kbd>) walk through the places you have been, as in a browser; the toolbar has the two arrows.</li></ul>
+<p>The <strong>Outline</strong> panel lists the symbols of the open file and the <strong>References</strong> panel lists search results; both are in the View menu.</p>
+<h2>How the pickers behave</h2>
+<p>Go to File gathers the file names once, when the dialog is asked for, and narrows the list as you type. Build output and tool folders are not offered, the list is sorted by name so it reads the same every time, a folder out of reach is skipped rather than failing the whole list, and a solution folder with more files than a fixed limit is cut off rather than listed in full.</p>
+<p>Go to Symbol narrows to names that contain what you typed and sorts names that start with it first: typing <code>Cust</code> offers <code>Customer</code> before <code>AccountCustomer</code>. The solution-wide variant asks Roslyn for symbols as the query changes. A search runs per keystroke, so an older one is abandoned the moment a newer one starts, and a slow answer can never overwrite a fresher one. The arrow keys move through the list while the caret stays in the box.</p>
+<h2>Under the hood</h2>
+<p>Definition and reference lookups are Roslyn's symbol finders over the live solution, which holds the text of your unsaved editors. Positions are converted at one boundary only: Roslyn and the language-server protocol count zero-based UTF-16 code units, the editor shows one-based lines and columns.</p>
+<p>In a Razor template the position you click is mapped through the template's source mappings into the generated Visual Basic, Roslyn answers there, and the answer is mapped back. A declaration that lives in generated code lands in the template that produced it, on the template's line, rather than in a generated file you never open. That is why Go to Definition works from a <code>.vbhtml</code> or <code>.vbrazor</code> file into your own classes, and back.</p>
+<p><strong>Where the caret can be</strong></p>
+<pre data-lang="vb"><code>Public Class Invoice
+    Public Function Total() As Decimal       ' Shift+F12 here lists every call of Total
+        Return Lines.Sum(Function(l) l.Amount)  ' F12 on Sum opens metadata info; on Amount, the property
+    End Function
+End Class</code></pre>
+<h2>Limits and status</h2>
+<p>A definition inside a referenced assembly has no source to open; the Object Browser shows its declaration instead (see <a href="object-browser-and-procedure-lists.html">Object Browser</a>). Navigation and references work on Visual Basic and on the Razor templates; C# files are not analysed.</p>

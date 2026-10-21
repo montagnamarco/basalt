@@ -1,0 +1,26 @@
+<!-- summary: F5 on a console program runs it in a Terminal tab with the debugger attached: it reads your input and still stops on breakpoints. -->
+<!-- related: run-programs-in-a-terminal-tab, breakpoints, attach-to-a-process-and-debug-a-test, integrated-terminal -->
+
+<h2>What it is</h2>
+<p>A console program is, by definition, one that talks to you: it asks for a name, waits for a number, reads lines until you type <code>quit</code>. Debugging such a program is awkward in many tools, because the debugger owns the program's input and output, and what you type either does not reach the program or goes to a window that is not where you are looking. Basalt solves this by running a console program under the debugger inside a Terminal tab, a real terminal, so that <code>Console.ReadLine</code> works as it does outside the IDE, while breakpoints, stepping and the debugger panels still work from the first line of <code>Main</code>.</p>
+
+<h2>How to use it</h2>
+<p>Set a breakpoint, in <code>Main</code> or in a method it calls, and press <kbd>F5</kbd> as for any program. Basalt builds the project, and a Terminal tab opens with the program in it. If the program is waiting for input, the tab stays in front with the keyboard focus so that its prompt can be read and typed to. If it has already stopped at a breakpoint, the Call Stack is brought forward instead, because that is what you need then. A program like this one:</p>
+<pre data-lang="vb"><code>Module Program
+    Sub Main(args As String())
+        Console.Write("Name: ")
+        Dim name = Console.ReadLine()
+        Dim greeting = $"Hello, {name}!"
+        Console.WriteLine(greeting)
+    End Sub
+End Module</code></pre>
+<p>stops on a breakpoint set on the first <code>Console.Write</code> line, before the prompt is shown. After you continue, you type the name in the Terminal tab, and a breakpoint on the <code>greeting</code> line stops with <code>name</code> holding what you typed. Stop Debugging (<kbd>Shift+F5</kbd>) ends the program and the session together. The arguments, environment variables and working directory from the project's launch profile are applied, exactly as they are when you run the program without debugging.</p>
+<p>Which projects are treated this way? Those that build a console program: an executable on the plain <code>Microsoft.NET.Sdk</code>, without Windows Forms, WPF or Avalonia. Web, Razor and Blazor projects serve pages, and windowed programs draw their own window, so they are launched by the debugger directly as before, with their output in the Output panel. If the project cannot be read as a console project, or no .NET runtime is found to prepare the program with, Basalt falls back to that same launch and the program has no terminal input.</p>
+
+<h2>How it works</h2>
+<p>netcoredbg starts the program with pipes of its own, and under the Debug Adapter Protocol it passes nothing you type to the program, so <code>Console.ReadLine</code> would wait for ever. That was measured against netcoredbg 3.2.0, over standard input and output and over TCP. Attaching to a program that is already running in a terminal does work, input and breakpoints included, but by then the program has run past its first lines, and a breakpoint in <code>Main</code> would never be hit.</p>
+<p>Basalt therefore starts the program itself, in the terminal, and holds it before <code>Main</code> until the debugger is attached. The mechanism is a .NET startup hook: a small library that the runtime loads and runs before the program's own code when it is named in <code>DOTNET_STARTUP_HOOKS</code>. Basalt's hook is a few lines of Visual Basic. It waits until <code>Debugger.IsAttached</code> is true, for at most thirty seconds, and then lets the program go on. The hook is compiled by Roslyn the first time it is needed, against the installed runtime that the program runs on, and kept per runtime version in <code>.basalt/debugger-wait</code> in your home folder, because a hook built for a newer runtime does not load on an older one. If the project's launch profile names startup hooks of its own, they are kept and joined, and the variables of the hook are cleared inside the program, so a process the program starts does not wait for a debugger nobody will attach.</p>
+<p>The program is run as <code>dotnet</code> on its assembly, not through <code>dotnet run</code>, because the process the debugger attaches to has to be the program itself, not a parent that starts it. Basalt starts it in the terminal, attaches to its process ID, sends the breakpoints and the exception settings, and shows the session. If the attach is refused, the program is ended rather than left to wait out its hook and then run with nobody debugging it. If the debugger does not attach within the thirty seconds, the program runs without it.</p>
+
+<h2>Platforms and status</h2>
+<p>The terminal run and debug of console programs has been verified on the macOS and Linux paths, which use a pseudo-terminal. Windows uses ConPTY for the same purpose, and that path has not been run in this round of verification. The debugger needs netcoredbg, which the setup script installs. The Terminal tab is the same one described under <a href="run-programs-in-a-terminal-tab.html">Run programs in a Terminal tab</a>.</p>

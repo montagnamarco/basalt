@@ -1,0 +1,32 @@
+<!-- summary: Sort and remove unused Imports in a Visual Basic file, and add the missing @Imports to a Razor view. -->
+<!-- related: generate-and-convert, razor-views-in-visual-basic-vbhtml, editor-support-for-templates -->
+<p>Sort and remove unused Imports in a Visual Basic file, and add the missing @Imports to a Razor view.</p>
+<p><strong>Where:</strong> Ctrl+Alt+O, the editor's context menu</p>
+<h2>Sort and Remove Imports</h2>
+<p>Press <kbd>Ctrl+Alt+O</kbd> (or choose <strong>Sort and Remove Imports</strong> from the editor's context menu, which is also the entry <strong>Sort and remove unused Imports</strong> among the quick actions) and the <code>Imports</code> block at the top of the file is sorted and everything unused removed. A preview shows the result before it is applied.</p>
+<p>Basalt writes this itself rather than taking it from Roslyn: without an analyser configured, Roslyn reports no diagnostic for an unused import, so there is no code fix to offer (verified by asking for the quick actions on one). The usage test is based on the symbols that names in the file bind to, not on the text, since a namespace can be used without ever being written out. Inside the imports nothing counts as a use. An import alias or an XML namespace import is always kept, because what it stands for is not a namespace this check can verify, and dropping one would change the code. The edit covers from the first import to the end of the last, so what sits between goes too and what surrounds them is untouched.</p>
+<p>In a <code>.vbhtml</code> view the same command sorts the template's <code>@Imports</code>.</p>
+<p><strong>Before and after</strong></p>
+<pre data-lang="vb"><code>' before
+Imports System.Text
+Imports System
+Imports System.Linq
+Imports System.Collections.Generic
+
+Module Program
+    Sub Main()
+        Dim names As New List(Of String)
+        Console.WriteLine(names.Count)
+    End Sub
+End Module
+
+' after Sort and Remove Imports
+Imports System
+Imports System.Collections.Generic</code></pre>
+<h2>Add Imports for the Name Under the Caret</h2>
+<p>This one is for Razor views. A template names a type by its short name and the compiler cannot find it; the namespace that declares it is somewhere in the solution, and the fix is one line at the top. Doing it by hand means knowing which namespace, which is the part the IDE can answer. Put the caret on the type's name in a view, run <strong>Add Imports for This Name</strong> from the editor's context menu or the palette, and the preview shows <code>@Imports Namespace.Name</code> added to the top of the template.</p>
+<p>It searches the types declared in the solution's own source, only types (importing a namespace to reach a method is not how Visual Basic resolves one), and when several namespaces declare the name it picks the first alphabetically: picking one is better than refusing, and the preview shows what it chose. If the namespace is already imported it says so.</p>
+<h2>Why they are separate commands</h2>
+<p>In a Visual Basic file the missing <code>Imports</code> for a name is one of the ordinary code fixes under <a href="generate-and-convert.html">Quick Actions</a>. The commands on this page cover the two things Quick Actions does not: tidying the block and the Razor <code>@Imports</code> line.</p>
+<h2>Limits and status</h2>
+<p>Sorting and removal work on <code>.vb</code> files and <code>.vbhtml</code> views. Add Imports for the Name Under the Caret is only for views.</p>

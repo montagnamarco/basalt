@@ -1,0 +1,17 @@
+<!-- summary: The strips beside the text, and the small things at its edges: folding that survives half-typed code, a breakpoint margin. -->
+<!-- related: breakpoints, git, find-replace-and-search-in-files -->
+<p>The strips beside the text, and the small things at its edges: folding that survives half-typed code, a breakpoint margin, a margin that shows what git would commit, and the file's encoding and line ending.</p>
+<p><strong>Where:</strong> Left margin of the editor; the status bar</p>
+<h2>Code folding</h2>
+<p>Blocks fold from the margin: classes, modules, structures, interfaces, enums, methods, properties, <code>If</code>, <code>For</code>, <code>Select</code>, <code>Try</code> and the other block statements, and <code>#Region</code> ... <code>#End Region</code>, which can hold blocks of their own. <strong>Fold or Unfold</strong> is <kbd>Ctrl+M</kbd>, <kbd>Ctrl+M</kbd>; <strong>Fold All</strong> is <kbd>Ctrl+M</kbd>, <kbd>Ctrl+O</kbd>; <strong>Unfold All</strong> is <kbd>Ctrl+M</kbd>, <kbd>Ctrl+L</kbd>.</p>
+<p>Folding reads the text by line and by keyword rather than through Roslyn. AvaloniaEdit's only ready-made strategy is for XML, and folding has to keep working while a file is half-typed, which is exactly when a parse tree is at its least useful. The longest keyword is matched first, so <code>End Sub</code> is not read as <code>End</code>; a declaration written on one line, or ending in a line continuation, has no body to fold, and a block that fits on one line has nothing to hide. Foldings are brought back in step with the text after a pause in typing.</p>
+<h2>Breakpoint margin and the change margin</h2>
+<p>The strip left of the line numbers is the breakpoint margin. Clicking a line toggles a breakpoint there, hovering shows where one would go, and while the program is stopped the current line is marked. See <a href="breakpoints.html">Breakpoints</a>.</p>
+<p>The thin strip next to the text is the git change margin. It is built from git's own diff of the file against the last commit, so what it marks is exactly what would be committed. A line that is both removed and added at one place is shown as a change, which is how a reader sees it. Commits and diffs themselves are in <a href="git.html">Git</a>.</p>
+<h2>Line numbers, wrapping and typography</h2>
+<p><strong>Tools &gt; Settings &gt; Editor</strong> has <strong>Font family</strong> (default <code>Menlo,Consolas,DejaVu Sans Mono,monospace</code>), <strong>Font size</strong> (6 to 48, default 13), <strong>Indentation size</strong> (default 4), <strong>Insert spaces instead of tabs</strong>, <strong>Show line numbers</strong> and <strong>Wrap long lines</strong>.</p>
+<h2>Encoding and line endings</h2>
+<p>The status bar shows the caret position (<code>Ln 4, Col 12</code>, with the number of selected characters when there is a selection), the file's encoding and its line ending. Click the encoding and a dialog asks "Reopen this file as:" so a file that was decoded wrongly can be read again with another encoding. Click the line ending to convert the file ("Convert to:"); a file whose lines end in a mixture shows "Mixed".</p>
+<p>Search and replace preserve the file's own bytes: a replace in a Windows-1252 file writes every untouched byte back as it was (see <a href="find-replace-and-search-in-files.html">Find and replace</a>).</p>
+<h2>Limits and status</h2>
+<p>Folding is keyword-based, so unusual layouts, such as a block opener hidden after a line continuation, are not folded. The encoding list is what .NET can decode on the machine.</p>

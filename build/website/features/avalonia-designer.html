@@ -1,0 +1,50 @@
+<!-- summary: Design Avalonia .axaml windows visually with a toolbox, Properties, element tree and events, with a Visual Basic code-behind; less complete than WinForms. -->
+<!-- related: windows-forms-designer, layout-tools, designer-keyboard-and-menus, razor-views-in-visual-basic-vbhtml -->
+
+<h2>What it is</h2>
+<p>Avalonia is a cross-platform user interface framework that describes windows in XAML, in files with the extension <code>.axaml</code>. Basalt lets a Visual Basic project own such windows and edit them visually. Opening an <code>.axaml</code> file shows one tab with two views, <em>Designer</em> and <em>XAML</em>, switched by buttons at the top of the tab, so the markup of a window is always one click away and you do not have to reopen the file to see it.</p>
+<p>The surface is drawn by the real Avalonia engine. Basalt is itself an Avalonia application, so the preview is not an imitation redrawn on a canvas: the XAML is loaded in the IDE's own process, and the control tree you see has the styles, layout rules and theme the program will have at run time.</p>
+
+<h2>How to use it</h2>
+<p>Project &gt; <em>Add Window&hellip;</em> asks for a class name, a namespace and a title, writes the <code>.axaml</code> file and its Visual Basic code-behind next to it, and opens the window in the designer. <em>Add New Item</em> can also add a window or a user control. A new window starts as a <code>Grid</code> of 800 by 500.</p>
+<p>Drag a control from the toolbox, which has a filter box, onto the surface. Click a control to select it and get its selection handles; select several with Shift-click, which toggles a control in and out of the selection. The Properties panel edits the selected element, the element tree beside it shows the structure of the window, and the Events panel lists the events that element offers (for a button, <code>Click</code>; for a text box, <code>TextChanged</code>; for a window, <code>Opened</code>, <code>Closing</code> and <code>Closed</code>).</p>
+<p>Double-clicking a control does what Visual Basic programmers expect: it takes you to the code that runs when the control is used. If the control has no <code>x:Name</code>, it is given one. The XAML gets the event attribute, the code-behind gets an empty handler with that name, and the caret lands in it. All of it is one undo step. If the control is already wired to a method, the designer takes you to that method and changes nothing.</p>
+<p>A <code>Grid</code> has a track editor in the Properties panel that lists its rows and columns and adds, removes and resizes them. Dragging a control shows guides that snap it to the edges and centres of its neighbours. With two or more controls selected, the Designer menu aligns them (Align Lefts, Rights, Tops, Bottoms) and makes them the same width or height, taking the control selected last as the reference; the same menu has Zoom In, Zoom Out, Actual Size (<kbd>Ctrl+0</kbd>), Zoom to Fit (<kbd>Ctrl+9</kbd>), Rulers and Select Parent Container (<kbd>Esc</kbd>). Ctrl and the mouse wheel zoom about the pointer. Copy, Cut, Paste, Delete, Undo and Redo are in the Edit menu, with <kbd>Ctrl+Z</kbd> for Undo; Cmd replaces Ctrl on macOS.</p>
+
+<h2>How it works</h2>
+<p>The <code>.axaml</code> file stays the source of truth. The designer does not regenerate it from a model of its own: it edits the XML tree it parsed and writes that back, so your indentation, your comments and the markup it does not understand survive a round trip. It measures the indentation of the file (two spaces if it cannot tell) and keeps to it.</p>
+<p>Dropping a control follows the rules of the container under the pointer, which keeps the markup the way a person would write it. A <code>Grid</code> receives a row and column, a <code>StackPanel</code> a place in the order, a <code>DockPanel</code> an edge, and only a <code>Canvas</code> receives coordinates. Moving a control to another container removes the attributes that only meant something in the old one, so a <code>Canvas.Left</code> does not travel into a grid.</p>
+<p>For the preview, the designer removes <code>x:Class</code> from the text it loads, because the loader insists that the code-behind type already exists in a built assembly, and a window that is new or edited since the last build has none. The visual tree is unaffected. If the XAML is invalid, which it is most of the time while you type, the surface shows the loader's error and the chain of causes instead of failing.</p>
+<p>The code-behind generated for a window holds a constructor and the handlers; it does not build controls, since Avalonia loads the structure from the XAML:</p>
+
+<h2>Example</h2>
+<pre data-lang="vb"><code>Imports Avalonia.Controls
+Imports Avalonia.Markup.Xaml
+
+Namespace MyApp
+
+    Partial Public Class MainWindow
+        Inherits Window
+
+        Public Sub New()
+            InitializeComponent()
+        End Sub
+
+        Private Sub InitializeComponent()
+            AvaloniaXamlLoader.Load(Me)
+        End Sub
+
+    End Class
+
+End Namespace</code></pre>
+<pre data-lang="xml"><code>&lt;Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="MyApp.MainWindow"
+        Title="Orders"&gt;
+  &lt;Grid RowDefinitions="Auto,*" ColumnDefinitions="200,*"&gt;
+    &lt;Button Grid.Row="0" Grid.Column="0" Content="Save" /&gt;
+  &lt;/Grid&gt;
+&lt;/Window&gt;</code></pre>
+
+<h2>Platforms and status</h2>
+<p>The Avalonia designer is less complete than the Windows Forms designer, and it is better to know where it stops. There is no binding editor, so bindings are written in the XAML view. The preview does not evaluate <code>d:DataContext</code>, so a window whose look depends on design-time data shows empty. The project's own <code>UserControl</code> classes are not loaded into the preview, because the renderer is given no project assembly; only Avalonia's built-in controls render. The Format menu belongs to the Windows Forms designer alone. The designer runs wherever the IDE runs; see <a href="windows-forms-designer.html">Windows Forms designer</a> for the more complete one, and <a href="designer-keyboard-and-menus.html">Designer keyboard and menus</a> for the shared menus.</p>

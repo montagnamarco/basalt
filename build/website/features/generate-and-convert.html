@@ -1,0 +1,40 @@
+<!-- summary: Quick Actions, the lightbulb of Roslyn's code fixes, plus the refactorings Visual Basic needed written by hand: generate a constructor or a property. -->
+<!-- related: rename, extract-and-inline, imports -->
+<p>Quick Actions, the lightbulb of Roslyn's code fixes, plus the refactorings Visual Basic needed written by hand: generate a constructor or a property, convert between If and Select Case, move a type to its own file, change a signature.</p>
+<p><strong>Where:</strong> Ctrl+., the editor's context menu, the command palette</p>
+<h2>Quick Actions</h2>
+<p>Press <kbd>Ctrl+.</kbd> (or use <strong>Quick Actions...</strong> in the editor's context menu) to see what can be done at the caret: the fixes Roslyn offers for the diagnostic there and the code refactorings, listed as "Quick actions and refactorings". Applying one shows the same kind of preview as a rename, because a fix that imports a namespace edits the file as surely as a rename does. A provider that fails never denies you the fixes the others are offering, and two providers that offer the same fix for overlapping diagnostics appear once.</p>
+<p><kbd>Ctrl+.</kbd> also works while a solution is still loading. A question asked during the load used to return an empty answer (measured in the source: 300 ms into a load of about 650 ms) and the editor kept that answer for the same text; the language service now waits for the load to release its gate and then answers.</p>
+<p>The commands below are also reachable from the context menu and the palette:</p>
+<h2>Generate Constructor and Generate Property</h2>
+<p><strong>Generate Constructor...</strong> writes a constructor that takes the type's fields, in the order they are declared (a constructor whose parameters are in a different order from the fields is one whose calls are easy to get wrong). Underscores are dropped from parameter names so that <code>Me.name = name</code> reads as an assignment and not a tautology.</p>
+<p><strong>Generate Property...</strong> with the caret on a field writes a property in front of it. The field keeps its name and stays private; the property takes the name without its leading underscore and a capital first letter.</p>
+<p><strong>What they write</strong></p>
+<pre data-lang="vb"><code>Public Class Person
+    Private _name As String
+    Private _age As Integer
+
+    ' Generate Constructor
+    Public Sub New(name As String, age As Integer)
+        Me._name = name
+        Me._age = age
+    End Sub
+
+    ' Generate Property on _name
+    Public Property Name As String
+        Get
+            Return _name
+        End Get
+        Set(value As String)
+            _name = value
+        End Set
+    End Property
+End Class</code></pre>
+<h2>Convert If / Select Case</h2>
+<p>Turns an <code>If</code> chain into a <code>Select Case</code> and back, whichever the caret is in. Only where the two really mean the same: a <code>Select Case</code> tests one value against several, so an <code>If</code> chain qualifies only when every branch compares the same expression for equality. A chain that tests different things is refused rather than rewritten into something that behaves differently. In the other direction only the simple form is handled (<code>Case 1</code>, <code>Case 2</code>; <code>Case 1, 2</code> becomes an <code>Or</code> of two comparisons), because a range or a comparison would need more than an equality test to say the same thing.</p>
+<h2>Move Type to File</h2>
+<p>Moves the type at the caret into a file named after it. The preview shows both files: the one the type leaves and the one it arrives in, because a refactoring that writes a file you did not know about is one you cannot undo. The outermost type is moved (a nested one would leave the type it belongs to, which is a different change), the namespace it was in is kept so that its full name does not change, and the imports come along, since an unused import in the new file is a smaller problem than a missing one.</p>
+<h2>Change Signature</h2>
+<p>Changes a method's parameters and every call to it. The dialog ("Change Signature") lists the current parameters; you can reorder them, remove them, and add new ones with the argument every existing call should pass (shown as <code>name As Type   (new, passing value)</code>). The declaration is the easy half: a signature changed without its calls leaves code that does not compile. A call that cannot be rewritten with certainty stops the whole change, rather than leaving some calls updated and some not. A call written without brackets (<code>M 1, 2</code>) is still a call and is rewritten, and a name that is not being called, an <code>AddressOf</code> for instance, has no argument list and is left alone.</p>
+<h2>Limits and status</h2>
+<p>The hand-written refactorings (generate, convert, move, change signature) work on Visual Basic. Quick Actions depends on what Roslyn's Visual Basic providers offer, and on the project being loaded.</p>

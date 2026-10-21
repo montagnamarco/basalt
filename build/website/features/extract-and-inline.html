@@ -1,0 +1,42 @@
+<!-- summary: Lift statements into a method, give an expression a name, or put a variable's value back where it was used. -->
+<!-- related: rename, generate-and-convert, formatting -->
+<p>Lift statements into a method, give an expression a name, or put a variable's value back where it was used. Each refuses rather than change what your code means.</p>
+<p><strong>Where:</strong> Ctrl+Alt+M, Ctrl+Alt+V, Ctrl+Alt+N, Ctrl+.</p>
+<h2>Extract Method</h2>
+<p>Select a run of whole statements and press <kbd>Ctrl+Alt+M</kbd>. Basalt asks "Name the method:" (the suggested name is <code>Helper</code>), shows a preview, and on Apply writes the new method after the member the statements came from and a call in their place.</p>
+<p>The signature is not guessed. Roslyn's data-flow analysis says which locals and parameters the selection reads from outside (they become parameters), which it writes and the rest of the method still needs, and which type parameters of a generic method it uses (they are declared on the new method). A single local that has to come back becomes the return value, so the new method is a <code>Function</code>; a parameter that is written and read afterwards is passed <code>ByRef</code>. If the statements await, the new method is <code>Async</code> and returns a <code>Task</code>, or <code>Task(Of T)</code> when it returns a value. If the selection has no value to return, it is a <code>Sub</code>.</p>
+<p>Several cases are refused with a plain explanation rather than turned into something that behaves differently:</p>
+<ul><li>the selection cuts a statement in half;</li><li>a <code>Return</code> inside the selection, which would return from the new method instead of the original;</li><li>a <code>Yield</code>: a method cannot be lifted out of an iterator without changing what it returns;</li><li>more than one local that would have to be handed back;</li><li>an <code>Async</code> extraction that also changes a parameter, or a lambda that uses a changed parameter, because Visual Basic allows no <code>ByRef</code> parameter in either case (BC36927 and BC36639).</li></ul>
+<p><strong>Before and after</strong></p>
+<pre data-lang="vb"><code>' before: select the three lines that compute the total
+Sub Print(order As Order)
+    Dim total As Decimal = 0
+    For Each line In order.Lines
+        total += line.Price * line.Quantity
+    Next
+    Console.WriteLine(total)
+End Sub
+
+' after Extract Method, named ComputeTotal
+Sub Print(order As Order)
+    Dim total As Decimal = ComputeTotal(order)
+    Console.WriteLine(total)
+End Sub
+
+Private Function ComputeTotal(order As Order) As Decimal
+    Dim total As Decimal = 0
+    For Each line In order.Lines
+        total += line.Price * line.Quantity
+    Next
+    Return total
+End Function</code></pre>
+<h2>Extract Variable and Extract Constant</h2>
+<p>Select exactly one expression and press <kbd>Ctrl+Alt+V</kbd> to replace it with a name and write a <code>Dim</code> above the statement it was in (the prompt is "Name the expression:", suggested name <code>value</code>). <strong>Extract Constant</strong> (no default key) does the same with <code>Const</code>. The selection has to be the expression exactly: half an expression is not something anyone means to name.</p>
+<p>A constant must be worked out at compile time, so an expression that mentions anything other than literals and the operators between them is refused instead of being written as a <code>Const</code> that will not compile. A name might be another constant, but proving that needs the semantic model, and refusing is the safer answer: extract a variable instead.</p>
+<h2>Inline Variable</h2>
+<p>The inverse of extracting one, and the harder direction. Put the caret on a local's declaration or on a use and press <kbd>Ctrl+Alt+N</kbd>. The value is written into each use and the declaration removed, with the whole line that it sat on.</p>
+<p>It refuses where it cannot be sure: a variable assigned more than once cannot be inlined, because its uses would no longer all mean the same expression, and a <code>Dim</code> that declares several names at once is left alone, because removing it would strand the others. Where an expression lands in a larger one it is bracketed: inlining <code>a + b</code> into <code>x * 2</code> gives <code>(a + b) * 2</code>, never <code>a + b * 2</code>.</p>
+<h2>How it is written</h2>
+<p>These three edits are made on the text, not by rewriting the syntax tree, so the rest of the file keeps its formatting exactly; a tree rewrite would reformat lines nobody asked about. Extract Variable is not offered by Roslyn publicly for Visual Basic, so it is written in Basalt. Every refactoring produces a preview first rather than editing straight away, because a change across files is one you should see before it happens: undoing it afterwards would mean undoing each file.</p>
+<h2>Limits and status</h2>
+<p>These refactorings work on Visual Basic projects. Extract Method handles a selection of whole statements in a method body, not an expression and not a selection across members.</p>

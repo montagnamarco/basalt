@@ -1,0 +1,35 @@
+<!-- summary: Values, types and call stack frames spelled the Visual Basic way: Me, Integer, List(Of Integer), Nothing, Async methods by their names. -->
+<!-- related: debugger-panels, visual-basic-expressions, exceptions, immediate-window -->
+
+<h2>What it is</h2>
+<p>The debugger behind Basalt, netcoredbg, describes everything in C#. A program written in Visual Basic would show up in the Variables panel with <code>this</code>, <code>int</code>, <code>null</code> and <code>Dictionary&lt;string, int&gt;</code>, and in the Call Stack as <code>Program.Fail(Int32 n)</code> or, for an <code>Async</code> method, as the <code>MoveNext</code> of a class with a name containing <code>VB$StateMachine</code>. That is correct and unreadable if you have never written C#.</p>
+<p>Basalt rewrites those names into Visual Basic before they reach the panels. The change is to the spelling only. The values themselves are the debugger's.</p>
+
+<h2>How to use it</h2>
+<p>There is nothing to switch on. The rewriting is applied to a frame when the file it is stopped in is Visual Basic (<code>.vb</code>, <code>.vbhtml</code> or <code>.vbrazor</code>), so a framework frame further down the stack is shown as it is, while your own frames read in Visual Basic. The same rewriting applies to values returned by Watch, by the value tip when you hover, and by the Immediate window.</p>
+<table>
+<thead>
+<tr><th>The debugger reports</th><th>Basalt shows</th></tr>
+</thead>
+<tbody>
+<tr><td><code>int</code>, <code>string</code>, <code>bool</code>, <code>double</code>, <code>float</code>, <code>long</code> and the other keywords</td><td><code>Integer</code>, <code>String</code>, <code>Boolean</code>, <code>Double</code>, <code>Single</code>, <code>Long</code>&hellip;</td></tr>
+<tr><td><code>System.DateTime</code></td><td><code>Date</code></td></tr>
+<tr><td><code>List&lt;int&gt;</code></td><td><code>List(Of Integer)</code></td></tr>
+<tr><td><code>Dictionary&lt;string, int&gt;</code></td><td><code>Dictionary(Of String, Integer)</code></td></tr>
+<tr><td><code>int[]</code>, <code>int[,]</code></td><td><code>Integer()</code>, <code>Integer(,)</code></td></tr>
+<tr><td><code>int?</code></td><td><code>Integer?</code></td></tr>
+<tr><td>variable <code>this</code></td><td><code>Me</code></td></tr>
+<tr><td>value <code>null</code>, <code>true</code>, <code>false</code></td><td><code>Nothing</code>, <code>True</code>, <code>False</code></td></tr>
+<tr><td>value <code>{int[3]}</code></td><td><code>{Length=3}</code></td></tr>
+</tbody>
+</table>
+<p>Namespaces stay as they are, so a list shows as <code>System.Collections.Generic.List(Of Integer)</code>, which is also what Visual Studio's Visual Basic debugger shows. A type the rewriter does not recognise, such as your own <code>Customer</code>, is shown unchanged, and so is any text it cannot make sense of.</p>
+<p>The Call Stack gets the same treatment. Parameters are written the Visual Basic way, so <code>Program.Greet(String name, Int64 id)</code> becomes <code>Program.Greet(name As String, id As Long)</code>, and a <code>ref</code> parameter reads <code>ByRef a As Integer</code>. The frame of an <code>Async</code> or <code>Iterator</code> method is named after the method, <code>Program.ComputeAsync()</code>, not after its state machine, and the frame of a lambda reads <code>Program.Lambda()</code>.</p>
+
+<h2>How it works</h2>
+<p>Two things are translated in different places. The spelling of names, types and values is done by a small set of rewriting rules that run over what the debugger returns for a frame whose source is Visual Basic. The second thing is structural, and it matters most for <code>Async</code> and <code>Iterator</code> methods. The Visual Basic compiler turns such a method into a hidden state machine and stores its locals as fields of that machine, with names like <code>$VB$Local_n</code> and <code>$VB$ResumableLocal_before$0</code>. The debugger therefore shows a frame whose only variable is <code>this</code>, an object of a type you never wrote.</p>
+<p>Basalt looks for that shape: a <code>this</code> whose type is a Visual Basic state machine, or the closure class that holds the variables a lambda captured. It reads the fields of that object back under the names you wrote, replaces the hidden object in the Variables panel with them, shows the method's own <code>Me</code> as <code>Me</code>, and leaves out the machine's bookkeeping fields (the state, the builder and the awaiters). The same lookup makes a watch of a plain name such as <code>before</code> work in those methods, and it matches names without regard to case as Visual Basic does. A name that is ambiguous, for instance a variable of the same name hoisted out of two loops, is reported as unavailable rather than guessed.</p>
+<p>The nearest thing to a change of content is how an array is summarised. <code>{int[3]}</code> is an array of three elements, which Visual Basic declares by its upper bound, so Basalt says <code>{Length=3}</code> in words, as Visual Studio does. The elements themselves are untouched.</p>
+
+<h2>Platforms and status</h2>
+<p>The display follows the debugger, so it needs netcoredbg, which the setup script installs. The rewriting covers type keywords, generics, arrays, nullables, <code>Date</code>, <code>Me</code>, <code>Nothing</code>, <code>True</code>, <code>False</code> and the frame shapes above. Anything else is shown exactly as the debugger reported it, for example the members of a type from the framework, or a frame in a library with no Visual Basic source. A C# project debugged in Basalt is shown in C#.</p>

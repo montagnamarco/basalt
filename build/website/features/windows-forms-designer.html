@@ -1,0 +1,46 @@
+<!-- summary: Design a Windows Forms form visually: toolbox, Properties and Events panels, smart tags and undo, all written back to Form.Designer.vb. -->
+<!-- related: layout-tools, designer-keyboard-and-menus, menus-components-and-resources, windows-forms-on-windows-macos-and-linux -->
+
+<h2>What it is</h2>
+<p>A Windows Forms application is built from a form class, and for most of a project's life nobody wants to type the lines that place a button at a particular pixel. Visual Studio solved that with a visual designer that edits a generated file next to your code. Basalt has the same arrangement for Visual Basic: a form is a <code>Partial Class</code> split in two files, <code>MainForm.vb</code> for the code you write and <code>MainForm.Designer.vb</code> for the layout the designer writes. The designer is a view of the second file. It does not keep a hidden model of its own, so what you see on the surface is what the program builds when it starts.</p>
+
+<h2>How to use it</h2>
+<p>Open a form from the Solution Explorer and it opens in the Designer view. The Code view of the same form is one key away: <kbd>F7</kbd> shows the code and <kbd>Shift+F7</kbd> brings the designer back; the Solution Explorer and the designer's context menu have the same <em>View Code</em> entry. On macOS the shortcuts are the same.</p>
+<p>The toolbox holds the standard controls and components, the controls of the libraries the project references, and the controls the project itself defines. A search box filters it by name: <kbd>Esc</kbd> clears the filter, <kbd>Down</kbd> moves into the list and <kbd>Enter</kbd> adds the first match. A control is added by dragging it onto the form, or by double-clicking its entry in the toolbox. Components with no visible surface, such as a <code>Timer</code> or a <code>ToolTip</code>, land in a tray under the form, as they do in Visual Studio.</p>
+<p>Selecting a control shows its properties in the Properties panel, grouped by category, with editors for the common types (colours, fonts, images, enumerations, collections). <kbd>F4</kbd> brings the panel forward. When you change a property, the designer rewrites the matching assignment inside <code>InitializeComponent</code>; when you rename a control, the designer runs a project-wide rename of its field, so every reference in your own code changes with it, in one undo step.</p>
+<p>The Events panel lists the events of the selected control. Its own hint says what to do: double-click an event to create or open its handler. The designer adds a method to your code file, for example <code>Private Sub countButton_Click(sender As Object, e As EventArgs) Handles countButton.Click</code>, and puts the caret inside it. If the handler already exists, nothing is added and you land in it. Double-clicking a control on the surface, or a component in the tray, does the same for its default event, which is <code>Click</code> for a button and <code>CellContentClick</code> for a grid, as in Visual Studio. This needs the form to be opened from a solution, so the code file is known.</p>
+<p>A small glyph beside the selected control opens its smart tag, titled for example "PictureBox Tasks". The tasks are specific, not a generic menu:</p>
+<ul>
+<li>on a <code>MenuStrip</code> or <code>ToolStrip</code>: <em>Insert Standard Items</em> (enabled while the strip is empty), <em>Edit Items&hellip;</em> on a menu strip, and a <em>Dock</em> choice;</li>
+<li>on a panel, tree view, list view, data grid, picture box, split container, tab control or a multiline text box: <em>Dock in Parent Container</em> or <em>Undock in Parent Container</em>;</li>
+<li>on a picture box: a <em>Size Mode</em> choice as well.</li>
+</ul>
+<p>Every edit is a single undo step: <kbd>Ctrl+Z</kbd> undoes it and <kbd>Ctrl+Y</kbd> redoes it, with Cmd in place of Ctrl on macOS. Deleting a menu item, which also removes the handlers the code wires to it, is one step too. A change that touches both files, such as a new handler, is undone in both.</p>
+
+<h2>How it works</h2>
+<p>The designer reads <code>InitializeComponent</code> with the same Visual Basic parser the rest of the IDE uses, builds the controls it describes, and shows them on a surface drawn by <code>Basalt.Forms</code>, the project's own implementation of <code>System.Windows.Forms</code>. Edits go the other way: each one is applied to the source text as a small, targeted change, and the rest of the file is left as it was. A line the designer cannot reproduce on screen is kept in the file and reported as preserved rather than dropped.</p>
+<p>That is also why the code you write in <code>MainForm.vb</code> is not touched by layout changes. Controls that your project defines are compiled and loaded into the designer so they appear in the toolbox and render; if one fails to load, a placeholder label with the error stands in for it, and the form stays editable. The sample project shows the shape of what the designer maintains:</p>
+
+<h2>Example</h2>
+<pre data-lang="vb"><code>&lt;Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()&gt;
+Partial Class MainForm
+    Inherits System.Windows.Forms.Form
+
+    Private components As System.ComponentModel.IContainer
+
+    &lt;System.Diagnostics.DebuggerStepThrough()&gt;
+    Private Sub InitializeComponent()
+        Me.components = New System.ComponentModel.Container()
+        Me.mainStatusBar = New System.Windows.Forms.StatusStrip()
+        Me.statusLabel = New System.Windows.Forms.ToolStripStatusLabel()
+        Me.statusLabel.Name = "statusLabel"
+        Me.statusLabel.Text = "Ready"
+        ' ...
+    End Sub
+
+    Friend WithEvents mainStatusBar As System.Windows.Forms.StatusStrip
+    Friend WithEvents statusLabel As System.Windows.Forms.ToolStripStatusLabel
+End Class</code></pre>
+
+<h2>Platforms and status</h2>
+<p>The designer runs on Windows, macOS and Linux because the form is previewed by <code>Basalt.Forms</code>, not by the operating system's controls; see <a href="windows-forms-on-windows-macos-and-linux.html">Windows Forms on Windows, macOS and Linux</a>. Verification on Linux is still in progress, so treat it as a platform under test. Native window handles and other Win32-only behaviour are not available at design time. Menus, tool strips and the component tray have their own editors, described in <a href="menus-components-and-resources.html">Menus, components and resources</a>, and alignment is covered in <a href="layout-tools.html">Layout tools</a>.</p>

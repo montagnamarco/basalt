@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attach to a process and debug a test — Basalt</title>
+<meta name="description" content="Attach the debugger to a running .NET process, or debug a test from the Test Explorer and stop on a breakpoint inside it.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Attach to a process and debug a test — Basalt">
+<meta property="og:description" content="Attach the debugger to a running .NET process, or debug a test from the Test Explorer and stop on a breakpoint inside it.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317191C'/%3E%3Cpath d='M32%2C22.8 L39.97%2C27.4 L39.97%2C36.6 L32%2C41.2 L24.03%2C36.6 L24.03%2C27.4 Z' fill='%23E4572E'/%3E%3Cpath d='M49.53%2C22.8 L57.5%2C27.4 L57.5%2C36.6 L49.53%2C41.2 L41.57%2C36.6 L41.57%2C27.4 Z' fill='%236B737C'/%3E%3Cpath d='M40.77%2C37.99 L48.73%2C42.59 L48.73%2C51.79 L40.77%2C56.39 L32.8%2C51.79 L32.8%2C42.59 Z' fill='%2359616A'/%3E%3Cpath d='M23.23%2C37.99 L31.2%2C42.59 L31.2%2C51.79 L23.23%2C56.39 L15.27%2C51.79 L15.27%2C42.59 Z' fill='%237C858E'/%3E%3Cpath d='M14.47%2C22.8 L22.43%2C27.4 L22.43%2C36.6 L14.47%2C41.2 L6.5%2C36.6 L6.5%2C27.4 Z' fill='%234F565E'/%3E%3Cpath d='M23.23%2C7.61 L31.2%2C12.21 L31.2%2C21.41 L23.23%2C26.01 L15.27%2C21.41 L15.27%2C12.21 Z' fill='%23666E77'/%3E%3Cpath d='M40.77%2C7.61 L48.73%2C12.21 L48.73%2C21.41 L40.77%2C26.01 L32.8%2C21.41 L32.8%2C12.21 Z' fill='%235A6169'/%3E%3C/svg%3E">
+<script>
+/* Sets the theme before the first paint so the page does not flash. Alpine takes over afterwards. */
+(function () {
+  try {
+    var saved = localStorage.getItem('basalt-theme');
+    /* Dark unless the visitor chose light: the site shows an IDE, and dark is how most people run one. */
+    var theme = saved === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-bs-theme', theme);
+  } catch (error) {}
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script src="../assets/js/site.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js" integrity="sha384-l8f0VcPi/M1iHPv8egOnY/15TDwqgbOR1anMIJWvU6nLRgZVLTLSaNqi/TOoT5Fh" crossorigin="anonymous" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header>
+<nav class="navbar navbar-expand-lg site-nav" aria-label="Main" x-data="{ open: false }">
+  <div class="container">
+    <a class="brand navbar-brand m-0" href="../index.html"><img src="../assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+    <div class="d-flex align-items-center gap-2 order-lg-3">
+      <button type="button" class="icon-btn" @click="$store.theme.toggle()"
+        :aria-label="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        :title="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        aria-label="Switch theme">
+        <i class="bi" :class="$store.theme.mode === 'dark' ? 'bi-sun-fill' : 'bi-moon-stars-fill'" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="icon-btn nav-toggle d-lg-none" @click="open = !open"
+        :aria-expanded="open.toString()" aria-controls="site-menu" aria-label="Menu">
+        <i class="bi" :class="open ? 'bi-x-lg' : 'bi-list'" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse order-lg-2 justify-content-lg-end me-lg-3" id="site-menu" :class="{ 'show': open }">
+      <ul class="navbar-nav align-items-lg-center">
+        <li class="nav-item"><a class="nav-link" href="../index.html" @click="open = false">Overview</a></li><li class="nav-item"><a class="nav-link" href="../features.html" aria-current="page" @click="open = false">Features</a></li><li class="nav-item"><a class="nav-link" href="../packages.html" @click="open = false">Packages</a></li><li class="nav-item"><a class="nav-link" href="../index.html#start" @click="open = false">Get started</a></li>
+        <li class="nav-item"><a class="nav-link" href="https://github.com/montagnamarco/basalt" rel="noopener"><i class="bi bi-github" aria-hidden="true"></i> Source</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+</header>
+<main id="main">
+  <div class="page-head">
+    <svg class="honeycomb" aria-hidden="true" focusable="false" viewBox="0 0 883 255" preserveAspectRatio="xMaxYMid slice"><path d="M30.0,0.0 L56.0,15.0 L56.0,45.0 L30.0,60.0 L4.0,45.0 L4.0,15.0 Z"/><path d="M82.0,0.0 L107.9,15.0 L107.9,45.0 L82.0,60.0 L56.0,45.0 L56.0,15.0 Z"/><path d="M133.9,0.0 L159.9,15.0 L159.9,45.0 L133.9,60.0 L107.9,45.0 L107.9,15.0 Z"/><path d="M185.9,0.0 L211.9,15.0 L211.9,45.0 L185.9,60.0 L159.9,45.0 L159.9,15.0 Z"/><path d="M237.8,0.0 L263.8,15.0 L263.8,45.0 L237.8,60.0 L211.9,45.0 L211.9,15.0 Z"/><path d="M289.8,0.0 L315.8,15.0 L315.8,45.0 L289.8,60.0 L263.8,45.0 L263.8,15.0 Z"/><path d="M341.8,0.0 L367.7,15.0 L367.7,45.0 L341.8,60.0 L315.8,45.0 L315.8,15.0 Z"/><path d="M393.7,0.0 L419.7,15.0 L419.7,45.0 L393.7,60.0 L367.7,45.0 L367.7,15.0 Z"/><path d="M445.7,0.0 L471.7,15.0 L471.7,45.0 L445.7,60.0 L419.7,45.0 L419.7,15.0 Z"/><path d="M497.7,0.0 L523.6,15.0 L523.6,45.0 L497.7,60.0 L471.7,45.0 L471.7,15.0 Z"/><path d="M549.6,0.0 L575.6,15.0 L575.6,45.0 L549.6,60.0 L523.6,45.0 L523.6,15.0 Z"/><path d="M601.6,0.0 L627.6,15.0 L627.6,45.0 L601.6,60.0 L575.6,45.0 L575.6,15.0 Z"/><path d="M653.5,0.0 L679.5,15.0 L679.5,45.0 L653.5,60.0 L627.6,45.0 L627.6,15.0 Z"/><path d="M705.5,0.0 L731.5,15.0 L731.5,45.0 L705.5,60.0 L679.5,45.0 L679.5,15.0 Z"/><path d="M757.5,0.0 L783.4,15.0 L783.4,45.0 L757.5,60.0 L731.5,45.0 L731.5,15.0 Z"/><path d="M809.4,0.0 L835.4,15.0 L835.4,45.0 L809.4,60.0 L783.4,45.0 L783.4,15.0 Z"/><path d="M56.0,45.0 L82.0,60.0 L82.0,90.0 L56.0,105.0 L30.0,90.0 L30.0,60.0 Z"/><path d="M107.9,45.0 L133.9,60.0 L133.9,90.0 L107.9,105.0 L82.0,90.0 L82.0,60.0 Z"/><path d="M159.9,45.0 L185.9,60.0 L185.9,90.0 L159.9,105.0 L133.9,90.0 L133.9,60.0 Z"/><path d="M211.9,45.0 L237.8,60.0 L237.8,90.0 L211.9,105.0 L185.9,90.0 L185.9,60.0 Z"/><path d="M263.8,45.0 L289.8,60.0 L289.8,90.0 L263.8,105.0 L237.8,90.0 L237.8,60.0 Z"/><path d="M315.8,45.0 L341.8,60.0 L341.8,90.0 L315.8,105.0 L289.8,90.0 L289.8,60.0 Z"/><path d="M367.7,45.0 L393.7,60.0 L393.7,90.0 L367.7,105.0 L341.8,90.0 L341.8,60.0 Z"/><path d="M419.7,45.0 L445.7,60.0 L445.7,90.0 L419.7,105.0 L393.7,90.0 L393.7,60.0 Z"/><path d="M471.7,45.0 L497.7,60.0 L497.7,90.0 L471.7,105.0 L445.7,90.0 L445.7,60.0 Z"/><path d="M523.6,45.0 L549.6,60.0 L549.6,90.0 L523.6,105.0 L497.7,90.0 L497.7,60.0 Z"/><path d="M575.6,45.0 L601.6,60.0 L601.6,90.0 L575.6,105.0 L549.6,90.0 L549.6,60.0 Z"/><path d="M627.6,45.0 L653.5,60.0 L653.5,90.0 L627.6,105.0 L601.6,90.0 L601.6,60.0 Z"/><path d="M679.5,45.0 L705.5,60.0 L705.5,90.0 L679.5,105.0 L653.5,90.0 L653.5,60.0 Z"/><path d="M731.5,45.0 L757.5,60.0 L757.5,90.0 L731.5,105.0 L705.5,90.0 L705.5,60.0 Z"/><path d="M783.4,45.0 L809.4,60.0 L809.4,90.0 L783.4,105.0 L757.5,90.0 L757.5,60.0 Z"/><path d="M835.4,45.0 L861.4,60.0 L861.4,90.0 L835.4,105.0 L809.4,90.0 L809.4,60.0 Z"/><path d="M30.0,90.0 L56.0,105.0 L56.0,135.0 L30.0,150.0 L4.0,135.0 L4.0,105.0 Z"/><path d="M82.0,90.0 L107.9,105.0 L107.9,135.0 L82.0,150.0 L56.0,135.0 L56.0,105.0 Z"/><path d="M133.9,90.0 L159.9,105.0 L159.9,135.0 L133.9,150.0 L107.9,135.0 L107.9,105.0 Z"/><path d="M185.9,90.0 L211.9,105.0 L211.9,135.0 L185.9,150.0 L159.9,135.0 L159.9,105.0 Z"/><path d="M237.8,90.0 L263.8,105.0 L263.8,135.0 L237.8,150.0 L211.9,135.0 L211.9,105.0 Z"/><path class="lit" d="M289.8,90.0 L315.8,105.0 L315.8,135.0 L289.8,150.0 L263.8,135.0 L263.8,105.0 Z"/><path d="M341.8,90.0 L367.7,105.0 L367.7,135.0 L341.8,150.0 L315.8,135.0 L315.8,105.0 Z"/><path d="M393.7,90.0 L419.7,105.0 L419.7,135.0 L393.7,150.0 L367.7,135.0 L367.7,105.0 Z"/><path d="M445.7,90.0 L471.7,105.0 L471.7,135.0 L445.7,150.0 L419.7,135.0 L419.7,105.0 Z"/><path d="M497.7,90.0 L523.6,105.0 L523.6,135.0 L497.7,150.0 L471.7,135.0 L471.7,105.0 Z"/><path d="M549.6,90.0 L575.6,105.0 L575.6,135.0 L549.6,150.0 L523.6,135.0 L523.6,105.0 Z"/><path d="M601.6,90.0 L627.6,105.0 L627.6,135.0 L601.6,150.0 L575.6,135.0 L575.6,105.0 Z"/><path d="M653.5,90.0 L679.5,105.0 L679.5,135.0 L653.5,150.0 L627.6,135.0 L627.6,105.0 Z"/><path d="M705.5,90.0 L731.5,105.0 L731.5,135.0 L705.5,150.0 L679.5,135.0 L679.5,105.0 Z"/><path d="M757.5,90.0 L783.4,105.0 L783.4,135.0 L757.5,150.0 L731.5,135.0 L731.5,105.0 Z"/><path d="M809.4,90.0 L835.4,105.0 L835.4,135.0 L809.4,150.0 L783.4,135.0 L783.4,105.0 Z"/><path d="M56.0,135.0 L82.0,150.0 L82.0,180.0 L56.0,195.0 L30.0,180.0 L30.0,150.0 Z"/><path d="M107.9,135.0 L133.9,150.0 L133.9,180.0 L107.9,195.0 L82.0,180.0 L82.0,150.0 Z"/><path d="M159.9,135.0 L185.9,150.0 L185.9,180.0 L159.9,195.0 L133.9,180.0 L133.9,150.0 Z"/><path d="M211.9,135.0 L237.8,150.0 L237.8,180.0 L211.9,195.0 L185.9,180.0 L185.9,150.0 Z"/><path d="M263.8,135.0 L289.8,150.0 L289.8,180.0 L263.8,195.0 L237.8,180.0 L237.8,150.0 Z"/><path d="M315.8,135.0 L341.8,150.0 L341.8,180.0 L315.8,195.0 L289.8,180.0 L289.8,150.0 Z"/><path d="M367.7,135.0 L393.7,150.0 L393.7,180.0 L367.7,195.0 L341.8,180.0 L341.8,150.0 Z"/><path d="M419.7,135.0 L445.7,150.0 L445.7,180.0 L419.7,195.0 L393.7,180.0 L393.7,150.0 Z"/><path d="M471.7,135.0 L497.7,150.0 L497.7,180.0 L471.7,195.0 L445.7,180.0 L445.7,150.0 Z"/><path d="M523.6,135.0 L549.6,150.0 L549.6,180.0 L523.6,195.0 L497.7,180.0 L497.7,150.0 Z"/><path d="M575.6,135.0 L601.6,150.0 L601.6,180.0 L575.6,195.0 L549.6,180.0 L549.6,150.0 Z"/><path d="M627.6,135.0 L653.5,150.0 L653.5,180.0 L627.6,195.0 L601.6,180.0 L601.6,150.0 Z"/><path d="M679.5,135.0 L705.5,150.0 L705.5,180.0 L679.5,195.0 L653.5,180.0 L653.5,150.0 Z"/><path d="M731.5,135.0 L757.5,150.0 L757.5,180.0 L731.5,195.0 L705.5,180.0 L705.5,150.0 Z"/><path d="M783.4,135.0 L809.4,150.0 L809.4,180.0 L783.4,195.0 L757.5,180.0 L757.5,150.0 Z"/><path d="M835.4,135.0 L861.4,150.0 L861.4,180.0 L835.4,195.0 L809.4,180.0 L809.4,150.0 Z"/><path d="M30.0,180.0 L56.0,195.0 L56.0,225.0 L30.0,240.0 L4.0,225.0 L4.0,195.0 Z"/><path d="M82.0,180.0 L107.9,195.0 L107.9,225.0 L82.0,240.0 L56.0,225.0 L56.0,195.0 Z"/><path d="M133.9,180.0 L159.9,195.0 L159.9,225.0 L133.9,240.0 L107.9,225.0 L107.9,195.0 Z"/><path d="M185.9,180.0 L211.9,195.0 L211.9,225.0 L185.9,240.0 L159.9,225.0 L159.9,195.0 Z"/><path d="M237.8,180.0 L263.8,195.0 L263.8,225.0 L237.8,240.0 L211.9,225.0 L211.9,195.0 Z"/><path d="M289.8,180.0 L315.8,195.0 L315.8,225.0 L289.8,240.0 L263.8,225.0 L263.8,195.0 Z"/><path d="M341.8,180.0 L367.7,195.0 L367.7,225.0 L341.8,240.0 L315.8,225.0 L315.8,195.0 Z"/><path d="M393.7,180.0 L419.7,195.0 L419.7,225.0 L393.7,240.0 L367.7,225.0 L367.7,195.0 Z"/><path d="M445.7,180.0 L471.7,195.0 L471.7,225.0 L445.7,240.0 L419.7,225.0 L419.7,195.0 Z"/><path class="lit" d="M497.7,180.0 L523.6,195.0 L523.6,225.0 L497.7,240.0 L471.7,225.0 L471.7,195.0 Z"/><path d="M549.6,180.0 L575.6,195.0 L575.6,225.0 L549.6,240.0 L523.6,225.0 L523.6,195.0 Z"/><path d="M601.6,180.0 L627.6,195.0 L627.6,225.0 L601.6,240.0 L575.6,225.0 L575.6,195.0 Z"/><path d="M653.5,180.0 L679.5,195.0 L679.5,225.0 L653.5,240.0 L627.6,225.0 L627.6,195.0 Z"/><path d="M705.5,180.0 L731.5,195.0 L731.5,225.0 L705.5,240.0 L679.5,225.0 L679.5,195.0 Z"/><path d="M757.5,180.0 L783.4,195.0 L783.4,225.0 L757.5,240.0 L731.5,225.0 L731.5,195.0 Z"/><path d="M809.4,180.0 L835.4,195.0 L835.4,225.0 L809.4,240.0 L783.4,225.0 L783.4,195.0 Z"/></svg>
+    <div class="container">
+      <nav aria-label="Breadcrumb">
+        <ol class="crumbs">
+          <li><a href="../features.html">Features</a></li>
+          <li><a href="../features.html#debug">Debugger</a></li>
+          <li aria-current="page">Attach to a process and debug a test</li>
+        </ol>
+      </nav>
+      <div class="feature-title">
+        <span class="hex hex-ember" aria-hidden="true"><i class="bi bi-plug"></i></span>
+        <h1>Attach to a process and debug a test</h1>
+      </div>
+      <p class="lead mb-0" style="max-width:46rem">Attach to Process lists the running .NET programs of this user; Stop detaches and leaves the program running. Debug Test in the Test Explorer stops at a breakpoint inside a test.</p>
+      
+    </div>
+  </div>
+
+  <div class="container py-5">
+    <article class="prose">
+<h2>What it is</h2>
+<p>Not every program you want to debug is one you start with <kbd>F5</kbd>. A service may already be running on your machine, a tool may be started by a script, and a unit test is run by a test host that the test runner starts for you. Basalt covers two of these cases. <strong>Debug &gt; Attach to Process&hellip;</strong> attaches the debugger to a .NET program that is already running. The Test Explorer's <strong>Debug</strong> button runs one test with the debugger attached, so a breakpoint inside the test, or inside the code it calls, stops there.</p>
+<p>In both cases the session behaves like any other debug session. Breakpoints, Call Stack, Variables, Watch, the Immediate window, stepping and Break All all work, and everything is shown in Visual Basic.</p>
+
+<h2>How to use it</h2>
+<p><strong>Attach to Process.</strong> Choose Debug &gt; Attach to Process&hellip;. A dialog lists the .NET processes running now, with the columns Process, ID and Title; the Title is the window's title where the process has one, else its command line. Select a program and press Attach, or press Refresh to look again. The IDE itself is not in the list. Basalt attaches, sends the breakpoints you have set, and the usual debug layout appears with the program reported as running. Then set a breakpoint, press Break All, or wait for a breakpoint to be hit. Only one session can exist at a time: if the IDE is already debugging something, the Output panel says so and asks you to stop it first.</p>
+<p>A breakpoint binds only where the running build carries debug symbols that match your files, so attach to a Debug build of the code you are editing. A program that ends before the attach completes, or one that is not a .NET program at all, is reported after twenty seconds as &ldquo;could not attach to process&rdquo;, and the session ends.</p>
+<p>When you press Stop Debugging (<kbd>Shift+F5</kbd>), Basalt detaches and the program <em>keeps running</em>, even if it was paused at a breakpoint at that moment, and the Output panel says that the process was let go. The IDE does not end a program it did not start. For the same reason, an attached process cannot be restarted with Debug &gt; Restart: stop it and attach again.</p>
+<p><strong>Debug a test.</strong> Select a single test in the Test Explorer and press Debug, or use the command Debug Selected Test. If zero or several tests are selected, the Output panel says to select a single test. The IDE saves your files first, so that what is debugged is what is on disk. Set a breakpoint in the test or in the code it calls before you press the button. When the run reaches it, the editor opens at that line and the debug layout appears. Pressing Continue lets the test finish and the result appears in the Test Explorer as for a normal run; pressing Stop Debugging ends the test run, because a test whose debugging was stopped is a run that ends.</p>
+
+<h2>How it works</h2>
+<p>The list of processes is built without any package and without the debugger. Every .NET runtime opens a diagnostics endpoint named after its process ID, for tools such as <code>dotnet-counters</code>: a named pipe called <code>dotnet-diagnostic-{pid}</code> on Windows, and a socket file in the process's temporary directory on macOS and Linux. Basalt lists those endpoints. On macOS and Linux only processes of the current user are listed, since the endpoints of other users' programs cannot be used, and a socket file left behind by a crashed process is dropped when its process ID is not alive. A program started with <code>DOTNET_EnableDiagnostics=0</code> has no endpoint and cannot be listed; the dialog says so when the list is empty.</p>
+<p>The attach itself is netcoredbg's <code>attach</code> request with the process ID. The adapter reports success for any process and attaches only when it is configured, so Basalt waits for that step, sends the breakpoints and the exception settings from <a href="exceptions.html">Exception Settings</a> first, and treats a refusal or a missing answer as a failed attach. Ending the session is a <code>disconnect</code> request that asks the debugger not to terminate the debuggee, which was measured to leave the process running.</p>
+<p>Debug Test has to catch a test host that has not started yet. The runner is started with <code>VSTEST_HOST_DEBUG=1</code>, set in the environment of that run only and never for the IDE, which makes the VSTest host print its process ID and wait for a debugger. Basalt reads the ID from the output as it is printed and attaches to it. If the host does not report its ID within sixty seconds, or the attach fails, the test run is cancelled, which ends the host: waiting for a debugger that never comes would hang the run for good. A test run that is already going blocks Debug, and the reverse.</p>
+
+<h2>Platforms and status</h2>
+<p>Attaching and Debug Test need netcoredbg, which the setup script installs. Debug Test works with VSTest projects. A project that runs its tests with Microsoft.Testing.Platform has no test host to attach to, and the IDE says so, suggesting that you start the tests yourself and use Attach to Process. A test project that targets several frameworks has more than one host, so the IDE asks you to build it for a single <code>TargetFramework</code> to debug a test. Debug Test only handles one test at a time. Linux verification is still in progress.</p>
+    </article>
+    <section class="related-block" aria-labelledby="related-title">
+      <h2 id="related-title">Related features</h2>
+      <div class="row g-3">
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="test-explorer.html"><h3>Test Explorer</h3><p>Finds tests with dotnet test --list-tests and reads results from the TRX report. It handles the names xUnit, NUnit and MSTest print; the Test Project template uses xUnit.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="breakpoints.html"><h3>Breakpoints</h3><p>Toggle one in the margin. A breakpoint can carry a condition written in Visual Basic and a number of passes to skip first.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="stepping-and-break-all.html"><h3>Stepping and Break All</h3><p>Step over, into and out, continue and stop. Break All stops a running program; if it stops in library code with no source, the first frame that has source is selected.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="console-programs-under-the-debugger.html"><h3>Console programs under the debugger</h3><p>F5 on a console program starts it in a Terminal tab. It waits for the debugger through a .NET startup hook, up to 30 seconds, so breakpoints work from the first line.</p></a></div>
+      </div>
+    </section>
+    <nav class="pager" aria-label="Previous and next features"><a class="pager-link" href="exceptions.html"><small>&larr; Previous</small><span>Exceptions</span></a><a class="pager-link next" href="console-programs-under-the-debugger.html"><small>Next &rarr;</small><span>Console programs under the debugger</span></a></nav>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <a class="brand" href="../index.html"><img src="../assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+        <p class="mt-3 mb-0">A cross-platform IDE for Visual Basic .NET, built on Avalonia. MIT licensed. Built from source today: there is no installer and no published release yet.</p>
+      </div>
+      <div class="col-6 col-lg-3 offset-lg-1">
+        <h2>Explore</h2>
+        <ul>
+          <li><a href="../index.html">Overview</a></li>
+          <li><a href="../features.html">All features</a></li>
+          <li><a href="../packages.html">Packages and editors</a></li>
+          <li><a href="../index.html#start">Get started</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-lg-3">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/montagnamarco/basalt" rel="noopener">Source repository</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/issues" rel="noopener">Issues</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/blob/master/LICENSE" rel="noopener">MIT licence</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine mb-0">Basalt is named after the rock: cooling lava cracks into hexagonal columns, which is the shape of the logo.</p>
+  </div>
+</footer>
+</body>
+</html>

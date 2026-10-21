@@ -1,0 +1,25 @@
+<!-- summary: Browse connections, tables, views, columns, indexes and foreign keys in a tree; open data, script SQL, design tables and draw diagrams from it. -->
+<!-- related: four-database-engines, data-grid, sql-editor, table-designer-and-diagrams -->
+
+<h2>What it is</h2>
+<p>When you work on a program that reads a database, the questions are small and constant: what is the table called, which column is the key, what does this foreign key point at, what is in the first few rows. The Database Explorer answers them without leaving the IDE. It is a tree of the connections you have saved. Under a connection are its <em>Tables</em> and <em>Views</em>; under each table are its <em>Columns</em>, <em>Indexes</em> and <em>Foreign Keys</em>. Columns show their type, <code>PK</code> for a primary key column and whether they are <code>NULL</code> or <code>NOT NULL</code>, indexes show their columns and whether they are unique or the primary key, and a foreign key reads as <code>column &rarr; table(column)</code>.</p>
+
+<h2>How to use it</h2>
+<p>Show the explorer with <kbd>Ctrl+Alt+S</kbd> or from the <strong>Database</strong> menu. That menu also has <em>Add Connection&hellip;</em>, and <em>New Query</em> with <kbd>Ctrl+Alt+Q</kbd>. With no connections yet, the panel says so and offers an add button; the dialog is described on <a href="four-database-engines.html">Four database engines</a>.</p>
+<p>Nothing is read from a database until you open a node. Expanding a connection connects and lists its tables and views; expanding a table reads its details. If the connection fails, the message appears on the node itself, where you are looking, and expanding it again tries again. A filter box at the top, labelled <em>Filter objects by name</em>, narrows every connection to the objects whose name contains the text, ignoring case. It waits for a pause in your typing before rebuilding the tree, so typing three letters filters once, and it opens the groups that hold a match. <em>Refresh</em> re-reads a connection or a table from the database, and <em>Disconnect</em> closes the session but keeps the saved settings, so the next expand connects again.</p>
+<p>Double-clicking a table or view opens its rows in the data grid. The context menu of a table or view offers:</p>
+<ul>
+<li><strong>Open Data</strong>, the same as the double-click; see <a href="data-grid.html">Data grid</a>.</li>
+<li><strong>Select Top 1000</strong>, a query document that selects the first 1000 rows, ready to run and change; see <a href="sql-editor.html">SQL editor</a>.</li>
+<li><strong>Script as</strong> with SELECT, INSERT, UPDATE, DELETE and CREATE, each opening a new query tab with the statement written out for that table in the engine's own quoting. INSERT, UPDATE and DELETE are not offered for views.</li>
+<li><strong>Properties</strong>, which counts the rows, columns, indexes and foreign keys and shows the result as one line in the panel's status area and in the Output window.</li>
+<li><strong>Design Table</strong>, which opens the table designer on the table.</li>
+<li><strong>Copy Name</strong>, <strong>New Query</strong> and <strong>Refresh</strong>.</li>
+</ul>
+<p>On the <em>Tables</em> folder, <strong>New Table</strong> opens the designer on a blank table. On a connection, <strong>Database Diagram</strong> draws all its tables with their relationships, and the connection also has <strong>Edit Connection&hellip;</strong> and <strong>Remove Connection</strong>. Removing asks first, because it deletes the saved settings and password and closes the connection's open tables, which then say they can no longer be read or saved. Both are covered on <a href="table-designer-and-diagrams.html">Table designer and diagrams</a>. An entry that does not apply to the node you clicked is greyed out.</p>
+
+<h2>How it works</h2>
+<p>Each connection is held by a session that does its work on its own worker. Listing the tables, reading the details of one, counting its rows and scripting it all run there, so a slow server never freezes the window. The panel keeps one cancellation token for the work it started: rebuilding the tree, disconnecting or hiding the panel cancels it, so a slow count does not go on running for a tree nobody is looking at. The script entries first read the table's columns through the session and only then open the new tab, which means the tab never shows an empty query that you might start typing into. The statements are produced by the engine's own dialect: the quoting is <code>[name]</code>, <code>"name"</code> or backticks as the engine requires, and a SQL Server table keeps its schema prefix where SQLite has none.</p>
+
+<h2>Platforms and status</h2>
+<p>The explorer works with SQLite, SQL Server, PostgreSQL, and MySQL or MariaDB, on Windows, macOS and Linux. A CREATE script is read from the engine, and an engine that cannot produce one for an object says so in the status area instead of opening an empty tab. Other database engines are refused with a message that they are not supported yet.</p>

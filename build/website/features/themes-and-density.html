@@ -1,0 +1,21 @@
+<!-- summary: Eight colour themes, light, dark, high contrast or Solarized, that the editor's syntax colours follow. The Density setting does nothing yet. -->
+<!-- related: keyboard-schemes, command-palette-and-layout, plugins, visual-basic-display -->
+
+<h2>What it is</h2>
+<p>A theme decides the colours of the whole IDE: the window and its panels, the tabs, the status bar and the editor, including the colours of keywords, strings and comments. Basalt offers eight. <strong>Light</strong> and <strong>Dark</strong> are the plain pair. <strong>Follow the system</strong> takes whichever of the two the operating system is currently using. <strong>Visual Studio Blue</strong> is a blue variant of the light theme. <strong>High Contrast Light</strong> and <strong>High Contrast Dark</strong> raise the contrast for people who need it, and <strong>Solarized Light</strong> and <strong>Solarized Dark</strong> use the Solarized palette. A fresh installation starts in Light.</p>
+<p>The reason to care is mostly comfort. A bright editor that suits an office in the morning is hard to read in a dark room at night, and a developer who needs high contrast should not have to fight the tool to get it.</p>
+
+<h2>How to use it</h2>
+<p>Open <strong>Tools &gt; Settings</strong> (<kbd>Ctrl</kbd>+<kbd>,</kbd>, which is <kbd>Cmd</kbd>+<kbd>,</kbd> on macOS), choose the <strong>Appearance</strong> page and pick a name in the <strong>Theme</strong> list. The change is applied as soon as you choose it, to the main window, the floating panels and the dialogs alike, and it is saved at once, so there is nothing to confirm and nothing is lost if the IDE closes unexpectedly. The settings window also has a search box; typing "dark" or "contrast" finds the Appearance page.</p>
+<p>With <strong>Follow the system</strong>, Basalt leaves the choice to Avalonia, which reads whether the desktop asks for a light or a dark appearance. The system's own high-contrast mode is not part of that, so pick one of the High Contrast themes yourself if you need it.</p>
+
+<h2>How it works</h2>
+<p>Each theme is a named set of colours. Basalt is built on Avalonia, whose interface has two built-in variants, light and dark. The other six themes are custom variants that name one of those as their base, and a colour a theme does not define falls back to its base, so a palette only has to say where it differs. Every colour the interface uses, such as the editor background, the side bar, the tab border and the status bar, is a named entry in these palettes rather than a value written into a control.</p>
+<p>Syntax colours are chosen in two ways. Files with a TextMate grammar, such as HTML, CSS, JavaScript, JSON, XML, Razor and the <code>.vbhtml</code> templates, are coloured with the TextMate theme that matches the interface theme, so a Solarized panel does not sit around Dark+ colours: Dark+, Light+, Visual Studio Light, the two high-contrast themes and the two Solarized themes. Visual Basic source files are different. They use a built-in definition that Basalt keeps in a light set and a dark set, because the stock one is fixed for a white page, so a <code>.vb</code> file gets the light or the dark colours according to whether the theme is a dark one, and Solarized or High Contrast change its surroundings but not its keyword colours. When you change the theme, open editors are recoloured in place.</p>
+<p>The setting is stored in the settings file, <code>~/.basalt/settings.json</code>, under the name of the theme, so you can also set it by editing the file.</p>
+
+<h2>Density</h2>
+<p>The same Appearance page has a <strong>Density</strong> list with two values, Comfortable and Compact. It is saved in the settings file, but no code reads it yet, so choosing Compact changes nothing on screen. Treat it as reserved for a later release rather than as a feature you can use today.</p>
+
+<h2>Platforms and status</h2>
+<p>Themes work on Windows, macOS and Linux, with Linux verification still in progress. They are a fixed list of eight: you cannot add a palette of your own, and the extension points a plugin can use do not include one.</p>

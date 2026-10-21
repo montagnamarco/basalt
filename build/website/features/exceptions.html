@@ -1,0 +1,31 @@
+<!-- summary: Choose which exceptions stop a program under the debugger: at the Throw even when a Catch handles it, or when your own code does not handle it. -->
+<!-- related: debugger-panels, breakpoints, stepping-and-break-all, visual-basic-display -->
+
+<h2>What it is</h2>
+<p>Most exceptions in a Visual Basic program are meant to be caught. A <code>Try</code> and <code>Catch</code> deals with them and the program goes on, so you rarely want the debugger to stop for every one. But when something goes wrong in a way you do not understand, the useful place to look is the line that threw, not the <code>Catch</code> that swallowed it, and by then the stack that led to the throw is gone.</p>
+<p>Debug &gt; Exception Settings&hellip; chooses which exceptions stop a program running under the debugger. It is a dialog with two independent check boxes:</p>
+<ul>
+<li><strong>Break when any exception is thrown.</strong> The program stops at the <code>Throw</code>, even when a <code>Try</code> and <code>Catch</code> handles the exception.</li>
+<li><strong>Break on exceptions not handled in user code.</strong> The program stops on an exception your own code does not handle, even when framework code catches it. An exception that nothing handles always stops the program.</li>
+</ul>
+
+<h2>How to use it</h2>
+<p>Open Debug &gt; Exception Settings&hellip;, tick one or both boxes and press OK. The choice is saved in the IDE settings, so it is there the next time you start the IDE, and a debug session already under way follows it at once, without a restart. With both boxes off the debugger keeps its own default: it stops on an exception that nothing handles.</p>
+<p>The first box suits the code below. With it ticked, the program stops on the <code>Throw</code> line although the <code>Catch</code> handles the exception a line later, and you can look at <code>amount</code> and at the call stack that led here:</p>
+<pre data-lang="vb"><code>Try
+    If amount &lt; 0 Then Throw New ArgumentException("amount")
+Catch ex As ArgumentException
+    amount = 0
+End Try</code></pre>
+<p>When the program stops on an exception, Basalt says so in two places. The debug banner at the top of the window reads &ldquo;Debugging &mdash; stopped on a thrown exception&rdquo; or &ldquo;Debugging &mdash; stopped on an exception&rdquo;, and a line is added to the Output panel with the exception type and its message, in one of two wordings, depending on whether the stop was at a throw or on an exception nothing handled:</p>
+<pre data-lang="sh"><code>[debug] Stopped on a thrown exception: System.ArgumentException: amount
+[debug] Stopped on an unhandled exception: System.InvalidOperationException: ...</code></pre>
+<p>From there everything works as at a breakpoint. The editor opens the file at the line, Call Stack, Variables and Watch show the state, and you can step on or press <kbd>F5</kbd> to continue. After an unhandled exception the frames shown are those of your own code, and you can still select any of them and read its locals.</p>
+
+<h2>How it works</h2>
+<p>The two boxes map onto the two exception filters of netcoredbg, which Basalt drives through the Debug Adapter Protocol: <code>all</code> for the first and <code>user-unhandled</code> for the second. Neither is needed for an exception that nothing handles, which stops the program anyway. The filters are sent after the session has been configured, together with the breakpoints, and sent again whenever a box changes. The debugger replaces its filters with every request, so resending the same choice does no harm. If netcoredbg refuses the request, the program runs on without the stops you asked for, and the IDE says so rather than failing silently.</p>
+<p>When both boxes are off the session sends nothing, and netcoredbg keeps its own behaviour. The choice is sent only once one of the boxes has been ticked, and from then on every change, including turning both off again, is sent.</p>
+<p>The exception text comes from an <code>exceptionInfo</code> request made while the stop is being shown, with a five second limit so that an adapter that never answers cannot keep the stop hidden. The reason for the stop is also kept: a stop at the throw is reported by netcoredbg as always breaking, whereas the user-unhandled filter is reported differently, and Basalt uses that to choose the wording above. Stopped on an unhandled exception, netcoredbg lists only the program's own frames but numbers them from the throw site, through library frames it hides, so Basalt measures the offset once per stop in order to read the right locals for the frame you select.</p>
+
+<h2>Platforms and status</h2>
+<p>Exception Settings needs netcoredbg, which the setup script installs. The behaviour was measured against netcoredbg 3.2.0. There is no per-exception-type list: the dialog offers the two choices above and no more. Linux verification is still in progress.</p>

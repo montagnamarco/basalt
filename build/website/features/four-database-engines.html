@@ -1,0 +1,31 @@
+<!-- summary: Connect from the IDE to SQLite, SQL Server, PostgreSQL and MySQL or MariaDB, each through its own provider, with passwords kept in the keychain. -->
+<!-- related: database-explorer, data-grid, sql-editor, table-designer-and-diagrams -->
+
+<h2>What it is</h2>
+<p>A Visual Basic program rarely lives without a database, and looking at the data usually means leaving the editor for another tool. Basalt has a database client built in, and it talks to four kinds of engine: SQLite, SQL Server, PostgreSQL, and MySQL together with MariaDB. Everything else in the database features, the explorer, the data grid, the SQL editor and the table designer, works the same way on all of them. What differs from one engine to the next is hidden behind one provider per engine, which knows how to open a connection, read the catalogue and speak that engine's dialect of SQL.</p>
+
+<h2>How to use it</h2>
+<p>Add a connection from the Database Explorer (<kbd>Ctrl+Alt+S</kbd> shows it; the <em>Add Connection&hellip;</em> button or the command <em>Add Database Connection</em> opens the dialog). The dialog asks for a name and a provider, and then only the fields that the provider uses:</p>
+<ul>
+<li><strong>SQLite</strong> needs a database file, picked with <em>Browse&hellip;</em>. The file must already exist: a mistyped path is reported instead of silently creating an empty database in its place.</li>
+<li><strong>SQL Server</strong> takes a server, a database, a user and password or <em>Windows authentication (integrated security)</em>, and the <em>Encrypt connection</em> and <em>Trust server certificate</em> options.</li>
+<li><strong>PostgreSQL</strong> and <strong>MySQL</strong> (the provider named MySQL also serves MariaDB) take a server, a port, a database, a user and password, and an <em>SSL mode</em>. The choices are the engine's own words: Disable, Prefer or Require for PostgreSQL, and None, Preferred or Required for MySQL.</li>
+</ul>
+<p>Below the fields is an <em>Advanced: connection string</em> box for options the fields do not reach. When it is filled in, it is used instead of the fields above it. The <em>Test Connection</em> button opens the connection through the same provider a real open uses, shows the engine's answer or its error, and closes it again; nothing is saved until you press OK. If the connection string is malformed, the dialog says so before anything is attempted.</p>
+<p>The password is kept in the operating system's keychain under the connection's id, never in the settings file. Editing a connection with the password box left empty keeps the stored password, and <em>Clear the stored password</em> removes it. If the keychain refuses the password, the connection is not saved, and the dialog tells you so rather than keeping a connection that cannot reconnect.</p>
+
+<h2>How it works</h2>
+<p>Each engine's provider uses the .NET data provider written for it: Microsoft.Data.Sqlite, Microsoft.Data.SqlClient, Npgsql and MySqlConnector. The last serves both MySQL and MariaDB, which speak the same protocol. The four share one session base class for everything that does not depend on the engine, and an engine supplies only what differs:</p>
+<table>
+<thead><tr><th>Engine</th><th>Identifier quoting</th><th>Paging</th><th>Catalogue read from</th></tr></thead>
+<tbody>
+<tr><td>SQLite</td><td><code>"name"</code></td><td>LIMIT and OFFSET</td><td><code>sqlite_master</code> and the PRAGMAs</td></tr>
+<tr><td>SQL Server</td><td><code>[name]</code></td><td>OFFSET and FETCH, with an ORDER BY added on the key or the first column when none is given</td><td><code>INFORMATION_SCHEMA</code> and the <code>sys</code> views</td></tr>
+<tr><td>PostgreSQL</td><td><code>"name"</code></td><td>LIMIT and OFFSET</td><td><code>information_schema</code> and <code>pg_catalog</code></td></tr>
+<tr><td>MySQL and MariaDB</td><td>backticks</td><td>LIMIT and OFFSET</td><td><code>information_schema</code></td></tr>
+</tbody>
+</table>
+<p>Every call on a connection runs on the session's own worker, off the interface thread, and one operation at a time, because a provider connection is not made for two threads at once. Cancelling a query stops the statement on the server, not just the wait for it, so pressing Stop on a query over a large table does not leave it running. A batch keeps the result sets it read before an error, and the error itself comes back as a message in the result.</p>
+
+<h2>Platforms and status</h2>
+<p>The client works on Windows, macOS and Linux. SQLite needs nothing installed. The three server engines need a reachable server. The automated tests for the server engines run only when the environment names a test server (<code>BASALT_TEST_SQLSERVER</code>, <code>BASALT_TEST_POSTGRES</code> or <code>BASALT_TEST_MYSQL</code>) and are skipped otherwise, so those engines have had less coverage than SQLite. Any other database is refused with a message that says that engine is not supported yet. The explorer, grid, editor and designer are described on <a href="database-explorer.html">Database Explorer</a>, <a href="data-grid.html">Data grid</a>, <a href="sql-editor.html">SQL editor</a> and <a href="table-designer-and-diagrams.html">Table designer and diagrams</a>.</p>

@@ -1,0 +1,43 @@
+<!-- summary: Blazor components in Visual Basic (.vbrazor), compiled into ComponentBase classes in your assembly, with CSS isolation, collocated JavaScript and breakpoints. -->
+<!-- related: razor-views-in-visual-basic-vbhtml, razor-for-visual-basic-packages, editor-support-for-templates, web-project-templates -->
+
+<h2>What it is</h2>
+<p>Blazor builds web user interfaces from components, and a component is a <code>.razor</code> file. Like <code>.cshtml</code>, the format is C# only: the Razor compiler in the SDK turns a <code>.razor</code> file into a C# class, and a Visual Basic project that contains one gets nothing. A <code>.vbrazor</code> file is the Visual Basic counterpart. It has the same Razor syntax, with Visual Basic where a component holds code, and it is compiled into a real class that derives from <code>ComponentBase</code>. Blazor finds and renders it like any other component, and a site can mix it with components from libraries written in C#.</p>
+<p>It is not a variation of <a href="razor-views-in-visual-basic-vbhtml.html">the view generator</a>. A view writes markup out as text. A component builds a render tree, a sequence of calls such as <code>OpenElement</code>, <code>AddContent</code> and <code>CloseElement</code> that Blazor compares with the previous tree to decide what to change on screen. A component that wrote markup as text would compile and render nothing, so <code>.vbrazor</code> has its own writer, fed by the same parser as the views.</p>
+
+<h2>How to use it</h2>
+<p>A component puts its markup first and its members in an <code>@Code</code> block. This is the clicker component from the sample site in the repository, shortened:</p>
+<pre data-lang="razor"><code>@Page "/clicker"
+@rendermode InteractiveServer
+@Imports Microsoft.JSInterop
+@Inject IJSRuntime JS
+
+&lt;p&gt;Clicks: @count&lt;/p&gt;
+&lt;button @onclick="Sub() count += 1"&gt;Click&lt;/button&gt;
+&lt;input @bind="name" @bind:event="oninput" /&gt;
+&lt;button @onclick="AddressOf ShoutAsync"&gt;Shout&lt;/button&gt;
+
+@Code
+    Private count As Integer
+    Private name As String = ""
+    Private scripts As IJSObjectReference
+    Private shouted As String = ""
+
+    Private Async Function ShoutAsync() As Task
+        If scripts Is Nothing Then
+            scripts = Await JS.InvokeAsync(Of IJSObjectReference)("import", "./Components/Clicker.vbrazor.js")
+        End If
+        shouted = Await scripts.InvokeAsync(Of String)("shout", name)
+    End Function
+End Code</code></pre>
+<p>An event handler is Visual Basic: a lambda such as <code>Sub() count += 1</code>, <code>AddressOf</code> a method, or a method that returns a <code>Task</code>. The generator wraps it in an <code>EventCallback</code> typed by the event's arguments, the way the C# compiler does. <code>@bind</code> with its <code>:event</code>, <code>:format</code> and <code>:culture</code> modifiers, <code>@key</code>, <code>@ref</code>, <code>@attributes</code>, <code>@rendermode</code> and <code>:preventDefault</code> are written as the calls Blazor expects. A tag that starts with a capital letter is another component, and what sits between its tags is passed as <code>ChildContent</code>. A tag named after a <code>RenderFragment</code> parameter is that parameter's content. <code>@typeparam TItem</code> makes a component generic, and the type arguments are inferred from the values a tag gives, so <code>&lt;Grid Items="@orders"&gt;</code> is a <code>Grid(Of Order)</code>. A loop variable cannot be inferred yet, so there you write the type argument in the tag, as <code>&lt;Grid(Of Order) ...&gt;</code>.</p>
+<p>A component is named after its folders, as a <code>.razor</code> file is: <code>Components/Pages/Home.vbrazor</code> becomes <code>YourApp.Components.Pages.Home</code>. <code>_Imports.vbrazor</code> lends <code>@Imports</code>, <code>@Inject</code> and <code>@Layout</code> to every component below it. A file named <code>Clicker.vbrazor.css</code> beside a component styles that component alone, and <code>Clicker.vbrazor.js</code> beside it is served at <code>./Components/Clicker.vbrazor.js</code> for the component to import as a module, as the example does. To start from a working app, the <code>blazor</code> project template has an <code>interactivity</code> choice of None, Server (the default), WebAssembly or Auto; see <a href="web-project-templates.html">Web project templates</a>.</p>
+
+<h2>How it works</h2>
+<p>The generator is a Roslyn source generator in the Basalt.Razor.Vb package. While the project builds it reads every <code>.vbrazor</code> file and adds a <code>Partial Public Class</code> to your assembly, deriving from <code>ComponentBase</code>, with the markup in an overridden <code>BuildRenderTree</code> and the members of <code>@Code</code> beside it. The class is partial, so a <code>Counter.vbrazor.vb</code> file can hold a code-behind. <code>@Page</code> becomes the route attribute and <code>@rendermode</code> a render mode attribute. Nothing is read at run time, and the three interactive modes need nothing different from each other: they differ in where the component runs, not in what is generated for it.</p>
+<p>Before it writes any component, the generator reads the parameters of every component in the compilation, whether it is a <code>.vbrazor</code>, a Visual Basic class or comes from a library. A tag is therefore written knowing what it names, a literal such as <code>PageSize="20"</code> becomes a number when the parameter is one, and a value of the wrong type is a compile error on the template line.</p>
+<p>Every Visual Basic fragment is wrapped in an <code>#ExternalSource</code> directive and recorded in a source map. Errors are reported against the <code>.vbrazor</code> file and line, and the portable PDB names the template as the source, with its SHA-256 checksum. A breakpoint on a template line therefore binds there, in an event handler where the component's fields can be read and on a markup expression while the component renders. A test renders a component with ASP.NET Core's <code>HtmlRenderer</code>, sets a breakpoint through netcoredbg and checks both stops. The mapping is by line, not by column.</p>
+<p>The scoped style sheet goes through the SDK's own scoped CSS pipeline, which rewrites the selectors with a scope such as <code>p[b-vrp9ab9f78]</code> and bundles the result into <code>YourApp.styles.css</code>; the generator writes the same scope on the component's elements. A directive the generator does not support is reported as a warning, VBRZ014, instead of being dropped without a word. A <code>.vbrazor</code> in a project that does not reference ASP.NET Core also gets a warning.</p>
+
+<h2>Platforms and status</h2>
+<p>Components build on any platform the .NET SDK runs on, and need .NET 10. Breakpoints need netcoredbg, which the setup script installs. In the sample site, browser tests drive a clicker, a form with validation and the scoped style sheet. The packages are built from source in this repository with <code>build/pack.sh</code> and are not published. Linux verification is still in progress. How the editor treats a <code>.vbrazor</code> file is covered under <a href="editor-support-for-templates.html">Editor support for templates</a>.</p>

@@ -1,0 +1,24 @@
+<!-- summary: Finds xUnit, NUnit and MSTest tests with the dotnet CLI, runs them, and reads the results from the TRX report. -->
+<!-- related: attach-to-a-process-and-debug-a-test, build-rebuild-and-clean, new-item-with-categories-search-and-preview -->
+<p>Finds xUnit, NUnit and MSTest tests with the dotnet CLI, runs them, and reads the results from the TRX report. Debug Selected stops at a breakpoint inside a test.</p>
+<p><strong>Where:</strong> Test menu, View &gt; Tests</p>
+<h2>Using it</h2>
+<p>Open the <strong>Tests</strong> panel from the <strong>Test</strong> menu or View. <strong>Run All</strong> (<kbd>Ctrl+Alt+T</kbd>) runs every test; <strong>Run Selected</strong>, <strong>Run Failed</strong> and <strong>Debug</strong> (<strong>Debug Selected Test</strong>) are in the panel and the palette; <strong>Refresh</strong> rediscovers. A filter box ("Filter by name, class or namespace") and the Passed, Failed, Skipped and Not run buttons narrow the list, and the summary reads "3 passed, 1 failed, 0 skipped, of 4." A test's menu has <strong>Run</strong>, <strong>Debug</strong>, <strong>Open Source</strong>, <strong>Copy Name</strong> and <strong>Copy Failure</strong>. A new <strong>Test Project</strong> in New Solution is an xUnit project; the code handles the names that NUnit and MSTest print as well, including MSTest's own project SDK and the Microsoft Testing Platform runner.</p>
+<p>Add a test class from <a href="new-item-with-categories-search-and-preview.html">Add New Item</a> (Testing category): xUnit with a <code>[Fact]</code>, NUnit with a <code>[Test]</code>, MSTest with a <code>[TestMethod]</code>.</p>
+<p><strong>A test that Basalt finds</strong></p>
+<pre data-lang="vb"><code>Imports Xunit
+
+Public Class CalculatorTests
+    &lt;Fact&gt;
+    Public Sub Adds()
+        Assert.Equal(4, 2 + 2)
+    End Sub
+End Class</code></pre>
+<h2>Discovery and results</h2>
+<p>Results are read from the <strong>TRX report</strong>, not from the console output. The console text is translated, so parsing it would work in English and fail in Italian, and it carries no stack trace to jump to; the report is the same XML whatever the language.</p>
+<p>Discovery runs <code>dotnet test --list-tests</code> for each test project, one after another. Because <code>dotnet test</code> builds the project, the whole discovery holds the build gate (see <a href="build-rebuild-and-clean.html">Build, rebuild and clean</a>): a build that started in between would rewrite the assembly under the read, and a listing of half-written output would name tests that no longer exist. A project is a test project when its file says so (the test SDK package, MSTest's own project SDK, or the explicit flag), read as XML rather than searched for text. A project that fails to discover is reported and skipped, and the window keeps what it showed rather than showing a list with holes in it. A newer discovery cancels an older one, and closing the solution makes any earlier one stale.</p>
+<p><code>--list-tests</code> names MSTest and NUnit tests by method alone ("Passes", "Adds (1,1,2)"), but the runner's filter matches the fully-qualified name. Basalt reads the class of each bare name from the built assembly's metadata, finding methods by their test attribute, not by a naming convention. If two classes declare a test of the same name, both are kept. Under the Microsoft Testing Platform, <code>--list-tests</code> runs the tests instead of listing them, so the project is built and its program is asked for the list directly.</p>
+<h2>Debugging one test</h2>
+<p><strong>Debug Selected Test</strong> builds, starts the test host, holds it, reads its process id and attaches the debugger, so a breakpoint in the test stops. Select a single test first. It does not work, and says why, when the project targets several frameworks (more than one test host to attach to) or runs on the Microsoft Testing Platform (no test host to attach to; use Debug &gt; Attach to Process instead). See <a href="attach-to-a-process-and-debug-a-test.html">Attach to a process and debug a test</a>.</p>
+<h2>Limits and status</h2>
+<p>Tests are found per project by <code>dotnet test</code>, so a project that does not build has no tests listed. The panel shows tests of the frameworks above only.</p>

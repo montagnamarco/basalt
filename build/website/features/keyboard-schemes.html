@@ -1,0 +1,30 @@
+<!-- summary: Three shortcut schemes (Basalt, Visual Studio, Visual Studio Code) with per-command rebinding and Visual Studio style two-key chords such as Ctrl+K, Ctrl+D. -->
+<!-- related: command-palette-and-layout, themes-and-density, build-rebuild-and-clean, plugins -->
+
+<h2>What it is</h2>
+<p>Anyone who has used an editor for years has shortcuts in their fingers, and a tool that answers differently costs a little every time it surprises you. Basalt therefore asks which shortcuts you want. A keyboard scheme is the set of default keys that every command starts with, and there are three: <strong>Basalt</strong>, <strong>Visual Studio</strong> and <strong>Visual Studio Code</strong>. On top of whichever scheme you choose, you can give any command a key of your own.</p>
+<p>The three schemes are close, because the keys most developers share, such as <kbd>F5</kbd> to start, <kbd>F12</kbd> for Go to Definition, <kbd>F2</kbd> for Rename and <kbd>Ctrl</kbd>+<kbd>.</kbd> for Quick Actions, are the same in all of them. They differ in five commands, listed below.</p>
+
+<table>
+<thead><tr><th>Command</th><th>Basalt</th><th>Visual Studio</th><th>Visual Studio Code</th></tr></thead>
+<tbody>
+<tr><td>Build Solution</td><td><kbd>F6</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></td><td><kbd>F6</kbd></td></tr>
+<tr><td>Redo</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td></tr>
+<tr><td>Format Document</td><td><kbd>Ctrl</kbd>+<kbd>K</kbd>, <kbd>Ctrl</kbd>+<kbd>D</kbd></td><td><kbd>Ctrl</kbd>+<kbd>K</kbd>, <kbd>Ctrl</kbd>+<kbd>D</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd></td></tr>
+<tr><td>Go to File</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td></tr>
+<tr><td>Duplicate Line</td><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>no key</td></tr>
+</tbody>
+</table>
+<p>Duplicate Line has no key in the Visual Studio Code scheme because <kbd>Ctrl</kbd>+<kbd>D</kbd> means "select the next match" there. Redo answers the other spelling too, <kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, in every scheme, as long as you have not bound that key to something else.</p>
+
+<h2>How to use it</h2>
+<p>Open <strong>Tools &gt; Settings</strong> and choose the <strong>Keyboard</strong> page. The <strong>Scheme</strong> list switches the defaults, and the menus and the command palette show the new keys at once. Below it is a searchable list of every command with its shortcut in a recorder box. Click the box and press the combination you want; there is nothing to type. <kbd>Backspace</kbd> or <kbd>Delete</kbd> in the box removes the shortcut, <kbd>Esc</kbd> leaves the old one alone, and the arrow button on the row puts a customised command back to its default. <strong>Reset all shortcuts</strong> does that for every command. A change you make is applied and saved immediately.</p>
+<p>If the key you press already belongs to another command, the row says "also" followed by that command's name. Basalt does not refuse the assignment, since you may know what you are doing, but only one of the commands will answer the key, so do not ignore the warning. Anything you have changed by hand survives a change of scheme: only the commands you left alone take on the new scheme's defaults.</p>
+<p>Some shortcuts are chords: two combinations pressed one after the other, such as <kbd>Ctrl</kbd>+<kbd>K</kbd> followed by <kbd>Ctrl</kbd>+<kbd>I</kbd> for Quick Info, or <kbd>Ctrl</kbd>+<kbd>M</kbd>, <kbd>Ctrl</kbd>+<kbd>M</kbd> to fold and unfold. After the first half the status bar says it is waiting for the second key of the chord, and <kbd>Esc</kbd>, a click, or switching to another window abandons it. Chords start only while the code editor has the keyboard, so they never steal keys from a text box or the terminal.</p>
+
+<h2>How it works</h2>
+<p>All commands are defined in one list, each with a name, a category and a default gesture, and every way of reaching a command reads from that list: the menus, the toolbar, the palette and the key handler. When the window receives a key it asks the registry which command the gesture belongs to, so it never learns which key does what, and that is why a reassigned shortcut works everywhere without further wiring. The scheme only changes which defaults go into the list, and what you changed by hand is stored in your settings file as a command name and a gesture, not as a copy of every default, so a later improvement to a default still reaches you for every command you did not touch. Commands that a plugin contributes join the same list at startup and appear in the palette, though the Keyboard page of Settings lists only the built-in ones.</p>
+<p>Gestures are written with <code>Ctrl</code> as the command modifier on every platform. On macOS the key you press is <kbd>Cmd</kbd>, and the recorder writes either <kbd>Cmd</kbd> or <kbd>Ctrl</kbd> as <code>Ctrl</code>, so the same settings file works on every machine. The completion keys are the exception and keep the real <kbd>Ctrl</kbd>.</p>
+
+<h2>Platforms and status</h2>
+<p>The schemes work on Windows, macOS and Linux. The recorder captures one combination at a time, so a chord cannot be recorded in Settings: you can only rebind a command to a single combination, and the built-in chords stay as the scheme defines them unless you take them away with <kbd>Backspace</kbd>. Several commands have no default key in any scheme, among them Rebuild Solution, Clean Solution, Make Executable, Break All and the Object Browser. Make Executable has none on purpose, because <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> is the euro sign on several European layouts. You can bind a key to any of them in Settings.</p>

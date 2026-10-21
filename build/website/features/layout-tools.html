@@ -1,0 +1,27 @@
+<!-- summary: Align, space, size and centre controls on a Windows Forms form, with snap lines, a grid, rulers, a lock and a clickable tab order. -->
+<!-- related: windows-forms-designer, designer-keyboard-and-menus, avalonia-designer, menus-components-and-resources -->
+
+<h2>What it is</h2>
+<p>A form that looks tidy is mostly arithmetic: labels that share a left edge, buttons of one width, rows with equal gaps. Doing that by typing <code>Location</code> and <code>Size</code> values is slow and easy to get wrong. The layout tools of the Windows Forms designer do the arithmetic for you on whatever you have selected, and every command is written back to <code>InitializeComponent</code> as one undoable step. Undo returns every control that moved to where it was.</p>
+
+<h2>How to use it</h2>
+<p>Select several controls with a rubber band drawn on the form, or by clicking them with <kbd>Ctrl</kbd> (Cmd on macOS) or <kbd>Shift</kbd> held, or select all of a form's controls with <kbd>Ctrl+A</kbd> (Cmd on macOS). Then pick a command from the <strong>Format</strong> menu, from the designer's context menu, or from the layout toolbar above the surface. The Format menu acts on the designer that is in front; with another document active its entries do nothing.</p>
+<p>The Format menu is arranged as in Visual Studio:</p>
+<ul>
+<li><strong>Align</strong>: Left, Center and Right, then Top, Middle and Bottom.</li>
+<li><strong>Make Same Size</strong>: Width, Height or Both.</li>
+<li><strong>Horizontal Spacing</strong> and <strong>Vertical Spacing</strong>, each with Make Equal.</li>
+<li><strong>Center in Form</strong>: Horizontally or Vertically.</li>
+<li><strong>Order</strong>: Bring to Front and Send to Back.</li>
+<li><strong>Lock Controls</strong>.</li>
+</ul>
+<p>The primary selection matters. Align and Make Same Size take their reference from the control you selected last: the others move to its edge, centre or size, and it stays where it is, exactly as in Visual Studio. Make Equal spacing needs at least three controls; it keeps the outermost two in place and spreads the ones between them so the gaps are equal. Center in Form is different: the whole selection is treated as one block, and the block is centred in its parent, so the controls keep their positions relative to each other. A single control is enough. All of this is computed in the coordinates of the parent that holds the controls; commands do nothing when the selection spans controls from different parents.</p>
+<p>While you drag or resize a control, thin blue snap lines appear when its edges line up with a neighbour, and it snaps to them. The context menu has switches for <em>Show grid</em>, <em>Show rulers</em>, <em>Snap to grid</em> and <em>Snap to controls</em>; each stays as you set it. Rulers run along the top and left edge of the surface, with their zero at the form's client area rather than at the window frame.</p>
+<p><em>Lock Controls</em> freezes the layout once it is right: a locked control can still be selected and edited in the Properties panel, but it shows no resize handles and neither the mouse nor the arrow keys move it. Without the lock, an arrow key moves the selection by one grid step when <em>Snap to grid</em> is on and by one pixel otherwise, <kbd>Ctrl</kbd> with an arrow is always a one-pixel nudge, and <kbd>Shift</kbd> with an arrow resizes it a pixel at a time. <kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> step through the controls in tab order, and <kbd>Esc</kbd> climbs from a control to its container and then to the form.</p>
+<p>The <em>Tab Order</em> toggle, on the toolbar and in the context menu, puts a small numbered badge on each control showing its <code>TabIndex</code>. Click the controls in the order you want the user to reach them: the first click gives it index 0, the next index 1, and so on within each container, and the other controls renumber to make room. Press <kbd>Esc</kbd> to leave the mode.</p>
+
+<h2>How it works</h2>
+<p>Every layout command is a pure calculation from the selected controls' current bounds to a list of before-and-after rectangles. The designer applies the list as a single group edit, so the undo stack holds one entry per command, not one per control. The snap lines come from a calculation on sibling rectangles in the same coordinates, and the grid snap is a rounding to the grid step on each axis. Keeping the arithmetic apart from the user interface is what makes it possible to test the commands without opening a window.</p>
+
+<h2>Platforms and status</h2>
+<p>These commands belong to the Windows Forms designer, which runs on Windows, macOS and Linux (verification on Linux is still in progress). The Avalonia designer has alignment commands of its own; see <a href="avalonia-designer.html">Avalonia designer</a>. The keys above, and the Cmd mapping on macOS, are collected in <a href="designer-keyboard-and-menus.html">Designer keyboard and menus</a>.</p>

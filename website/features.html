@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features | Basalt, an IDE for Visual Basic .NET</title>
+<meta name="description" content="Every feature of Basalt, the cross-platform Visual Basic .NET IDE: editor, refactoring, build, debugger, designers, Razor and Blazor, database client, Git, terminal and AI assistant.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Features | Basalt, an IDE for Visual Basic .NET">
+<meta property="og:description" content="Every feature of Basalt, the cross-platform Visual Basic .NET IDE: editor, refactoring, build, debugger, designers, Razor and Blazor, database client, Git, terminal and AI assistant.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317191C'/%3E%3Cpath d='M32%2C22.8 L39.97%2C27.4 L39.97%2C36.6 L32%2C41.2 L24.03%2C36.6 L24.03%2C27.4 Z' fill='%23E4572E'/%3E%3Cpath d='M49.53%2C22.8 L57.5%2C27.4 L57.5%2C36.6 L49.53%2C41.2 L41.57%2C36.6 L41.57%2C27.4 Z' fill='%236B737C'/%3E%3Cpath d='M40.77%2C37.99 L48.73%2C42.59 L48.73%2C51.79 L40.77%2C56.39 L32.8%2C51.79 L32.8%2C42.59 Z' fill='%2359616A'/%3E%3Cpath d='M23.23%2C37.99 L31.2%2C42.59 L31.2%2C51.79 L23.23%2C56.39 L15.27%2C51.79 L15.27%2C42.59 Z' fill='%237C858E'/%3E%3Cpath d='M14.47%2C22.8 L22.43%2C27.4 L22.43%2C36.6 L14.47%2C41.2 L6.5%2C36.6 L6.5%2C27.4 Z' fill='%234F565E'/%3E%3Cpath d='M23.23%2C7.61 L31.2%2C12.21 L31.2%2C21.41 L23.23%2C26.01 L15.27%2C21.41 L15.27%2C12.21 Z' fill='%23666E77'/%3E%3Cpath d='M40.77%2C7.61 L48.73%2C12.21 L48.73%2C21.41 L40.77%2C26.01 L32.8%2C21.41 L32.8%2C12.21 Z' fill='%235A6169'/%3E%3C/svg%3E">
+<script>
+/* Sets the theme before the first paint so the page does not flash. Alpine takes over afterwards. */
+(function () {
+  try {
+    var saved = localStorage.getItem('basalt-theme');
+    /* Dark unless the visitor chose light: the site shows an IDE, and dark is how most people run one. */
+    var theme = saved === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-bs-theme', theme);
+  } catch (error) {}
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+<link rel="stylesheet" href="assets/css/site.css">
+<script src="assets/js/site.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js" integrity="sha384-l8f0VcPi/M1iHPv8egOnY/15TDwqgbOR1anMIJWvU6nLRgZVLTLSaNqi/TOoT5Fh" crossorigin="anonymous" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header>
+<nav class="navbar navbar-expand-lg site-nav" aria-label="Main" x-data="{ open: false }">
+  <div class="container">
+    <a class="brand navbar-brand m-0" href="index.html"><img src="assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+    <div class="d-flex align-items-center gap-2 order-lg-3">
+      <button type="button" class="icon-btn" @click="$store.theme.toggle()"
+        :aria-label="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        :title="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        aria-label="Switch theme">
+        <i class="bi" :class="$store.theme.mode === 'dark' ? 'bi-sun-fill' : 'bi-moon-stars-fill'" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="icon-btn nav-toggle d-lg-none" @click="open = !open"
+        :aria-expanded="open.toString()" aria-controls="site-menu" aria-label="Menu">
+        <i class="bi" :class="open ? 'bi-x-lg' : 'bi-list'" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse order-lg-2 justify-content-lg-end me-lg-3" id="site-menu" :class="{ 'show': open }">
+      <ul class="navbar-nav align-items-lg-center">
+        <li class="nav-item"><a class="nav-link" href="index.html" @click="open = false">Overview</a></li><li class="nav-item"><a class="nav-link" href="features.html" aria-current="page" @click="open = false">Features</a></li><li class="nav-item"><a class="nav-link" href="packages.html" @click="open = false">Packages</a></li><li class="nav-item"><a class="nav-link" href="index.html#start" @click="open = false">Get started</a></li>
+        <li class="nav-item"><a class="nav-link" href="https://github.com/montagnamarco/basalt" rel="noopener"><i class="bi bi-github" aria-hidden="true"></i> Source</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+</header>
+<main id="main" x-data="featureFilter" @keydown.window.slash="focusSearch($event)">
+  <div class="page-head">
+    <svg class="honeycomb" aria-hidden="true" focusable="false" viewBox="0 0 883 255" preserveAspectRatio="xMaxYMid slice"><path d="M30.0,0.0 L56.0,15.0 L56.0,45.0 L30.0,60.0 L4.0,45.0 L4.0,15.0 Z"/><path d="M82.0,0.0 L107.9,15.0 L107.9,45.0 L82.0,60.0 L56.0,45.0 L56.0,15.0 Z"/><path d="M133.9,0.0 L159.9,15.0 L159.9,45.0 L133.9,60.0 L107.9,45.0 L107.9,15.0 Z"/><path d="M185.9,0.0 L211.9,15.0 L211.9,45.0 L185.9,60.0 L159.9,45.0 L159.9,15.0 Z"/><path d="M237.8,0.0 L263.8,15.0 L263.8,45.0 L237.8,60.0 L211.9,45.0 L211.9,15.0 Z"/><path d="M289.8,0.0 L315.8,15.0 L315.8,45.0 L289.8,60.0 L263.8,45.0 L263.8,15.0 Z"/><path d="M341.8,0.0 L367.7,15.0 L367.7,45.0 L341.8,60.0 L315.8,45.0 L315.8,15.0 Z"/><path d="M393.7,0.0 L419.7,15.0 L419.7,45.0 L393.7,60.0 L367.7,45.0 L367.7,15.0 Z"/><path d="M445.7,0.0 L471.7,15.0 L471.7,45.0 L445.7,60.0 L419.7,45.0 L419.7,15.0 Z"/><path d="M497.7,0.0 L523.6,15.0 L523.6,45.0 L497.7,60.0 L471.7,45.0 L471.7,15.0 Z"/><path d="M549.6,0.0 L575.6,15.0 L575.6,45.0 L549.6,60.0 L523.6,45.0 L523.6,15.0 Z"/><path d="M601.6,0.0 L627.6,15.0 L627.6,45.0 L601.6,60.0 L575.6,45.0 L575.6,15.0 Z"/><path d="M653.5,0.0 L679.5,15.0 L679.5,45.0 L653.5,60.0 L627.6,45.0 L627.6,15.0 Z"/><path d="M705.5,0.0 L731.5,15.0 L731.5,45.0 L705.5,60.0 L679.5,45.0 L679.5,15.0 Z"/><path d="M757.5,0.0 L783.4,15.0 L783.4,45.0 L757.5,60.0 L731.5,45.0 L731.5,15.0 Z"/><path d="M809.4,0.0 L835.4,15.0 L835.4,45.0 L809.4,60.0 L783.4,45.0 L783.4,15.0 Z"/><path d="M56.0,45.0 L82.0,60.0 L82.0,90.0 L56.0,105.0 L30.0,90.0 L30.0,60.0 Z"/><path d="M107.9,45.0 L133.9,60.0 L133.9,90.0 L107.9,105.0 L82.0,90.0 L82.0,60.0 Z"/><path d="M159.9,45.0 L185.9,60.0 L185.9,90.0 L159.9,105.0 L133.9,90.0 L133.9,60.0 Z"/><path d="M211.9,45.0 L237.8,60.0 L237.8,90.0 L211.9,105.0 L185.9,90.0 L185.9,60.0 Z"/><path d="M263.8,45.0 L289.8,60.0 L289.8,90.0 L263.8,105.0 L237.8,90.0 L237.8,60.0 Z"/><path d="M315.8,45.0 L341.8,60.0 L341.8,90.0 L315.8,105.0 L289.8,90.0 L289.8,60.0 Z"/><path d="M367.7,45.0 L393.7,60.0 L393.7,90.0 L367.7,105.0 L341.8,90.0 L341.8,60.0 Z"/><path d="M419.7,45.0 L445.7,60.0 L445.7,90.0 L419.7,105.0 L393.7,90.0 L393.7,60.0 Z"/><path d="M471.7,45.0 L497.7,60.0 L497.7,90.0 L471.7,105.0 L445.7,90.0 L445.7,60.0 Z"/><path d="M523.6,45.0 L549.6,60.0 L549.6,90.0 L523.6,105.0 L497.7,90.0 L497.7,60.0 Z"/><path d="M575.6,45.0 L601.6,60.0 L601.6,90.0 L575.6,105.0 L549.6,90.0 L549.6,60.0 Z"/><path d="M627.6,45.0 L653.5,60.0 L653.5,90.0 L627.6,105.0 L601.6,90.0 L601.6,60.0 Z"/><path d="M679.5,45.0 L705.5,60.0 L705.5,90.0 L679.5,105.0 L653.5,90.0 L653.5,60.0 Z"/><path d="M731.5,45.0 L757.5,60.0 L757.5,90.0 L731.5,105.0 L705.5,90.0 L705.5,60.0 Z"/><path d="M783.4,45.0 L809.4,60.0 L809.4,90.0 L783.4,105.0 L757.5,90.0 L757.5,60.0 Z"/><path d="M835.4,45.0 L861.4,60.0 L861.4,90.0 L835.4,105.0 L809.4,90.0 L809.4,60.0 Z"/><path d="M30.0,90.0 L56.0,105.0 L56.0,135.0 L30.0,150.0 L4.0,135.0 L4.0,105.0 Z"/><path d="M82.0,90.0 L107.9,105.0 L107.9,135.0 L82.0,150.0 L56.0,135.0 L56.0,105.0 Z"/><path d="M133.9,90.0 L159.9,105.0 L159.9,135.0 L133.9,150.0 L107.9,135.0 L107.9,105.0 Z"/><path d="M185.9,90.0 L211.9,105.0 L211.9,135.0 L185.9,150.0 L159.9,135.0 L159.9,105.0 Z"/><path d="M237.8,90.0 L263.8,105.0 L263.8,135.0 L237.8,150.0 L211.9,135.0 L211.9,105.0 Z"/><path class="lit" d="M289.8,90.0 L315.8,105.0 L315.8,135.0 L289.8,150.0 L263.8,135.0 L263.8,105.0 Z"/><path d="M341.8,90.0 L367.7,105.0 L367.7,135.0 L341.8,150.0 L315.8,135.0 L315.8,105.0 Z"/><path d="M393.7,90.0 L419.7,105.0 L419.7,135.0 L393.7,150.0 L367.7,135.0 L367.7,105.0 Z"/><path d="M445.7,90.0 L471.7,105.0 L471.7,135.0 L445.7,150.0 L419.7,135.0 L419.7,105.0 Z"/><path d="M497.7,90.0 L523.6,105.0 L523.6,135.0 L497.7,150.0 L471.7,135.0 L471.7,105.0 Z"/><path d="M549.6,90.0 L575.6,105.0 L575.6,135.0 L549.6,150.0 L523.6,135.0 L523.6,105.0 Z"/><path d="M601.6,90.0 L627.6,105.0 L627.6,135.0 L601.6,150.0 L575.6,135.0 L575.6,105.0 Z"/><path d="M653.5,90.0 L679.5,105.0 L679.5,135.0 L653.5,150.0 L627.6,135.0 L627.6,105.0 Z"/><path d="M705.5,90.0 L731.5,105.0 L731.5,135.0 L705.5,150.0 L679.5,135.0 L679.5,105.0 Z"/><path d="M757.5,90.0 L783.4,105.0 L783.4,135.0 L757.5,150.0 L731.5,135.0 L731.5,105.0 Z"/><path d="M809.4,90.0 L835.4,105.0 L835.4,135.0 L809.4,150.0 L783.4,135.0 L783.4,105.0 Z"/><path d="M56.0,135.0 L82.0,150.0 L82.0,180.0 L56.0,195.0 L30.0,180.0 L30.0,150.0 Z"/><path d="M107.9,135.0 L133.9,150.0 L133.9,180.0 L107.9,195.0 L82.0,180.0 L82.0,150.0 Z"/><path d="M159.9,135.0 L185.9,150.0 L185.9,180.0 L159.9,195.0 L133.9,180.0 L133.9,150.0 Z"/><path d="M211.9,135.0 L237.8,150.0 L237.8,180.0 L211.9,195.0 L185.9,180.0 L185.9,150.0 Z"/><path d="M263.8,135.0 L289.8,150.0 L289.8,180.0 L263.8,195.0 L237.8,180.0 L237.8,150.0 Z"/><path d="M315.8,135.0 L341.8,150.0 L341.8,180.0 L315.8,195.0 L289.8,180.0 L289.8,150.0 Z"/><path d="M367.7,135.0 L393.7,150.0 L393.7,180.0 L367.7,195.0 L341.8,180.0 L341.8,150.0 Z"/><path d="M419.7,135.0 L445.7,150.0 L445.7,180.0 L419.7,195.0 L393.7,180.0 L393.7,150.0 Z"/><path d="M471.7,135.0 L497.7,150.0 L497.7,180.0 L471.7,195.0 L445.7,180.0 L445.7,150.0 Z"/><path d="M523.6,135.0 L549.6,150.0 L549.6,180.0 L523.6,195.0 L497.7,180.0 L497.7,150.0 Z"/><path d="M575.6,135.0 L601.6,150.0 L601.6,180.0 L575.6,195.0 L549.6,180.0 L549.6,150.0 Z"/><path d="M627.6,135.0 L653.5,150.0 L653.5,180.0 L627.6,195.0 L601.6,180.0 L601.6,150.0 Z"/><path d="M679.5,135.0 L705.5,150.0 L705.5,180.0 L679.5,195.0 L653.5,180.0 L653.5,150.0 Z"/><path d="M731.5,135.0 L757.5,150.0 L757.5,180.0 L731.5,195.0 L705.5,180.0 L705.5,150.0 Z"/><path d="M783.4,135.0 L809.4,150.0 L809.4,180.0 L783.4,195.0 L757.5,180.0 L757.5,150.0 Z"/><path d="M835.4,135.0 L861.4,150.0 L861.4,180.0 L835.4,195.0 L809.4,180.0 L809.4,150.0 Z"/><path d="M30.0,180.0 L56.0,195.0 L56.0,225.0 L30.0,240.0 L4.0,225.0 L4.0,195.0 Z"/><path d="M82.0,180.0 L107.9,195.0 L107.9,225.0 L82.0,240.0 L56.0,225.0 L56.0,195.0 Z"/><path d="M133.9,180.0 L159.9,195.0 L159.9,225.0 L133.9,240.0 L107.9,225.0 L107.9,195.0 Z"/><path d="M185.9,180.0 L211.9,195.0 L211.9,225.0 L185.9,240.0 L159.9,225.0 L159.9,195.0 Z"/><path d="M237.8,180.0 L263.8,195.0 L263.8,225.0 L237.8,240.0 L211.9,225.0 L211.9,195.0 Z"/><path d="M289.8,180.0 L315.8,195.0 L315.8,225.0 L289.8,240.0 L263.8,225.0 L263.8,195.0 Z"/><path d="M341.8,180.0 L367.7,195.0 L367.7,225.0 L341.8,240.0 L315.8,225.0 L315.8,195.0 Z"/><path d="M393.7,180.0 L419.7,195.0 L419.7,225.0 L393.7,240.0 L367.7,225.0 L367.7,195.0 Z"/><path d="M445.7,180.0 L471.7,195.0 L471.7,225.0 L445.7,240.0 L419.7,225.0 L419.7,195.0 Z"/><path class="lit" d="M497.7,180.0 L523.6,195.0 L523.6,225.0 L497.7,240.0 L471.7,225.0 L471.7,195.0 Z"/><path d="M549.6,180.0 L575.6,195.0 L575.6,225.0 L549.6,240.0 L523.6,225.0 L523.6,195.0 Z"/><path d="M601.6,180.0 L627.6,195.0 L627.6,225.0 L601.6,240.0 L575.6,225.0 L575.6,195.0 Z"/><path d="M653.5,180.0 L679.5,195.0 L679.5,225.0 L653.5,240.0 L627.6,225.0 L627.6,195.0 Z"/><path d="M705.5,180.0 L731.5,195.0 L731.5,225.0 L705.5,240.0 L679.5,225.0 L679.5,195.0 Z"/><path d="M757.5,180.0 L783.4,195.0 L783.4,225.0 L757.5,240.0 L731.5,225.0 L731.5,195.0 Z"/><path d="M809.4,180.0 L835.4,195.0 L835.4,225.0 L809.4,240.0 L783.4,225.0 L783.4,195.0 Z"/></svg>
+    <div class="container">
+      <p class="eyebrow">Features</p>
+      <h1>What Basalt does</h1>
+      <p class="lead mb-0" style="max-width:46rem">Every feature below is in the code today unless it carries a badge: <span class="badge-status badge-new">New</span> for what landed recently, <span class="badge-status badge-wip">In progress</span> or <span class="badge-status badge-no">Not available</span> where the work is unfinished. Shortcuts are the defaults of the Basalt keyboard scheme; on macOS Ctrl is Cmd, except for the completion keys.</p>
+    </div>
+  </div>
+
+  <div class="filterbar">
+    <div class="container">
+      <form role="search" class="search-box" @submit.prevent>
+        <label for="feature-search" class="visually-hidden">Search features</label>
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input id="feature-search" type="search" placeholder="Search features, e.g. breakpoint, Git, Razor" autocomplete="off" x-model="query" x-ref="search">
+        <kbd class="slash" x-show="query === ''" aria-hidden="true">/</kbd>
+        <button type="button" class="clear" x-show="query !== ''" x-cloak @click="query = ''; $refs.search.focus()" aria-label="Clear search"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      </form>
+      <ul class="cat-tabs" aria-label="Filter by category">
+        <li><button type="button" @click="category = 'all'" :aria-pressed="(category === 'all').toString()" aria-pressed="true">All <span class="n">60</span></button></li><li><button type="button" @click="category = 'editor'" :aria-pressed="(category === 'editor').toString()" aria-pressed="false"><i class="bi bi-code-slash" aria-hidden="true"></i>Editor <span class="n">9</span></button></li><li><button type="button" @click="category = 'refactor'" :aria-pressed="(category === 'refactor').toString()" aria-pressed="false"><i class="bi bi-bezier2" aria-hidden="true"></i>Refactoring <span class="n">5</span></button></li><li><button type="button" @click="category = 'build'" :aria-pressed="(category === 'build').toString()" aria-pressed="false"><i class="bi bi-hammer" aria-hidden="true"></i>Build, run and test <span class="n">9</span></button></li><li><button type="button" @click="category = 'debug'" :aria-pressed="(category === 'debug').toString()" aria-pressed="false"><i class="bi bi-bug" aria-hidden="true"></i>Debugger <span class="n">10</span></button></li><li><button type="button" @click="category = 'designers'" :aria-pressed="(category === 'designers').toString()" aria-pressed="false"><i class="bi bi-window-desktop" aria-hidden="true"></i>Designers <span class="n">6</span></button></li><li><button type="button" @click="category = 'web'" :aria-pressed="(category === 'web').toString()" aria-pressed="false"><i class="bi bi-globe2" aria-hidden="true"></i>Web, Razor and Blazor <span class="n">5</span></button></li><li><button type="button" @click="category = 'data'" :aria-pressed="(category === 'data').toString()" aria-pressed="false"><i class="bi bi-database" aria-hidden="true"></i>Database client <span class="n">5</span></button></li><li><button type="button" @click="category = 'tools'" :aria-pressed="(category === 'tools').toString()" aria-pressed="false"><i class="bi bi-git" aria-hidden="true"></i>Git, terminal and assistant <span class="n">3</span></button></li><li><button type="button" @click="category = 'custom'" :aria-pressed="(category === 'custom').toString()" aria-pressed="false"><i class="bi bi-sliders2" aria-hidden="true"></i>Customisation <span class="n">4</span></button></li><li><button type="button" @click="category = 'packages'" :aria-pressed="(category === 'packages').toString()" aria-pressed="false"><i class="bi bi-box-seam" aria-hidden="true"></i>Packages and editor extensions <span class="n">4</span></button></li>
+      </ul>
+      <div class="result-line">
+        <span role="status" aria-live="polite">Showing <strong x-text="visible">60</strong> of <span x-text="total">60</span> features<template x-if="filtered"><button type="button" class="link-btn ms-2" @click="reset()">Clear filters</button></template></span>
+        <span>
+          <button type="button" class="link-btn" x-show="!expanded" x-cloak @click="setExpanded(true)">Expand all details</button>
+          <button type="button" class="link-btn" x-show="expanded" x-cloak @click="setExpanded(false)">Collapse all details</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="empty container" x-show="visible === 0" x-cloak>
+    <p class="lead">No feature matches that search.</p>
+    <button type="button" class="btn btn-line" @click="reset()">Show every feature</button>
+  </div>
+
+  <section class="group" id="editor" aria-labelledby="h-editor" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-code-slash"></i></span><h2 id="h-editor">Editor</h2></div>
+      <p class="group-lede">A code editor tuned for Visual Basic: Roslyn answers the questions, and the typing follows the conventions Visual Basic programmers know.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="completion and signature help the member list opens as you type, or on request. enter and tab take the highlighted entry when it matches what you typed, so enter still starts a new line. typing str and pressing tab writes string ; after strq it does not. when a keyword and a type share a name, the keyword comes first. automatic opening can be switched off under settings &gt; editor. intellisense autocomplete member list ctrl+space also ctrl+j signature help ctrl+shift+space editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-lightning-charge"></i></span><h3>Completion and signature help</h3></div>
+          <p>The member list opens as you type, or on request. Enter and Tab take the highlighted entry when it matches what you typed, so Enter still starts a new line.</p>
+          <details><summary>Details</summary><ul><li>Typing <code>Str</code> and pressing Tab writes <code>String</code>; after <code>Strq</code> it does not.</li><li>When a keyword and a type share a name, the keyword comes first.</li><li>Automatic opening can be switched off under Settings &gt; Editor.</li></ul></details>
+          <p class="keys"><span>Member list <kbd>Ctrl+Space</kbd></span><span>Also <kbd>Ctrl+J</kbd></span><span>Signature help <kbd>Ctrl+Shift+Space</kbd></span></p><a class="more" href="features/completion-and-signature-help.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="typing that behaves like visual basic keywords and identifiers are corrected as you type, blocks close themselves on enter, and implements or overrides write the members for you. end if becomes end if ; if x=1 then becomes if x = 1 then ; console.writeline becomes console.writeline . then is added to a finished if ; the matching end sub or end if is written on enter. xml documentation comments are started for you, and &#x27;&#x27;&#x27; comments, sub new and lambdas are handled. strings and comments are left alone. turn it all off with “apply conventions while typing”. autocorrect casing end if editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-keyboard"></i></span><h3>Typing that behaves like Visual Basic</h3></div>
+          <p>Keywords and identifiers are corrected as you type, blocks close themselves on Enter, and Implements or Overrides write the members for you.</p>
+          <details><summary>Details</summary><ul><li><code>end if</code> becomes <code>End If</code>; <code>if x=1 then</code> becomes <code>If x = 1 Then</code>; <code>console.writeline</code> becomes <code>Console.WriteLine</code>.</li><li><code>Then</code> is added to a finished <code>If</code>; the matching <code>End Sub</code> or <code>End If</code> is written on Enter.</li><li>XML documentation comments are started for you, and <code>'''</code> comments, <code>Sub New</code> and lambdas are handled.</li><li>Strings and comments are left alone. Turn it all off with &#8220;Apply conventions while typing&#8221;.</li></ul></details>
+          <a class="more" href="features/typing-that-behaves-like-visual-basic.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="quick info and diagnostics hover for the type and documentation of a symbol; errors and warnings appear as squiggles. both come from roslyn running inside the ide with the project&#x27;s real compilation loaded through msbuild. there is no language server to configure. a file&#x27;s problems are shown as soon as it opens. hover roslyn squiggles errors editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-lightbulb"></i></span><h3>Quick info and diagnostics</h3></div>
+          <p>Hover for the type and documentation of a symbol; errors and warnings appear as squiggles. Both come from Roslyn running inside the IDE with the project's real compilation loaded through MSBuild.</p>
+          <details><summary>Details</summary><ul><li>There is no language server to configure.</li><li>A file's problems are shown as soon as it opens.</li></ul></details>
+          <a class="more" href="features/quick-info-and-diagnostics.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="navigation jump to a definition, find every use of a symbol, or go straight to a file, a symbol or a line. backward and forward retrace your steps. go to file, go to symbol in solution, go to symbol in file and go to line. the outline and references panels list symbols and results. go to definition find references definition f12 references shift+f12 symbol in solution ctrl+t line ctrl+g editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-compass"></i></span><h3>Navigation</h3></div>
+          <p>Jump to a definition, find every use of a symbol, or go straight to a file, a symbol or a line. Backward and Forward retrace your steps.</p>
+          <details><summary>Details</summary><ul><li>Go to File, Go to Symbol in Solution, Go to Symbol in File and Go to Line.</li><li>The Outline and References panels list symbols and results.</li></ul></details>
+          <p class="keys"><span>Definition <kbd>F12</kbd></span><span>References <kbd>Shift+F12</kbd></span><span>Symbol in solution <kbd>Ctrl+T</kbd></span><span>Line <kbd>Ctrl+G</kbd></span></p><a class="more" href="features/navigation.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="find, replace and search in files find and replace in the open file, with next and previous match, and find in files with a search panel. replace in files leaves unsaved edits alone. find ctrl+f replace ctrl+h in files ctrl+shift+f editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-search"></i></span><h3>Find, replace and search in files</h3></div>
+          <p>Find and Replace in the open file, with next and previous match, and Find in Files with a Search panel. Replace in Files leaves unsaved edits alone.</p>
+          
+          <p class="keys"><span>Find <kbd>Ctrl+F</kbd></span><span>Replace <kbd>Ctrl+H</kbd></span><span>In files <kbd>Ctrl+Shift+F</kbd></span></p><a class="more" href="features/find-replace-and-search-in-files.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="snippets type a shortcut and press tab twice to expand it. for , foreach , while , do , if , ifelse , select , try , tryf , sub , function , property , class , module , interface , enum , structure , using , with , ctor , region , and ? for console.writeline . editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-braces"></i></span><h3>Snippets</h3></div>
+          <p>Type a shortcut and press Tab twice to expand it.</p>
+          <details><summary>Details</summary><ul><li><code>for</code>, <code>foreach</code>, <code>while</code>, <code>do</code>, <code>if</code>, <code>ifelse</code>, <code>select</code>, <code>try</code>, <code>tryf</code>, <code>sub</code>, <code>function</code>, <code>property</code>, <code>class</code>, <code>module</code>, <code>interface</code>, <code>enum</code>, <code>structure</code>, <code>using</code>, <code>with</code>, <code>ctor</code>, <code>region</code>, and <code>?</code> for <code>Console.WriteLine</code>.</li></ul></details>
+          <a class="more" href="features/snippets.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="formatting format document and format selection, and formatting on save (on by default). code is also tidied while you type. keyword spelling and spacing come from roslyn&#x27;s own tables and formatter, not from a list kept in the ide. editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-text-indent-left"></i></span><h3>Formatting</h3></div>
+          <p>Format Document and Format Selection, and formatting on save (on by default). Code is also tidied while you type.</p>
+          <details><summary>Details</summary><ul><li>Keyword spelling and spacing come from Roslyn's own tables and formatter, not from a list kept in the IDE.</li></ul></details>
+          <a class="more" href="features/formatting.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="object browser and procedure lists the object browser in the view menu explores types and members; the code window has the familiar object and procedure pair of lists. editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-diagram-3"></i></span><h3>Object Browser and procedure lists</h3></div>
+          <p>The Object Browser in the View menu explores types and members; the code window has the familiar Object and Procedure pair of lists.</p>
+          
+          <a class="more" href="features/object-browser-and-procedure-lists.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="editor" data-search="margins, folding and encodings code folding, bracket and quote closing, a git change margin and a breakpoint margin. the status bar shows a file&#x27;s line ending and encoding; click the encoding to reopen the file as another one. editor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-layout-sidebar-inset"></i></span><h3>Margins, folding and encodings</h3></div>
+          <p>Code folding, bracket and quote closing, a Git change margin and a breakpoint margin. The status bar shows a file's line ending and encoding; click the encoding to reopen the file as another one.</p>
+          
+          <a class="more" href="features/margins-folding-and-encodings.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="refactor" aria-labelledby="h-refactor" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-bezier2"></i></span><h2 id="h-refactor">Refactoring</h2></div>
+      <p class="group-lede">Open with Ctrl+. (Quick Actions), the right-click menu or the command palette. Some refactorings show a preview before they apply. They work on Visual Basic projects.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="refactor" data-search="rename rename a symbol and every use of it. refactor rename f2 refactoring" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-pencil-square"></i></span><h3>Rename</h3></div>
+          <p>Rename a symbol and every use of it.</p>
+          
+          <p class="keys"><span>Rename <kbd>F2</kbd></span></p><a class="more" href="features/rename.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="refactor" data-search="extract and inline pull a selection out into a method, a variable or a constant, or fold a variable back into its uses. extract method ctrl+alt+m extract variable ctrl+alt+v inline variable ctrl+alt+n refactoring" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-scissors"></i></span><h3>Extract and inline</h3></div>
+          <p>Pull a selection out into a method, a variable or a constant, or fold a variable back into its uses.</p>
+          
+          <p class="keys"><span>Extract Method <kbd>Ctrl+Alt+M</kbd></span><span>Extract Variable <kbd>Ctrl+Alt+V</kbd></span><span>Inline Variable <kbd>Ctrl+Alt+N</kbd></span></p><a class="more" href="features/extract-and-inline.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="refactor" data-search="generate and convert generate a constructor or a property, convert between if and select case, move a type to its own file, or change a method&#x27;s signature. generate constructor property change signature move type refactoring" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-magic"></i></span><h3>Generate and convert</h3></div>
+          <p>Generate a constructor or a property, convert between If and Select Case, move a type to its own file, or change a method's signature.</p>
+          
+          <a class="more" href="features/generate-and-convert.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="refactor" data-search="imports add the imports line for the name under the caret, and sort and remove unused imports. sort and remove imports ctrl+alt+o refactoring" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-sort-alpha-down"></i></span><h3>Imports</h3></div>
+          <p>Add the Imports line for the name under the caret, and sort and remove unused imports.</p>
+          
+          <p class="keys"><span>Sort and Remove Imports <kbd>Ctrl+Alt+O</kbd></span></p><a class="more" href="features/imports.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="refactor" data-search="quick actions while a solution loads ctrl+. offers its fixes even while a solution is still loading. quick actions ctrl+. refactoring" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-lightbulb"></i></span><h3>Quick Actions while a solution loads</h3></div>
+          <p>Ctrl+. offers its fixes even while a solution is still loading.</p>
+          
+          <p class="keys"><span>Quick Actions <kbd>Ctrl+.</kbd></span></p><a class="more" href="features/quick-actions-while-a-solution-loads.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="build" aria-labelledby="h-build" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-hammer"></i></span><h2 id="h-build">Build, run and test</h2></div>
+      <p class="group-lede">Build and Run call the real .NET SDK, so what builds in Basalt builds in a terminal and in CI.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="build, rebuild and clean build solution runs dotnet build ; rebuild and clean are in the build menu and the palette. the toolbar has pickers for the build configuration and the startup project. the startup object is chosen from the modules with a main , the classes with a shared main and the forms. settings &gt; toolbar chooses which buttons show. build f6 build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-hammer"></i></span><h3>Build, rebuild and clean</h3></div>
+          <p>Build Solution runs <code>dotnet build</code>; Rebuild and Clean are in the Build menu and the palette. The toolbar has pickers for the build configuration and the startup project.</p>
+          <details><summary>Details</summary><ul><li>The startup object is chosen from the modules with a <code>Main</code>, the classes with a <code>Shared Main</code> and the forms.</li><li>Settings &gt; Toolbar chooses which buttons show.</li></ul></details>
+          <p class="keys"><span>Build <kbd>F6</kbd></span></p><a class="more" href="features/build-rebuild-and-clean.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="problems and output compiler messages are parsed into a filterable problems list; double-click an entry to open the file at the line. output shows the build log. build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-exclamation-triangle"></i></span><h3>Problems and Output</h3></div>
+          <p>Compiler messages are parsed into a filterable Problems list; double-click an entry to open the file at the line. Output shows the build log.</p>
+          
+          <a class="more" href="features/problems-and-output.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="run programs in a terminal tab a console program runs in a terminal tab named after the project, so console.readline receives what you type there. the tab stays open after the program ends and shows its exit code. programs with a window, and web projects, keep a redirected run: output goes to the output panel. the project&#x27;s launchsettings.json (environment, arguments, urls) is honoured. for visual basic projects it lives in my project/ . run without debugging ctrl+f5 build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-terminal"></i></span><h3>Run programs in a Terminal tab</h3></div>
+          <p>A console program runs in a Terminal tab named after the project, so <code>Console.ReadLine</code> receives what you type there. The tab stays open after the program ends and shows its exit code.</p>
+          <details><summary>Details</summary><ul><li>Programs with a window, and web projects, keep a redirected run: output goes to the Output panel.</li><li>The project's <code>launchSettings.json</code> (environment, arguments, URLs) is honoured. For Visual Basic projects it lives in <code>My Project/</code>.</li></ul></details>
+          <p class="keys"><span>Run without debugging <kbd>Ctrl+F5</kbd></span></p><a class="more" href="features/run-programs-in-a-terminal-tab.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="hot reload for method bodies saving a visual basic file while a ctrl+f5 run is going applies edits inside method and accessor bodies to the running program. anything else tells you the program needs a restart. roslyn computes the delta and a startup hook in the program applies it. basalt reads the build&#x27;s constants, options and source hashes from its pdb, and turns itself off when it cannot be sure the baseline matches. open windows forms forms repaint after each update. hot reload edit build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-fire"></i></span><h3>Hot Reload for method bodies</h3><span class="badge-status badge-new">New</span></div>
+          <p>Saving a Visual Basic file while a Ctrl+F5 run is going applies edits inside method and accessor bodies to the running program. Anything else tells you the program needs a restart.</p>
+          <details><summary>Details</summary><ul><li>Roslyn computes the delta and a startup hook in the program applies it.</li><li>Basalt reads the build's constants, options and source hashes from its PDB, and turns itself off when it cannot be sure the baseline matches.</li><li>Open Windows Forms forms repaint after each update.</li></ul></details>
+          <a class="more" href="features/hot-reload-for-method-bodies.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="debug &gt; restart stops what is running and starts it again the same way, rebuilding first. a run without debugging is started again only after the old process has really ended. attached processes and debugged tests are refused, because restarting the startup project would start something else. restart ctrl+shift+f5 build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-arrow-repeat"></i></span><h3>Debug &gt; Restart</h3><span class="badge-status badge-new">New</span></div>
+          <p>Stops what is running and starts it again the same way, rebuilding first. A run without debugging is started again only after the old process has really ended.</p>
+          <details><summary>Details</summary><ul><li>Attached processes and debugged tests are refused, because restarting the startup project would start something else.</li></ul></details>
+          <p class="keys"><span>Restart <kbd>Ctrl+Shift+F5</kbd></span></p><a class="more" href="features/debug-gt-restart.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="new item with categories, search and preview add new item lists templates by category, with an icon, a description and a preview of the file, and a search box. visual basic code, windows forms forms, dialogs and controls, avalonia windows, web files, razor views, layouts, controllers, blazor components and pages, data files and test classes. the name is checked as you type and counted up past files that exist. a template the project does not suit is marked and warned about rather than hidden. build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-file-earmark-plus"></i></span><h3>New Item with categories, search and preview</h3><span class="badge-status badge-new">New</span></div>
+          <p>Add New Item lists templates by category, with an icon, a description and a preview of the file, and a search box.</p>
+          <details><summary>Details</summary><ul><li>Visual Basic code, Windows Forms forms, dialogs and controls, Avalonia windows, web files, Razor views, layouts, controllers, Blazor components and pages, data files and test classes.</li><li>The name is checked as you type and counted up past files that exist. A template the project does not suit is marked and warned about rather than hidden.</li></ul></details>
+          <a class="more" href="features/new-item-with-categories-search-and-preview.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="solutions, projects and solution explorer open .sln and .slnx files, including projects inside nested solution folders. new solution offers visual basic .net projects on .net 10. console, class library, test project, windows forms, avalonia, web api, web application, razor pages, mvc and blazor. references (projects, assemblies, packages) and properties are edited from the project menu. solution explorer creates, renames, deletes, cuts, copies, pastes, moves, and excludes or includes files. new solution ctrl+shift+n build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-folder2-open"></i></span><h3>Solutions, projects and Solution Explorer</h3></div>
+          <p>Open <code>.sln</code> and <code>.slnx</code> files, including projects inside nested solution folders. New Solution offers Visual Basic .NET projects on .NET 10.</p>
+          <details><summary>Details</summary><ul><li>Console, class library, test project, Windows Forms, Avalonia, Web API, web application, Razor Pages, MVC and Blazor.</li><li>References (projects, assemblies, packages) and Properties are edited from the Project menu.</li><li>Solution Explorer creates, renames, deletes, cuts, copies, pastes, moves, and excludes or includes files.</li></ul></details>
+          <p class="keys"><span>New Solution <kbd>Ctrl+Shift+N</kbd></span></p><a class="more" href="features/solutions-projects-and-solution-explorer.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="make executable file &gt; make executable publishes the startup project as a release, self-contained, single-file program for the platforms you tick: windows, macos and linux, on x64 and arm64. build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-box-arrow-up"></i></span><h3>Make executable</h3></div>
+          <p>File &gt; Make executable publishes the startup project as a release, self-contained, single-file program for the platforms you tick: Windows, macOS and Linux, on x64 and arm64.</p>
+          
+          <a class="more" href="features/make-executable.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="build" data-search="test explorer finds tests with dotnet test --list-tests and reads results from the trx report. it handles the names xunit, nunit and mstest print; the test project template uses xunit. run all, run selected, run failed and debug selected, with a filter by name, class, namespace and outcome. “open source” in a test&#x27;s menu jumps to it. run all tests ctrl+alt+t build, run and test" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-clipboard-check"></i></span><h3>Test Explorer</h3></div>
+          <p>Finds tests with <code>dotnet test --list-tests</code> and reads results from the TRX report. It handles the names xUnit, NUnit and MSTest print; the Test Project template uses xUnit.</p>
+          <details><summary>Details</summary><ul><li>Run All, Run Selected, Run Failed and Debug Selected, with a filter by name, class, namespace and outcome.</li><li>&#8220;Open Source&#8221; in a test's menu jumps to it.</li></ul></details>
+          <p class="keys"><span>Run all tests <kbd>Ctrl+Alt+T</kbd></span></p><a class="more" href="features/test-explorer.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="debug" aria-labelledby="h-debug" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-bug"></i></span><h2 id="h-debug">Debugger</h2></div>
+      <p class="group-lede">Debugging uses netcoredbg, which Basalt does not bundle (the setup script installs it). Expressions are written in Visual Basic.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="breakpoints toggle one in the margin. a breakpoint can carry a condition written in visual basic and a number of passes to skip first. conditions such as i = 4 or name &lt;&gt; &quot;&quot; andalso total &gt; 10 . breakpoints in .vbhtml and .vbrazor files stop while the view or component renders. toggle f9 run to cursor ctrl+f10 debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-record-circle"></i></span><h3>Breakpoints</h3></div>
+          <p>Toggle one in the margin. A breakpoint can carry a condition written in Visual Basic and a number of passes to skip first.</p>
+          <details><summary>Details</summary><ul><li>Conditions such as <code>i = 4</code> or <code>name &lt;&gt; &quot;&quot; AndAlso total &gt; 10</code>.</li><li>Breakpoints in <code>.vbhtml</code> and <code>.vbrazor</code> files stop while the view or component renders.</li></ul></details>
+          <p class="keys"><span>Toggle <kbd>F9</kbd></span><span>Run to cursor <kbd>Ctrl+F10</kbd></span></p><a class="more" href="features/breakpoints.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="stepping and break all step over, into and out, continue and stop. break all stops a running program; if it stops in library code with no source, the first frame that has source is selected. over f10 into f11 out shift+f11 start / continue f5 stop shift+f5 debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-skip-forward"></i></span><h3>Stepping and Break All</h3></div>
+          <p>Step over, into and out, continue and stop. Break All stops a running program; if it stops in library code with no source, the first frame that has source is selected.</p>
+          
+          <p class="keys"><span>Over <kbd>F10</kbd></span><span>Into <kbd>F11</kbd></span><span>Out <kbd>Shift+F11</kbd></span><span>Start / continue <kbd>F5</kbd></span><span>Stop <kbd>Shift+F5</kbd></span></p><a class="more" href="features/stepping-and-break-all.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="debugger panels call stack, variables, breakpoints, watch and immediate, all in the view menu. hover a variable while paused to see its value. debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-layout-three-columns"></i></span><h3>Debugger panels</h3></div>
+          <p>Call Stack, Variables, Breakpoints, Watch and Immediate, all in the View menu. Hover a variable while paused to see its value.</p>
+          
+          <a class="more" href="features/debugger-panels.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="visual basic expressions netcoredbg evaluates c#. watches, hovers and the immediate window parse your visual basic with roslyn and send its c# reading, so you write items.count , x &lt;&gt; 3 or me.name as in the editor. where vb syntax can mean two things ( items(1) is an index or a call), the likelier reading is tried first and the next if the debugger refuses it. not evaluable in watches today: if(...) ternaries, is nothing , casts, typeof , linq and the members of arrays. debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-translate"></i></span><h3>Visual Basic expressions</h3></div>
+          <p>netcoredbg evaluates C#. Watches, hovers and the Immediate window parse your Visual Basic with Roslyn and send its C# reading, so you write <code>Items.Count</code>, <code>x &lt;&gt; 3</code> or <code>Me.Name</code> as in the editor.</p>
+          <details><summary>Details</summary><ul><li>Where VB syntax can mean two things (<code>items(1)</code> is an index or a call), the likelier reading is tried first and the next if the debugger refuses it.</li><li>Not evaluable in watches today: <code>If(...)</code> ternaries, <code>Is Nothing</code>, casts, <code>TypeOf</code>, LINQ and the members of arrays.</li></ul></details>
+          <a class="more" href="features/visual-basic-expressions.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="visual basic display variables, watch and call stack show visual basic type names and values: list(of string) , integer() , nothing , me . frames read program.computeasync() and parameters read n as integer . the locals of an async or iterator method, and of a lambda that captured variables, appear under their source names and can be watched. debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-eye"></i></span><h3>Visual Basic display</h3></div>
+          <p>Variables, Watch and Call Stack show Visual Basic type names and values: <code>List(Of String)</code>, <code>Integer()</code>, <code>Nothing</code>, <code>Me</code>. Frames read <code>Program.ComputeAsync()</code> and parameters read <code>n As Integer</code>.</p>
+          <details><summary>Details</summary><ul><li>The locals of an <code>Async</code> or <code>Iterator</code> method, and of a lambda that captured variables, appear under their source names and can be watched.</li></ul></details>
+          <a class="more" href="features/visual-basic-display.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="immediate window type ?expression or print expression to evaluate in the paused frame. with no debug session, the line is compiled and run in a separate process against your built project. statements are refused while debugging. up and down recall earlier lines; debug.print and debug.writeline output appears there. immediate ctrl+alt+i debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-terminal-dash"></i></span><h3>Immediate window</h3></div>
+          <p>Type <code>?expression</code> or <code>Print expression</code> to evaluate in the paused frame. With no debug session, the line is compiled and run in a separate process against your built project.</p>
+          <details><summary>Details</summary><ul><li>Statements are refused while debugging.</li><li>Up and Down recall earlier lines; <code>Debug.Print</code> and <code>Debug.WriteLine</code> output appears there.</li></ul></details>
+          <p class="keys"><span>Immediate <kbd>Ctrl+Alt+I</kbd></span></p><a class="more" href="features/immediate-window.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="exceptions exception settings breaks when any exception is thrown, or only on those your code leaves unhandled. at a stop the banner says so and output names the exception type and message. the locals of each of your frames in the call stack can be read. debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-exclamation-octagon"></i></span><h3>Exceptions</h3></div>
+          <p>Exception Settings breaks when any exception is thrown, or only on those your code leaves unhandled. At a stop the banner says so and Output names the exception type and message.</p>
+          <details><summary>Details</summary><ul><li>The locals of each of your frames in the call stack can be read.</li></ul></details>
+          <a class="more" href="features/exceptions.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="attach to a process and debug a test attach to process lists the running .net programs of this user; stop detaches and leaves the program running. debug test in the test explorer stops at a breakpoint inside a test. debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-plug"></i></span><h3>Attach to a process and debug a test</h3></div>
+          <p>Attach to Process lists the running .NET programs of this user; Stop detaches and leaves the program running. Debug Test in the Test Explorer stops at a breakpoint inside a test.</p>
+          
+          <a class="more" href="features/attach-to-a-process-and-debug-a-test.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="console programs under the debugger f5 on a console program starts it in a terminal tab. it waits for the debugger through a .net startup hook, up to 30 seconds, so breakpoints work from the first line. f5 also applies the launch profile&#x27;s arguments, environment and working directory. debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-window-stack"></i></span><h3>Console programs under the debugger</h3></div>
+          <p>F5 on a console program starts it in a Terminal tab. It waits for the debugger through a .NET startup hook, up to 30 seconds, so breakpoints work from the first line.</p>
+          <details><summary>Details</summary><ul><li>F5 also applies the launch profile's arguments, environment and working directory.</li></ul></details>
+          <a class="more" href="features/console-programs-under-the-debugger.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="debug" data-search="edit and continue not available. editing code while stopped at a breakpoint is not supported, and the value of a variable cannot be changed in a compiled program. hot reload covers runs without debugging. debugger" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-hourglass-split"></i></span><h3>Edit and Continue</h3><span class="badge-status badge-no">Not available</span></div>
+          <p>Not available. Editing code while stopped at a breakpoint is not supported, and the value of a variable cannot be changed in a compiled program. Hot Reload covers runs without debugging.</p>
+          
+          <a class="more" href="features/edit-and-continue.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="designers" aria-labelledby="h-designers" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-window-desktop"></i></span><h2 id="h-designers">Designers</h2></div>
+      <p class="group-lede">Two visual designers, and a Windows Forms runtime that makes WinForms programs run on all three desktop systems.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="designers" data-search="windows forms designer open a form&#x27;s .vb and .designer.vb pair for a designer and a code view. a toolbox (including controls from referenced libraries and the project&#x27;s own), a properties window grouped by category, an events panel and smart tags. double-click an event to create its handler. view code and view designer switch the two views. view code f7 view designer shift+f7 designers" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-ui-checks-grid"></i></span><h3>Windows Forms designer</h3></div>
+          <p>Open a form's <code>.vb</code> and <code>.Designer.vb</code> pair for a Designer and a Code view. A toolbox (including controls from referenced libraries and the project's own), a Properties window grouped by category, an Events panel and smart tags.</p>
+          <details><summary>Details</summary><ul><li>Double-click an event to create its handler.</li><li>View Code and View Designer switch the two views.</li></ul></details>
+          <p class="keys"><span>View code <kbd>F7</kbd></span><span>View designer <kbd>Shift+F7</kbd></span></p><a class="more" href="features/windows-forms-designer.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="designers" data-search="layout tools alignment, distribution, snap to grid and to other controls, rulers, tab order, z-order, copy and paste, undo and redo. designers" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-grid-3x3-gap"></i></span><h3>Layout tools</h3></div>
+          <p>Alignment, distribution, snap to grid and to other controls, rulers, tab order, z-order, copy and paste, undo and redo.</p>
+          
+          <a class="more" href="features/layout-tools.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="designers" data-search="designer keyboard and menus the arrow keys move the selected control, shift+arrow resizes it, tab walks the controls in tab order, esc selects the container. the edit and format menus act on the designer in front. lock controls stops the keys from moving anything. format: align, make same size, horizontal and vertical spacing, center in form, order. designers" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-keyboard"></i></span><h3>Designer keyboard and menus</h3></div>
+          <p>The arrow keys move the selected control, Shift+arrow resizes it, Tab walks the controls in tab order, Esc selects the container. The Edit and Format menus act on the designer in front.</p>
+          <details><summary>Details</summary><ul><li>Lock Controls stops the keys from moving anything.</li><li>Format: Align, Make Same Size, Horizontal and Vertical Spacing, Center in Form, Order.</li></ul></details>
+          <a class="more" href="features/designer-keyboard-and-menus.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="designers" data-search="menus, components and resources in-place editing of menus, toolstrip , statusstrip and drop-down items. a component tray for non-visual components, container panels, user controls, localizable forms, and a .resx resource editor with image pickers. designers" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-menu-button-wide"></i></span><h3>Menus, components and resources</h3></div>
+          <p>In-place editing of menus, <code>ToolStrip</code>, <code>StatusStrip</code> and drop-down items. A component tray for non-visual components, container panels, user controls, localizable forms, and a <code>.resx</code> resource editor with image pickers.</p>
+          
+          <a class="more" href="features/menus-components-and-resources.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="designers" data-search="avalonia designer .axaml files open with a designer and a xaml view, rendered by the real avalonia engine. toolbox with a filter, drag and drop, selection handles, a properties panel, a structure tree and an events panel. a row and column editor for grid , snap guides, rulers, zoom, undo and redo, and align commands. project &gt; add window creates a window with visual basic or c# code-behind; the vb.net code-behind is generated and kept in sync. designers" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-columns-gap"></i></span><h3>Avalonia designer</h3></div>
+          <p><code>.axaml</code> files open with a Designer and a XAML view, rendered by the real Avalonia engine.</p>
+          <details><summary>Details</summary><ul><li>Toolbox with a filter, drag and drop, selection handles, a Properties panel, a Structure tree and an Events panel.</li><li>A row and column editor for <code>Grid</code>, snap guides, rulers, zoom, undo and redo, and Align commands.</li><li>Project &gt; Add Window creates a window with Visual Basic or C# code-behind; the VB.NET code-behind is generated and kept in sync.</li></ul></details>
+          <a class="more" href="features/avalonia-designer.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="designers" data-search="windows forms on windows, macos and linux the basalt.winforms package is the public system.windows.forms api on avalonia and skiasharp, so a form looks and runs the same on each desktop system. basalt.drawing is system.drawing on skiasharp. visual studio winforms projects ( net6.0-windows and later with usewindowsforms ) are retargeted at build time off windows, without touching your project files. not supported: native window handles, wndproc , createparams , p/invoke needing an hwnd , activex / com controls and the internet explorer based webbrowser . winforms system.windows.forms skia designers" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-laptop"></i></span><h3>Windows Forms on Windows, macOS and Linux</h3></div>
+          <p>The <code>Basalt.WinForms</code> package is the public <code>System.Windows.Forms</code> API on Avalonia and SkiaSharp, so a form looks and runs the same on each desktop system. <code>Basalt.Drawing</code> is <code>System.Drawing</code> on SkiaSharp.</p>
+          <details><summary>Details</summary><ul><li>Visual Studio WinForms projects (<code>net6.0-windows</code> and later with <code>UseWindowsForms</code>) are retargeted at build time off Windows, without touching your project files.</li><li>Not supported: native window handles, <code>WndProc</code>, <code>CreateParams</code>, P/Invoke needing an <code>HWND</code>, ActiveX / COM controls and the Internet Explorer based <code>WebBrowser</code>.</li></ul></details>
+          <a class="more" href="features/windows-forms-on-windows-macos-and-linux.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="web" aria-labelledby="h-web" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-globe2"></i></span><h2 id="h-web">Web, Razor and Blazor</h2></div>
+      <p class="group-lede">Razor for Visual Basic is a set of packages that also work outside Basalt; the IDE gives them first-class editing.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="web" data-search="razor views in visual basic (.vbhtml) mvc and razor pages views written in visual basic. they compile at build time into classes in your assembly, so there is no first-request delay and no razor sdk dependency at run time. one call, addvbviews() , registers the hooks; mvc, dependency injection and model binding stay stock asp.net core. razor mvc razor pages web, razor and blazor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-filetype-html"></i></span><h3>Razor views in Visual Basic (.vbhtml)</h3></div>
+          <p>MVC and Razor Pages views written in Visual Basic. They compile at build time into classes in your assembly, so there is no first-request delay and no Razor SDK dependency at run time.</p>
+          <details><summary>Details</summary><ul><li>One call, <code>AddVbViews()</code>, registers the hooks; MVC, dependency injection and model binding stay stock ASP.NET Core.</li></ul></details>
+          <a class="more" href="features/razor-views-in-visual-basic-vbhtml.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="web" data-search="blazor components (.vbrazor) a .vbrazor file is the visual basic counterpart of .razor , compiled into a real componentbase . routing, parameters, event handlers, child components, childcontent and named fragments, @bind , cascading values and generics with inferred type arguments. css isolation ( counter.vbrazor.css ), collocated javascript, and component libraries written in visual basic. the blazor template supports server, webassembly, auto and no interactivity. web, razor and blazor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-puzzle"></i></span><h3>Blazor components (.vbrazor)</h3></div>
+          <p>A <code>.vbrazor</code> file is the Visual Basic counterpart of <code>.razor</code>, compiled into a real <code>ComponentBase</code>.</p>
+          <details><summary>Details</summary><ul><li>Routing, parameters, event handlers, child components, <code>ChildContent</code> and named fragments, <code>@bind</code>, cascading values and generics with inferred type arguments.</li><li>CSS isolation (<code>Counter.vbrazor.css</code>), collocated JavaScript, and component libraries written in Visual Basic.</li><li>The Blazor template supports Server, WebAssembly, Auto and no interactivity.</li></ul></details>
+          <a class="more" href="features/blazor-components-vbrazor.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="web" data-search=".vbpage pages classic asp, modernised: a page is a file, a url is a path, and in development you save the file and refresh the browser. in production the same pages are compiled in. under active development: the newest part of the repository and the most likely to change. web, razor and blazor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-file-earmark-code"></i></span><h3>.vbpage pages</h3><span class="badge-status badge-wip">In progress</span></div>
+          <p>Classic ASP, modernised: a page is a file, a URL is a path, and in development you save the file and refresh the browser. In production the same pages are compiled in.</p>
+          <details><summary>Details</summary><ul><li>Under active development: the newest part of the repository and the most likely to change.</li></ul></details>
+          <a class="more" href="features/vbpage-pages.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="web" data-search="editor support for templates colouring, completion (including the model&#x27;s members), diagnostics, hover, go to definition, find references and formatting for .vbhtml , .vbrazor and .vbpage , all from the same parser the compiler uses. show generated code displays the visual basic generated from a template; the editor menu has extract to partial view. show generated code ctrl+alt+g web, razor and blazor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-braces-asterisk"></i></span><h3>Editor support for templates</h3></div>
+          <p>Colouring, completion (including the model's members), diagnostics, hover, go to definition, find references and formatting for <code>.vbhtml</code>, <code>.vbrazor</code> and <code>.vbpage</code>, all from the same parser the compiler uses.</p>
+          <details><summary>Details</summary><ul><li>Show Generated Code displays the Visual Basic generated from a template; the editor menu has Extract to Partial View.</li></ul></details>
+          <p class="keys"><span>Show Generated Code <kbd>Ctrl+Alt+G</kbd></span></p><a class="more" href="features/editor-support-for-templates.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="web" data-search="web project templates new solution creates web api, web application, razor pages, mvc and blazor projects in visual basic. web, razor and blazor" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-rocket-takeoff"></i></span><h3>Web project templates</h3></div>
+          <p>New Solution creates Web API, Web Application, Razor Pages, MVC and Blazor projects in Visual Basic.</p>
+          
+          <a class="more" href="features/web-project-templates.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="data" aria-labelledby="h-data" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-database"></i></span><h2 id="h-data">Database client</h2></div>
+      <p class="group-lede">Connect, browse, query and design tables without leaving the IDE.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="data" data-search="four database engines sqlite (a file), sql server (windows authentication, encrypt and trust-certificate options), postgresql (ssl mode), and mysql and mariadb. add connection has a test connection button and an advanced connection string field. other databases are not supported yet. passwords are stored apart from the settings file. database explorer ctrl+alt+s database client" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-plug"></i></span><h3>Four database engines</h3></div>
+          <p>SQLite (a file), SQL Server (Windows authentication, encrypt and trust-certificate options), PostgreSQL (SSL mode), and MySQL and MariaDB.</p>
+          <details><summary>Details</summary><ul><li>Add Connection has a Test Connection button and an advanced connection string field.</li><li>Other databases are not supported yet. Passwords are stored apart from the settings file.</li></ul></details>
+          <p class="keys"><span>Database Explorer <kbd>Ctrl+Alt+S</kbd></span></p><a class="more" href="features/four-database-engines.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="data" data-search="database explorer a tree of connections, tables, views, columns with key marks, indexes and foreign keys, with icons and a filter box. script as writes select, insert, update, delete and create for a table in its dialect. properties counts a table&#x27;s rows, columns, indexes and foreign keys without blocking the interface. database client" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-diagram-2"></i></span><h3>Database Explorer</h3></div>
+          <p>A tree of connections, tables, views, columns with key marks, indexes and foreign keys, with icons and a filter box.</p>
+          <details><summary>Details</summary><ul><li>Script As writes SELECT, INSERT, UPDATE, DELETE and CREATE for a table in its dialect.</li><li>Properties counts a table's rows, columns, indexes and foreign keys without blocking the interface.</li></ul></details>
+          <a class="more" href="features/database-explorer.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="data" data-search="data grid open data shows a table in a paged grid with a where filter. add and delete rows, set null, save or discard. views and tables without a primary key are read-only. select top 1000, export to csv, or copy with headers. database client" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-table"></i></span><h3>Data grid</h3></div>
+          <p>Open Data shows a table in a paged grid with a WHERE filter. Add and delete rows, set NULL, save or discard.</p>
+          <details><summary>Details</summary><ul><li>Views and tables without a primary key are read-only.</li><li>Select Top 1000, export to CSV, or copy with headers.</li></ul></details>
+          <a class="more" href="features/data-grid.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="data" data-search="sql editor new query opens an editor with several result sets and server messages. a running statement can be cancelled, and ctrl+s saves the .sql file. the last fifty queries of each connection are kept, and password statements are never recorded. new query ctrl+alt+q run f5 / ctrl+enter database client" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-braces"></i></span><h3>SQL editor</h3></div>
+          <p>New Query opens an editor with several result sets and server messages. A running statement can be cancelled, and Ctrl+S saves the <code>.sql</code> file.</p>
+          <details><summary>Details</summary><ul><li>The last fifty queries of each connection are kept, and password statements are never recorded.</li></ul></details>
+          <p class="keys"><span>New query <kbd>Ctrl+Alt+Q</kbd></span><span>Run <kbd>F5 / Ctrl+Enter</kbd></span></p><a class="more" href="features/sql-editor.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="data" data-search="table designer and diagrams design table and new table open a grid of columns: name, type, nullable, key, default and identity. saving shows the script first and runs it in a transaction. the database diagram draws tables with their keys and the foreign keys between them; it pans, zooms and remembers where each box was put. sqlite, whose alter is limited, rebuilds the table the way sqlite documents. database client" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-bounding-box"></i></span><h3>Table designer and diagrams</h3><span class="badge-status badge-new">New</span></div>
+          <p>Design Table and New Table open a grid of columns: name, type, nullable, key, default and identity. Saving shows the script first and runs it in a transaction.</p>
+          <details><summary>Details</summary><ul><li>The database diagram draws tables with their keys and the foreign keys between them; it pans, zooms and remembers where each box was put.</li><li>SQLite, whose ALTER is limited, rebuilds the table the way SQLite documents.</li></ul></details>
+          <a class="more" href="features/table-designer-and-diagrams.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="tools" aria-labelledby="h-tools" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-git"></i></span><h2 id="h-tools">Git, terminal and assistant</h2></div>
+      <p class="group-lede">The tools around the code.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="tools" data-search="git uses the git executable. the git menu opens changes (stage, discard, commit), branches, history with the commit graph and a diff view, and runs fetch, pull and push. start a repository here runs git init -b main , writes a .gitignore and makes a first commit. the editor margin marks changed lines. git, terminal and assistant" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-git"></i></span><h3>Git</h3></div>
+          <p>Uses the <code>git</code> executable. The Git menu opens Changes (stage, discard, commit), Branches, History with the commit graph and a Diff view, and runs Fetch, Pull and Push.</p>
+          <details><summary>Details</summary><ul><li>Start a Repository Here runs <code>git init -b main</code>, writes a <code>.gitignore</code> and makes a first commit.</li><li>The editor margin marks changed lines.</li></ul></details>
+          <a class="more" href="features/git.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="tools" data-search="integrated terminal a terminal in the solution&#x27;s folder, one session per tab. it runs your shell through a pseudo-terminal on macos and linux and through conpty on windows. settings &gt; terminal chooses another shell, the font size and the scrollback. it shows text only: colours and cursor-addressing programs such as vim are not rendered. the conpty path on windows was not exercised in the latest verification round. new terminal ctrl+` git, terminal and assistant" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-terminal"></i></span><h3>Integrated terminal</h3></div>
+          <p>A terminal in the solution's folder, one session per tab. It runs your shell through a pseudo-terminal on macOS and Linux and through ConPTY on Windows.</p>
+          <details><summary>Details</summary><ul><li>Settings &gt; Terminal chooses another shell, the font size and the scrollback.</li><li>It shows text only: colours and cursor-addressing programs such as <code>vim</code> are not rendered.</li><li>The ConPTY path on Windows was not exercised in the latest verification round.</li></ul></details>
+          <p class="keys"><span>New terminal <kbd>Ctrl+`</kbd></span></p><a class="more" href="features/integrated-terminal.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="tools" data-search="ai assistant a panel that talks to claude, gemini or chatgpt with your own api key. explain, fix the error, document, generate tests, or ask. the assistant can read the solution with tools and propose edits, which you review as diffs and accept or reject one by one. nothing is written without your approval. the open file and the current errors are sent with a question by default; both are switches in settings. inline suggestions are off by default. keys go to the macos keychain, to a dpapi-protected file on windows, and to a user-only readable file on linux (not encrypted). they are never in the settings file. assistant ctrl+shift+a git, terminal and assistant" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-robot"></i></span><h3>AI assistant</h3></div>
+          <p>A panel that talks to Claude, Gemini or ChatGPT with your own API key. Explain, Fix the error, Document, Generate tests, or Ask.</p>
+          <details><summary>Details</summary><ul><li>The assistant can read the solution with tools and propose edits, which you review as diffs and accept or reject one by one. Nothing is written without your approval.</li><li>The open file and the current errors are sent with a question by default; both are switches in Settings.</li><li>Inline suggestions are off by default.</li><li>Keys go to the macOS Keychain, to a DPAPI-protected file on Windows, and to a user-only readable file on Linux (not encrypted). They are never in the settings file.</li></ul></details>
+          <p class="keys"><span>Assistant <kbd>Ctrl+Shift+A</kbd></span></p><a class="more" href="features/ai-assistant.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="custom" aria-labelledby="h-custom" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-sliders2"></i></span><h2 id="h-custom">Customisation</h2></div>
+      <p class="group-lede">Make it look and behave the way you work.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="custom" data-search="themes and density light, dark, follow the system, visual studio blue, high contrast light, high contrast dark, solarized light and solarized dark. density is comfortable or compact. customisation" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-palette"></i></span><h3>Themes and density</h3></div>
+          <p>Light, Dark, Follow the system, Visual Studio Blue, High Contrast Light, High Contrast Dark, Solarized Light and Solarized Dark. Density is Comfortable or Compact.</p>
+          
+          <a class="more" href="features/themes-and-density.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="custom" data-search="keyboard schemes basalt, visual studio and visual studio code schemes. any command can be rebound, and settings warns when a key is already taken. two-key shortcuts such as ctrl+k, ctrl+d run; the status bar says the ide is waiting for the second key. shortcuts follow visual studio&#x27;s wherever they could. settings ctrl+, customisation" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-keyboard"></i></span><h3>Keyboard schemes</h3></div>
+          <p>Basalt, Visual Studio and Visual Studio Code schemes. Any command can be rebound, and Settings warns when a key is already taken.</p>
+          <details><summary>Details</summary><ul><li>Two-key shortcuts such as Ctrl+K, Ctrl+D run; the status bar says the IDE is waiting for the second key.</li><li>Shortcuts follow Visual Studio's wherever they could.</li></ul></details>
+          <p class="keys"><span>Settings <kbd>Ctrl+,</kbd></span></p><a class="more" href="features/keyboard-schemes.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="custom" data-search="command palette and layout find and run any command by name. panels dock, split and float; view &gt; reset layout restores the default. settings apply as you change them and are saved in ~/.basalt/settings.json . command palette ctrl+shift+p customisation" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-command"></i></span><h3>Command palette and layout</h3></div>
+          <p>Find and run any command by name. Panels dock, split and float; View &gt; Reset Layout restores the default. Settings apply as you change them and are saved in <code>~/.basalt/settings.json</code>.</p>
+          
+          <p class="keys"><span>Command palette <kbd>Ctrl+Shift+P</kbd></span></p><a class="more" href="features/command-palette-and-layout.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="custom" data-search="plugins a small host interface lets a plugin add commands and toolbox controls and write to the output panel. a manifest beside the assembly names the lowest ide version it needs. a sample plugin written in visual basic is in the repository. customisation" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-puzzle"></i></span><h3>Plugins</h3><span class="badge-status badge-wip">In progress</span></div>
+          <p>A small host interface lets a plugin add commands and toolbox controls and write to the Output panel. A manifest beside the assembly names the lowest IDE version it needs.</p>
+          <details><summary>Details</summary><ul><li>A sample plugin written in Visual Basic is in the repository.</li></ul></details>
+          <a class="more" href="features/plugins.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      
+    </div>
+  </section>
+  <section class="group" id="packages" aria-labelledby="h-packages" x-show="groupVisible($el)">
+    <div class="container">
+      <div class="group-head"><span class="hex hex-ember" aria-hidden="true"><i class="bi bi-box-seam"></i></span><h2 id="h-packages">Packages and editor extensions</h2></div>
+      <p class="group-lede">These stand on their own and do not need the IDE. Details and install commands are on the Packages page.</p>
+      <div class="row g-3 g-lg-4">
+      <div class="col-md-6 col-xl-4" data-feature data-cat="packages" data-search="razor for visual basic packages basalt.razor.vb (source generator, parser, runtime), basalt.razor.vb.aspnetcore ( addvbviews ), basalt.razor.vb.hosting ( .vbpage ). they work in visual studio, rider and vs code without basalt installed. not on nuget.org yet: build them with build/pack.sh or build/pack.ps1 . packages and editor extensions" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-box-seam"></i></span><h3>Razor for Visual Basic packages</h3><span class="badge-status badge-wip">In progress</span></div>
+          <p><code>Basalt.Razor.Vb</code> (source generator, parser, runtime), <code>Basalt.Razor.Vb.AspNetCore</code> (<code>AddVbViews</code>), <code>Basalt.Razor.Vb.Hosting</code> (<code>.vbpage</code>). They work in Visual Studio, Rider and VS Code without Basalt installed.</p>
+          <details><summary>Details</summary><ul><li>Not on nuget.org yet: build them with <code>build/pack.sh</code> or <code>build/pack.ps1</code>.</li></ul></details>
+          <a class="more" href="features/razor-for-visual-basic-packages.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="packages" data-search="basalt.templates dotnet new templates with -lang vb : mvc , webapp , webapi , web , blazor and vbpages . packages and editor extensions" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-layout-text-window"></i></span><h3>Basalt.Templates</h3></div>
+          <p><code>dotnet new</code> templates with <code>-lang VB</code>: <code>mvc</code>, <code>webapp</code>, <code>webapi</code>, <code>web</code>, <code>blazor</code> and <code>vbpages</code>.</p>
+          
+          <a class="more" href="features/basalt-templates.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="packages" data-search="basalt.winforms and basalt.drawing windows forms for .net on windows, macos and linux, for visual basic and c# projects targeting plain net10.0 . packages and editor extensions" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-laptop"></i></span><h3>Basalt.WinForms and Basalt.Drawing</h3></div>
+          <p>Windows Forms for .NET on Windows, macOS and Linux, for Visual Basic and C# projects targeting plain <code>net10.0</code>.</p>
+          
+          <a class="more" href="features/basalt-winforms-and-basalt-drawing.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      <div class="col-md-6 col-xl-4" data-feature data-cat="packages" data-search="editor extensions for vs code, rider and visual studio they start the same language server, vbrazor-langserver , which answers completion, hover, diagnostics, go to definition, signature help, symbols and folding for razor in visual basic. the three extensions have not been run end to end inside their editors yet, and none is published to a marketplace. packages and editor extensions" x-show="matches($el)">
+        <article class="feature">
+          <div class="feature-head"><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-plug"></i></span><h3>Editor extensions for VS Code, Rider and Visual Studio</h3><span class="badge-status badge-wip">In progress</span></div>
+          <p>They start the same language server, <code>vbrazor-langserver</code>, which answers completion, hover, diagnostics, go to definition, signature help, symbols and folding for Razor in Visual Basic.</p>
+          <details><summary>Details</summary><ul><li>The three extensions have not been run end to end inside their editors yet, and none is published to a marketplace.</li></ul></details>
+          <a class="more" href="features/editor-extensions-for-vs-code-rider-and-visual-studio.html">Read more <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </article>
+      </div>
+      </div>
+      <p class="mt-3"><a href="packages.html">See the Packages page for install commands and the status of each extension <i class="bi bi-arrow-right" aria-hidden="true"></i></a></p>
+    </div>
+  </section>
+
+  <div class="pb-5"></div>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <a class="brand" href="index.html"><img src="assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+        <p class="mt-3 mb-0">A cross-platform IDE for Visual Basic .NET, built on Avalonia. MIT licensed. Built from source today: there is no installer and no published release yet.</p>
+      </div>
+      <div class="col-6 col-lg-3 offset-lg-1">
+        <h2>Explore</h2>
+        <ul>
+          <li><a href="index.html">Overview</a></li>
+          <li><a href="features.html">All features</a></li>
+          <li><a href="packages.html">Packages and editors</a></li>
+          <li><a href="index.html#start">Get started</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-lg-3">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/montagnamarco/basalt" rel="noopener">Source repository</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/issues" rel="noopener">Issues</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/blob/master/LICENSE" rel="noopener">MIT licence</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine mb-0">Basalt is named after the rock: cooling lava cracks into hexagonal columns, which is the shape of the logo.</p>
+  </div>
+</footer>
+</body>
+</html>

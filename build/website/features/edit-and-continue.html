@@ -1,0 +1,20 @@
+<!-- summary: Edit and Continue is not available in Basalt: what you can do instead while a program runs, with Hot Reload for method bodies and Debug > Restart. -->
+<!-- related: hot-reload-for-method-bodies, debug-gt-restart, breakpoints, immediate-window -->
+
+<h2>What it is</h2>
+<p>Edit and Continue is the Visual Basic feature of changing code while the program is stopped at a breakpoint and carrying on with the change in effect. Many Visual Basic developers rely on it to fix a line and run it again without starting over. <strong>Basalt does not have it.</strong> A change typed while you are stopped at a breakpoint does not reach the program that is paused. The value of a variable also cannot be changed in a compiled program: the Variables panel shows values without letting you edit them, and the Immediate window refuses statements while debugging, which rules out an assignment such as <code>total = 0</code>. This is being investigated, and no date is set.</p>
+
+<h2>How to use it</h2>
+<p>There is a feature that covers part of the same need, and it is named differently: <a href="hot-reload-for-method-bodies.html">Hot Reload for method bodies</a>. It works in a run without the debugger. Choose Run &gt; Start Without Debugging (<kbd>Ctrl+F5</kbd>) on a Visual Basic project in the Debug configuration. While the program runs, edit the statements inside a <code>Sub</code>, a <code>Function</code> or a property or event accessor, and save the file. Basalt compares the saved code with what was built, works out what changed, and sends the change to the running program, which carries on with it and prints &ldquo;Hot reload applied&rdquo; in the Output panel.</p>
+<p>Suppose a method that greets users is running inside a console program. Changing the text it writes and saving applies at once:</p>
+<pre data-lang="vb"><code>Sub Greet(name As String)
+    Console.WriteLine("Hello, " &amp; name)
+End Sub</code></pre>
+<p>Hot Reload does not apply every change. A change to anything other than the body of a method, such as a new field, a changed signature or a new class, needs a restart, and so do a file added to or removed from the project, a constructor, and a method that holds a lambda, a query, <code>Async</code> or <code>Iterator</code>. In those cases the Output panel names the reason and points to <strong>Debug &gt; Restart</strong> (<kbd>Ctrl+Shift+F5</kbd>), which starts the program again with the edit in it. Hot Reload also reports a change it did not apply because the code has errors, and tells you to see the Problems panel.</p>
+<p>When you are in the debugger and want to try something else with the same code, the practical workflow is to edit, then press <kbd>Ctrl+Shift+F5</kbd> to restart the session, and run to the breakpoint again. Restart works for a debug session and for a plain run. It is not available for a process you attached to or for a debugged test; stop those and start them again. To test an expression without changing any code, the Watch panel and the Immediate window can evaluate expressions and call functions in the paused frame; see <a href="immediate-window.html">Immediate window</a>.</p>
+
+<h2>How it works</h2>
+<p>Hot Reload does not use the debugger. The run prepares an update session after its build and before it launches the program, and starts the program with a hook that connects it to the IDE. The baseline is compiled in the background after the launch, so the program is not held up. On each save, Roslyn computes the delta against that baseline and the program applies it through the .NET runtime's metadata update support. If preparing the session fails for any reason, Hot Reload is switched off for that run with one line saying why, and the program still runs. This is separate from the debugger: when you start a program with <kbd>F5</kbd>, no update session is prepared, which is why nothing of this kind happens in a debug session.</p>
+
+<h2>Platforms and status</h2>
+<p>Hot Reload covers runs without debugging, for Visual Basic projects in the Debug configuration. Edit and Continue is not available while debugging, and nothing in stepping or breakpoints depends on it.</p>

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL editor — Basalt</title>
+<meta name="description" content="Write and run SQL on a saved connection: a result tab per result set, a Messages tab, Stop, line-numbered errors, .sql files and a per-connection history.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="SQL editor — Basalt">
+<meta property="og:description" content="Write and run SQL on a saved connection: a result tab per result set, a Messages tab, Stop, line-numbered errors, .sql files and a per-connection history.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317191C'/%3E%3Cpath d='M32%2C22.8 L39.97%2C27.4 L39.97%2C36.6 L32%2C41.2 L24.03%2C36.6 L24.03%2C27.4 Z' fill='%23E4572E'/%3E%3Cpath d='M49.53%2C22.8 L57.5%2C27.4 L57.5%2C36.6 L49.53%2C41.2 L41.57%2C36.6 L41.57%2C27.4 Z' fill='%236B737C'/%3E%3Cpath d='M40.77%2C37.99 L48.73%2C42.59 L48.73%2C51.79 L40.77%2C56.39 L32.8%2C51.79 L32.8%2C42.59 Z' fill='%2359616A'/%3E%3Cpath d='M23.23%2C37.99 L31.2%2C42.59 L31.2%2C51.79 L23.23%2C56.39 L15.27%2C51.79 L15.27%2C42.59 Z' fill='%237C858E'/%3E%3Cpath d='M14.47%2C22.8 L22.43%2C27.4 L22.43%2C36.6 L14.47%2C41.2 L6.5%2C36.6 L6.5%2C27.4 Z' fill='%234F565E'/%3E%3Cpath d='M23.23%2C7.61 L31.2%2C12.21 L31.2%2C21.41 L23.23%2C26.01 L15.27%2C21.41 L15.27%2C12.21 Z' fill='%23666E77'/%3E%3Cpath d='M40.77%2C7.61 L48.73%2C12.21 L48.73%2C21.41 L40.77%2C26.01 L32.8%2C21.41 L32.8%2C12.21 Z' fill='%235A6169'/%3E%3C/svg%3E">
+<script>
+/* Sets the theme before the first paint so the page does not flash. Alpine takes over afterwards. */
+(function () {
+  try {
+    var saved = localStorage.getItem('basalt-theme');
+    /* Dark unless the visitor chose light: the site shows an IDE, and dark is how most people run one. */
+    var theme = saved === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-bs-theme', theme);
+  } catch (error) {}
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script src="../assets/js/site.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js" integrity="sha384-l8f0VcPi/M1iHPv8egOnY/15TDwqgbOR1anMIJWvU6nLRgZVLTLSaNqi/TOoT5Fh" crossorigin="anonymous" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header>
+<nav class="navbar navbar-expand-lg site-nav" aria-label="Main" x-data="{ open: false }">
+  <div class="container">
+    <a class="brand navbar-brand m-0" href="../index.html"><img src="../assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+    <div class="d-flex align-items-center gap-2 order-lg-3">
+      <button type="button" class="icon-btn" @click="$store.theme.toggle()"
+        :aria-label="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        :title="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        aria-label="Switch theme">
+        <i class="bi" :class="$store.theme.mode === 'dark' ? 'bi-sun-fill' : 'bi-moon-stars-fill'" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="icon-btn nav-toggle d-lg-none" @click="open = !open"
+        :aria-expanded="open.toString()" aria-controls="site-menu" aria-label="Menu">
+        <i class="bi" :class="open ? 'bi-x-lg' : 'bi-list'" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse order-lg-2 justify-content-lg-end me-lg-3" id="site-menu" :class="{ 'show': open }">
+      <ul class="navbar-nav align-items-lg-center">
+        <li class="nav-item"><a class="nav-link" href="../index.html" @click="open = false">Overview</a></li><li class="nav-item"><a class="nav-link" href="../features.html" aria-current="page" @click="open = false">Features</a></li><li class="nav-item"><a class="nav-link" href="../packages.html" @click="open = false">Packages</a></li><li class="nav-item"><a class="nav-link" href="../index.html#start" @click="open = false">Get started</a></li>
+        <li class="nav-item"><a class="nav-link" href="https://github.com/montagnamarco/basalt" rel="noopener"><i class="bi bi-github" aria-hidden="true"></i> Source</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+</header>
+<main id="main">
+  <div class="page-head">
+    <svg class="honeycomb" aria-hidden="true" focusable="false" viewBox="0 0 883 255" preserveAspectRatio="xMaxYMid slice"><path d="M30.0,0.0 L56.0,15.0 L56.0,45.0 L30.0,60.0 L4.0,45.0 L4.0,15.0 Z"/><path d="M82.0,0.0 L107.9,15.0 L107.9,45.0 L82.0,60.0 L56.0,45.0 L56.0,15.0 Z"/><path d="M133.9,0.0 L159.9,15.0 L159.9,45.0 L133.9,60.0 L107.9,45.0 L107.9,15.0 Z"/><path d="M185.9,0.0 L211.9,15.0 L211.9,45.0 L185.9,60.0 L159.9,45.0 L159.9,15.0 Z"/><path d="M237.8,0.0 L263.8,15.0 L263.8,45.0 L237.8,60.0 L211.9,45.0 L211.9,15.0 Z"/><path d="M289.8,0.0 L315.8,15.0 L315.8,45.0 L289.8,60.0 L263.8,45.0 L263.8,15.0 Z"/><path d="M341.8,0.0 L367.7,15.0 L367.7,45.0 L341.8,60.0 L315.8,45.0 L315.8,15.0 Z"/><path d="M393.7,0.0 L419.7,15.0 L419.7,45.0 L393.7,60.0 L367.7,45.0 L367.7,15.0 Z"/><path d="M445.7,0.0 L471.7,15.0 L471.7,45.0 L445.7,60.0 L419.7,45.0 L419.7,15.0 Z"/><path d="M497.7,0.0 L523.6,15.0 L523.6,45.0 L497.7,60.0 L471.7,45.0 L471.7,15.0 Z"/><path d="M549.6,0.0 L575.6,15.0 L575.6,45.0 L549.6,60.0 L523.6,45.0 L523.6,15.0 Z"/><path d="M601.6,0.0 L627.6,15.0 L627.6,45.0 L601.6,60.0 L575.6,45.0 L575.6,15.0 Z"/><path d="M653.5,0.0 L679.5,15.0 L679.5,45.0 L653.5,60.0 L627.6,45.0 L627.6,15.0 Z"/><path d="M705.5,0.0 L731.5,15.0 L731.5,45.0 L705.5,60.0 L679.5,45.0 L679.5,15.0 Z"/><path d="M757.5,0.0 L783.4,15.0 L783.4,45.0 L757.5,60.0 L731.5,45.0 L731.5,15.0 Z"/><path d="M809.4,0.0 L835.4,15.0 L835.4,45.0 L809.4,60.0 L783.4,45.0 L783.4,15.0 Z"/><path d="M56.0,45.0 L82.0,60.0 L82.0,90.0 L56.0,105.0 L30.0,90.0 L30.0,60.0 Z"/><path d="M107.9,45.0 L133.9,60.0 L133.9,90.0 L107.9,105.0 L82.0,90.0 L82.0,60.0 Z"/><path d="M159.9,45.0 L185.9,60.0 L185.9,90.0 L159.9,105.0 L133.9,90.0 L133.9,60.0 Z"/><path d="M211.9,45.0 L237.8,60.0 L237.8,90.0 L211.9,105.0 L185.9,90.0 L185.9,60.0 Z"/><path d="M263.8,45.0 L289.8,60.0 L289.8,90.0 L263.8,105.0 L237.8,90.0 L237.8,60.0 Z"/><path d="M315.8,45.0 L341.8,60.0 L341.8,90.0 L315.8,105.0 L289.8,90.0 L289.8,60.0 Z"/><path d="M367.7,45.0 L393.7,60.0 L393.7,90.0 L367.7,105.0 L341.8,90.0 L341.8,60.0 Z"/><path d="M419.7,45.0 L445.7,60.0 L445.7,90.0 L419.7,105.0 L393.7,90.0 L393.7,60.0 Z"/><path d="M471.7,45.0 L497.7,60.0 L497.7,90.0 L471.7,105.0 L445.7,90.0 L445.7,60.0 Z"/><path d="M523.6,45.0 L549.6,60.0 L549.6,90.0 L523.6,105.0 L497.7,90.0 L497.7,60.0 Z"/><path d="M575.6,45.0 L601.6,60.0 L601.6,90.0 L575.6,105.0 L549.6,90.0 L549.6,60.0 Z"/><path d="M627.6,45.0 L653.5,60.0 L653.5,90.0 L627.6,105.0 L601.6,90.0 L601.6,60.0 Z"/><path d="M679.5,45.0 L705.5,60.0 L705.5,90.0 L679.5,105.0 L653.5,90.0 L653.5,60.0 Z"/><path d="M731.5,45.0 L757.5,60.0 L757.5,90.0 L731.5,105.0 L705.5,90.0 L705.5,60.0 Z"/><path d="M783.4,45.0 L809.4,60.0 L809.4,90.0 L783.4,105.0 L757.5,90.0 L757.5,60.0 Z"/><path d="M835.4,45.0 L861.4,60.0 L861.4,90.0 L835.4,105.0 L809.4,90.0 L809.4,60.0 Z"/><path d="M30.0,90.0 L56.0,105.0 L56.0,135.0 L30.0,150.0 L4.0,135.0 L4.0,105.0 Z"/><path d="M82.0,90.0 L107.9,105.0 L107.9,135.0 L82.0,150.0 L56.0,135.0 L56.0,105.0 Z"/><path d="M133.9,90.0 L159.9,105.0 L159.9,135.0 L133.9,150.0 L107.9,135.0 L107.9,105.0 Z"/><path d="M185.9,90.0 L211.9,105.0 L211.9,135.0 L185.9,150.0 L159.9,135.0 L159.9,105.0 Z"/><path d="M237.8,90.0 L263.8,105.0 L263.8,135.0 L237.8,150.0 L211.9,135.0 L211.9,105.0 Z"/><path class="lit" d="M289.8,90.0 L315.8,105.0 L315.8,135.0 L289.8,150.0 L263.8,135.0 L263.8,105.0 Z"/><path d="M341.8,90.0 L367.7,105.0 L367.7,135.0 L341.8,150.0 L315.8,135.0 L315.8,105.0 Z"/><path d="M393.7,90.0 L419.7,105.0 L419.7,135.0 L393.7,150.0 L367.7,135.0 L367.7,105.0 Z"/><path d="M445.7,90.0 L471.7,105.0 L471.7,135.0 L445.7,150.0 L419.7,135.0 L419.7,105.0 Z"/><path d="M497.7,90.0 L523.6,105.0 L523.6,135.0 L497.7,150.0 L471.7,135.0 L471.7,105.0 Z"/><path d="M549.6,90.0 L575.6,105.0 L575.6,135.0 L549.6,150.0 L523.6,135.0 L523.6,105.0 Z"/><path d="M601.6,90.0 L627.6,105.0 L627.6,135.0 L601.6,150.0 L575.6,135.0 L575.6,105.0 Z"/><path d="M653.5,90.0 L679.5,105.0 L679.5,135.0 L653.5,150.0 L627.6,135.0 L627.6,105.0 Z"/><path d="M705.5,90.0 L731.5,105.0 L731.5,135.0 L705.5,150.0 L679.5,135.0 L679.5,105.0 Z"/><path d="M757.5,90.0 L783.4,105.0 L783.4,135.0 L757.5,150.0 L731.5,135.0 L731.5,105.0 Z"/><path d="M809.4,90.0 L835.4,105.0 L835.4,135.0 L809.4,150.0 L783.4,135.0 L783.4,105.0 Z"/><path d="M56.0,135.0 L82.0,150.0 L82.0,180.0 L56.0,195.0 L30.0,180.0 L30.0,150.0 Z"/><path d="M107.9,135.0 L133.9,150.0 L133.9,180.0 L107.9,195.0 L82.0,180.0 L82.0,150.0 Z"/><path d="M159.9,135.0 L185.9,150.0 L185.9,180.0 L159.9,195.0 L133.9,180.0 L133.9,150.0 Z"/><path d="M211.9,135.0 L237.8,150.0 L237.8,180.0 L211.9,195.0 L185.9,180.0 L185.9,150.0 Z"/><path d="M263.8,135.0 L289.8,150.0 L289.8,180.0 L263.8,195.0 L237.8,180.0 L237.8,150.0 Z"/><path d="M315.8,135.0 L341.8,150.0 L341.8,180.0 L315.8,195.0 L289.8,180.0 L289.8,150.0 Z"/><path d="M367.7,135.0 L393.7,150.0 L393.7,180.0 L367.7,195.0 L341.8,180.0 L341.8,150.0 Z"/><path d="M419.7,135.0 L445.7,150.0 L445.7,180.0 L419.7,195.0 L393.7,180.0 L393.7,150.0 Z"/><path d="M471.7,135.0 L497.7,150.0 L497.7,180.0 L471.7,195.0 L445.7,180.0 L445.7,150.0 Z"/><path d="M523.6,135.0 L549.6,150.0 L549.6,180.0 L523.6,195.0 L497.7,180.0 L497.7,150.0 Z"/><path d="M575.6,135.0 L601.6,150.0 L601.6,180.0 L575.6,195.0 L549.6,180.0 L549.6,150.0 Z"/><path d="M627.6,135.0 L653.5,150.0 L653.5,180.0 L627.6,195.0 L601.6,180.0 L601.6,150.0 Z"/><path d="M679.5,135.0 L705.5,150.0 L705.5,180.0 L679.5,195.0 L653.5,180.0 L653.5,150.0 Z"/><path d="M731.5,135.0 L757.5,150.0 L757.5,180.0 L731.5,195.0 L705.5,180.0 L705.5,150.0 Z"/><path d="M783.4,135.0 L809.4,150.0 L809.4,180.0 L783.4,195.0 L757.5,180.0 L757.5,150.0 Z"/><path d="M835.4,135.0 L861.4,150.0 L861.4,180.0 L835.4,195.0 L809.4,180.0 L809.4,150.0 Z"/><path d="M30.0,180.0 L56.0,195.0 L56.0,225.0 L30.0,240.0 L4.0,225.0 L4.0,195.0 Z"/><path d="M82.0,180.0 L107.9,195.0 L107.9,225.0 L82.0,240.0 L56.0,225.0 L56.0,195.0 Z"/><path d="M133.9,180.0 L159.9,195.0 L159.9,225.0 L133.9,240.0 L107.9,225.0 L107.9,195.0 Z"/><path d="M185.9,180.0 L211.9,195.0 L211.9,225.0 L185.9,240.0 L159.9,225.0 L159.9,195.0 Z"/><path d="M237.8,180.0 L263.8,195.0 L263.8,225.0 L237.8,240.0 L211.9,225.0 L211.9,195.0 Z"/><path d="M289.8,180.0 L315.8,195.0 L315.8,225.0 L289.8,240.0 L263.8,225.0 L263.8,195.0 Z"/><path d="M341.8,180.0 L367.7,195.0 L367.7,225.0 L341.8,240.0 L315.8,225.0 L315.8,195.0 Z"/><path d="M393.7,180.0 L419.7,195.0 L419.7,225.0 L393.7,240.0 L367.7,225.0 L367.7,195.0 Z"/><path d="M445.7,180.0 L471.7,195.0 L471.7,225.0 L445.7,240.0 L419.7,225.0 L419.7,195.0 Z"/><path class="lit" d="M497.7,180.0 L523.6,195.0 L523.6,225.0 L497.7,240.0 L471.7,225.0 L471.7,195.0 Z"/><path d="M549.6,180.0 L575.6,195.0 L575.6,225.0 L549.6,240.0 L523.6,225.0 L523.6,195.0 Z"/><path d="M601.6,180.0 L627.6,195.0 L627.6,225.0 L601.6,240.0 L575.6,225.0 L575.6,195.0 Z"/><path d="M653.5,180.0 L679.5,195.0 L679.5,225.0 L653.5,240.0 L627.6,225.0 L627.6,195.0 Z"/><path d="M705.5,180.0 L731.5,195.0 L731.5,225.0 L705.5,240.0 L679.5,225.0 L679.5,195.0 Z"/><path d="M757.5,180.0 L783.4,195.0 L783.4,225.0 L757.5,240.0 L731.5,225.0 L731.5,195.0 Z"/><path d="M809.4,180.0 L835.4,195.0 L835.4,225.0 L809.4,240.0 L783.4,225.0 L783.4,195.0 Z"/></svg>
+    <div class="container">
+      <nav aria-label="Breadcrumb">
+        <ol class="crumbs">
+          <li><a href="../features.html">Features</a></li>
+          <li><a href="../features.html#data">Database client</a></li>
+          <li aria-current="page">SQL editor</li>
+        </ol>
+      </nav>
+      <div class="feature-title">
+        <span class="hex hex-ember" aria-hidden="true"><i class="bi bi-braces"></i></span>
+        <h1>SQL editor</h1>
+      </div>
+      <p class="lead mb-0" style="max-width:46rem">New Query opens an editor with several result sets and server messages. A running statement can be cancelled, and Ctrl+S saves the <code>.sql</code> file.</p>
+      <p class="keys"><span>New query <kbd>Ctrl+Alt+Q</kbd></span><span>Run <kbd>F5 / Ctrl+Enter</kbd></span></p>
+    </div>
+  </div>
+
+  <div class="container py-5">
+    <article class="prose">
+<h2>What it is</h2>
+<p>The data grid is good for looking at one table. Sooner or later the question needs a join, a GROUP BY or an UPDATE with a WHERE clause, and then you want to type SQL. The SQL editor is a query document: a text editor with line numbers and SQL colouring, bound to one of your saved connections, with the results underneath. It runs the same on SQLite, SQL Server, PostgreSQL and MySQL or MariaDB, and the text is sent to the engine as you wrote it, in the engine's own dialect.</p>
+
+<h2>How to use it</h2>
+<p>Open a query with <em>New Query</em> in the <strong>Database</strong> menu or <kbd>Ctrl+Alt+Q</kbd>. The explorer opens one for you in other ways: <em>Select Top 1000</em> on a table, <em>Script as</em> with SELECT, INSERT, UPDATE, DELETE or CREATE, and the <em>New Query</em> entries of the context menus. A <code>.sql</code> file opened from anywhere in the IDE becomes a query document too. A <em>Connection</em> box at the top chooses where the query runs; it starts on the connection you had selected, or the first one. With no connection you get <em>Choose a connection to run the query on.</em></p>
+<p>Run with <kbd>F5</kbd>, <kbd>Ctrl+Enter</kbd> or the <em>Run</em> button. If text is selected only the selection runs, otherwise the whole text, so a script with several experiments can be run one statement at a time. While it runs the status line counts up (<em>Running&hellip; 1250 ms</em>), Run is disabled and a <em>Stop</em> button appears; <kbd>Esc</kbd> in the editor stops too. A stopped query says <em>Stopped.</em> with the time it ran.</p>
+<p>Each result set gets a tab, <em>Result 1</em>, <em>Result 2</em> and so on, with a read-only grid and a footer such as <em>250 rows</em>. A last tab, <em>Messages</em>, holds what is not a table: <em>3 rows affected</em> for an INSERT, UPDATE or DELETE, the output of <code>PRINT</code> on SQL Server, <code>RAISE NOTICE</code> on PostgreSQL, and any error in red. After a failure, or when nothing came back, that tab is the one shown. The toolbar can also <em>Export CSV&hellip;</em> or <em>Copy with Headers</em> the result on view.</p>
+<p>When an engine says on which line a statement failed, the message reads <em>Line 4: &hellip;</em> and clicking it puts the caret at the start of that line. The count starts from the first line of what was run, so an error in a selection is found where you typed it, not at line 1 of the file. Of the four engines, SQL Server and PostgreSQL give a position; SQLite and MySQL report the message only.</p>
+<p><kbd>Ctrl+S</kbd> saves the query as a <code>.sql</code> file, asking for a name the first time (the suggestion is <code>Query1.sql</code>), and the tab takes the file's name. The <em>History</em> button lists the last queries run on the chosen connection, newest first, each cut to one line with the full text in a tooltip; choosing one puts it back in the editor.</p>
+<div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">SELECT c.Name, COUNT(*) AS Orders
+FROM Customers c
+JOIN Orders o ON o.CustomerId = c.Id
+GROUP BY c.Name
+ORDER BY Orders DESC;</code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div>
+
+<h2>How it works</h2>
+<p>The whole text goes to the engine as one command, and the connection's session reads every result set the command produces. An engine error does not discard what came before: the sets read up to the error are kept, the statements after it do not run, and the error arrives as a message. A set is kept to 10,000 rows. The engine stops reading there, and the footer says <em>Only the first 10000 rows are shown.</em> A set of exactly that size is not marked as cut. Stop cancels the statement on the server, not just the wait for it.</p>
+<p>Each run is recorded whether it succeeds, fails or is stopped, so a query that went wrong is still there to fix. The history is a JSON file beside the settings, 50 queries per connection, and running the same text again moves it to the top. Not recorded: empty text, text over 64 KB, and statements that set a credential, namely CREATE or ALTER LOGIN, CREATE or ALTER USER, CREATE or ALTER ROLE with a PASSWORD, and SET PASSWORD. A password written inside any other statement is stored as typed, so protect the file as you protect the settings file. Removing a connection deletes its history.</p>
+
+<h2>Platforms and status</h2>
+<p>The query window works with the four engines on Windows, macOS and Linux. The editor colours SQL in the current theme but does not complete table or column names yet. Batch separators that belong to a client tool, such as the <code>GO</code> lines of SQL Server scripts, are not interpreted, because the text is one command. Results are held in memory, which is why the 10,000-row cap exists: to read a large table end to end, use the <a href="data-grid.html">data grid</a>, which pages and exports it whole. The server engines have had less automated testing than SQLite; see <a href="four-database-engines.html">Four database engines</a>.</p>
+    </article>
+    <section class="related-block" aria-labelledby="related-title">
+      <h2 id="related-title">Related features</h2>
+      <div class="row g-3">
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="database-explorer.html"><h3>Database Explorer</h3><p>A tree of connections, tables, views, columns with key marks, indexes and foreign keys, with icons and a filter box.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="data-grid.html"><h3>Data grid</h3><p>Open Data shows a table in a paged grid with a WHERE filter. Add and delete rows, set NULL, save or discard.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="four-database-engines.html"><h3>Four database engines</h3><p>SQLite (a file), SQL Server (Windows authentication, encrypt and trust-certificate options), PostgreSQL (SSL mode), and MySQL and MariaDB.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="table-designer-and-diagrams.html"><h3>Table designer and diagrams</h3><p>Design Table and New Table open a grid of columns: name, type, nullable, key, default and identity. Saving shows the script first and runs it in a transaction.</p></a></div>
+      </div>
+    </section>
+    <nav class="pager" aria-label="Previous and next features"><a class="pager-link" href="data-grid.html"><small>&larr; Previous</small><span>Data grid</span></a><a class="pager-link next" href="table-designer-and-diagrams.html"><small>Next &rarr;</small><span>Table designer and diagrams</span></a></nav>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <a class="brand" href="../index.html"><img src="../assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+        <p class="mt-3 mb-0">A cross-platform IDE for Visual Basic .NET, built on Avalonia. MIT licensed. Built from source today: there is no installer and no published release yet.</p>
+      </div>
+      <div class="col-6 col-lg-3 offset-lg-1">
+        <h2>Explore</h2>
+        <ul>
+          <li><a href="../index.html">Overview</a></li>
+          <li><a href="../features.html">All features</a></li>
+          <li><a href="../packages.html">Packages and editors</a></li>
+          <li><a href="../index.html#start">Get started</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-lg-3">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/montagnamarco/basalt" rel="noopener">Source repository</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/issues" rel="noopener">Issues</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/blob/master/LICENSE" rel="noopener">MIT licence</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine mb-0">Basalt is named after the rock: cooling lava cracks into hexagonal columns, which is the shape of the logo.</p>
+  </div>
+</footer>
+</body>
+</html>

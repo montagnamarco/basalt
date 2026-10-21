@@ -1,0 +1,28 @@
+<!-- summary: Type a short word and press Tab twice: the loop, the block or the declaration is written for you, with the parts you fill in already selected. -->
+<!-- related: completion-and-signature-help, typing-that-behaves-like-visual-basic, formatting -->
+<p>Type a short word and press Tab twice: the loop, the block or the declaration is written for you, with the parts you fill in already selected.</p>
+<p><strong>Where:</strong> Type the shortcut, then Tab, Tab</p>
+<h2>What it is</h2>
+<p>A snippet is a template for the Visual Basic you write over and over. Basalt ships twenty-two of them, chosen as the ones a VB programmer expects to work: typing <code>for</code> and pressing Tab should write the loop, not leave three lines to type by hand. They are written in canonical Visual Basic casing and take the indentation of the line they are inserted on.</p>
+<p>The shortcuts are <code>for</code>, <code>foreach</code>, <code>while</code>, <code>do</code>, <code>if</code>, <code>ifelse</code>, <code>select</code>, <code>try</code>, <code>tryf</code>, <code>sub</code>, <code>function</code>, <code>property</code>, <code>class</code>, <code>module</code>, <code>interface</code>, <code>enum</code>, <code>structure</code>, <code>using</code>, <code>with</code>, <code>ctor</code>, <code>region</code>, and <code>?</code>, which expands to <code>Console.WriteLine</code>. Matching ignores case, as Visual Basic does everywhere else.</p>
+<h2>Using them</h2>
+<p>Type the shortcut as a standalone word and press <kbd>Tab</kbd> twice. The snippet is inserted with its fields highlighted: the first Tab expands, the next moves to each field, such as the loop variable, the collection or the name of the type, and finishing the last field leaves the caret at the place marked as the end, usually the empty body. <kbd>Esc</kbd> keeps the current position.</p>
+<p>A shortcut word inside a string, a comment or XML text is not a shortcut. Basalt asks the same parser it uses for editing, so <code>for</code> in a comment never expands.</p>
+<p><strong>What <code>foreach</code>, <code>try</code> and <code>ctor</code> write</strong></p>
+<pre data-lang="vb"><code>For Each item In collection
+    |
+Next
+
+Try
+    |
+Catch ex As Exception
+
+End Try
+
+Public Sub New()
+    |
+End Sub</code></pre>
+<h2>Under the hood</h2>
+<p>Snippets are plain text with <code>$name$</code> fields and one <code>$end$</code> marker, declared in a small catalogue (<code>VbSnippets</code>). Expansion uses AvaloniaEdit's native snippet fields, which supply the document's own newline and indentation. AvaloniaEdit normally wraps Tab back to the first field; at the last field Basalt finishes at the end marker instead.</p>
+<h2>Limits and status</h2>
+<p>The catalogue is the fixed list above. There is no snippet manager, and no way yet to add your own snippets from the interface.</p>

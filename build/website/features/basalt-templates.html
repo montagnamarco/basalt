@@ -1,0 +1,36 @@
+<!-- summary: Basalt.Templates adds six Visual Basic ASP.NET Core templates to dotnet new, including MVC with .vbhtml views, Blazor with .vbrazor and .vbpage sites. -->
+<!-- related: web-project-templates, razor-for-visual-basic-packages, razor-views-in-visual-basic-vbhtml, new-item-with-categories-search-and-preview -->
+
+<h2>What it is</h2>
+<p>Run <code>dotnet new mvc -lang VB</code> on a machine with only the .NET SDK and it fails, because the SDK's web templates exist in C# alone. <code>Basalt.Templates</code> is a template package for <code>dotnet new</code> that fills the gap. It holds six ASP.NET Core templates written in Visual Basic, with the same short names as the C# ones, so the language flag selects them and <code>dotnet new mvc</code> without a language is unchanged.</p>
+<p>The package is independent of the IDE. Anything that can run <code>dotnet new</code> can use it, including a terminal, a build script or an editor that has never heard of Basalt. The IDE's New Solution dialog creates projects of these kinds as well, by its own route; see <a href="web-project-templates.html">Web project templates</a>.</p>
+
+<h2>How to use it</h2>
+<p>Nothing is published, so the package is built from source and installed from the file. <code>build/pack.sh</code> packs it into <code>artifacts/</code> and then verifies it, as described below. Install the resulting package once per machine, then create projects from anywhere:</p>
+<pre data-lang="sh"><code>dotnet new install artifacts/Basalt.Templates.1.0.0.nupkg
+dotnet new mvc -lang VB -o MySite
+cd MySite
+dotnet run</code></pre>
+<p>The package file name carries the version from <code>Directory.Build.props</code>, so use the file the script actually left in <code>artifacts/</code>. The six short names are:</p>
+<table>
+<thead>
+<tr><th>Command</th><th>What you get</th></tr>
+</thead>
+<tbody>
+<tr><td><code>dotnet new mvc -lang VB</code></td><td>ASP.NET Core Web App (Model-View-Controller), with <code>.vbhtml</code> views.</td></tr>
+<tr><td><code>dotnet new webapp -lang VB</code></td><td>ASP.NET Core Web App (Razor Pages), with <code>.vbhtml</code> pages.</td></tr>
+<tr><td><code>dotnet new webapi -lang VB</code></td><td>ASP.NET Core Web API with a controller and a <code>WeatherForecast</code>.</td></tr>
+<tr><td><code>dotnet new web -lang VB</code></td><td>ASP.NET Core Empty: one <code>MapGet</code> that returns a greeting.</td></tr>
+<tr><td><code>dotnet new blazor -lang VB</code></td><td>Blazor Web App with <code>.vbrazor</code> components.</td></tr>
+<tr><td><code>dotnet new vbpages</code></td><td>A site of <a href="vbpage-pages.html">.vbpage pages</a>, with an index and an about page.</td></tr>
+</tbody>
+</table>
+<p>All of them take <code>--Framework net10.0</code> (the default) or <code>net9.0</code>. The MVC template also takes <code>--Port</code>. The Blazor template takes <code>--interactivity</code> with the choices <code>None</code>, <code>Server</code> (the default), <code>WebAssembly</code> and <code>Auto</code>. <code>WebAssembly</code> and <code>Auto</code> add a second project, <code>MyApp.Client</code>, which is compiled for the browser and holds the counter page. Packages that put the project's views to work arrive by package reference, so the generated project builds with <code>dotnet build</code> and nothing from the IDE.</p>
+
+<h2>How it works</h2>
+<p>A template package is a NuGet package of type Template. Each template is a folder under <code>content/</code> that contains a <code>.template.config/template.json</code>, which <code>dotnet new</code> reads to learn the short name, the language tag, the parameters and which files to copy. Here the language tag is <code>VB</code>. The five that mirror a C# template also declare the group identity of the SDK's own template, <code>Microsoft.Web.Mvc</code> for MVC and so on, and a precedence, so the Visual Basic template is a peer of the C# one in the same group. That is what lets <code>-lang VB</code> choose it the way <code>-lang F#</code> chooses F#. A test in the repository checks the language, the grouping and that a bare <code>dotnet new mvc</code> still means C#. <code>vbpages</code> has no C# sibling and so no group.</p>
+<p>The generated projects reference <code>Basalt.Razor.Vb</code> and <code>Basalt.Razor.Vb.AspNetCore</code> at the version of the repository. Those packages carry the source generator and the MSBuild files that pass every <code>.vbhtml</code> and <code>.vbrazor</code> file to the compiler, which turns them into classes in the project's assembly. The MVC and Razor Pages templates call <code>AddVbViews()</code> in <code>Program.vb</code>.</p>
+<p>Building the package is the easy half; <code>build/pack.sh</code> exists for the half that goes wrong silently. A template package can place its templates one folder deeper than <code>dotnet new</code> looks, and then it installs successfully and offers nothing. The script reads the layout of the package and counts the templates. It then installs the package, creates a project with <code>dotnet new mvc -lang VB</code>, adds a <code>.vbrazor</code> file, restores the project by version from a local feed with no reference to this repository's sources, builds it, and checks that the assembly holds the compiled views and the component's route. A package that packs and restores cleanly can still produce a project with no views in it, so a green build alone proves nothing. Note that the script runs <code>dotnet new install</code> and <code>dotnet new uninstall Basalt.Templates</code> on the machine that runs it. <code>--skip-test</code> packs without verifying.</p>
+
+<h2>Platforms and status</h2>
+<p>The templates work wherever the .NET SDK runs. The package is not published to nuget.org, and the projects it creates reference packages that are not published either, so both come from the local feed that <code>build/pack.sh</code> fills. The templates produce Visual Basic projects only. Rider's own New Solution dialog reads its web templates from its bundled SDK and does not list them; <code>dotnet new</code> in a terminal works, and the project then opens and builds in Rider normally. Linux verification is still in progress.</p>

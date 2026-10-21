@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>.vbpage pages — Basalt</title>
+<meta name="description" content=".vbpage pages: a file per URL in the spirit of Classic ASP, compiled while the site runs in development and into the assembly in production.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content=".vbpage pages — Basalt">
+<meta property="og:description" content=".vbpage pages: a file per URL in the spirit of Classic ASP, compiled while the site runs in development and into the assembly in production.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317191C'/%3E%3Cpath d='M32%2C22.8 L39.97%2C27.4 L39.97%2C36.6 L32%2C41.2 L24.03%2C36.6 L24.03%2C27.4 Z' fill='%23E4572E'/%3E%3Cpath d='M49.53%2C22.8 L57.5%2C27.4 L57.5%2C36.6 L49.53%2C41.2 L41.57%2C36.6 L41.57%2C27.4 Z' fill='%236B737C'/%3E%3Cpath d='M40.77%2C37.99 L48.73%2C42.59 L48.73%2C51.79 L40.77%2C56.39 L32.8%2C51.79 L32.8%2C42.59 Z' fill='%2359616A'/%3E%3Cpath d='M23.23%2C37.99 L31.2%2C42.59 L31.2%2C51.79 L23.23%2C56.39 L15.27%2C51.79 L15.27%2C42.59 Z' fill='%237C858E'/%3E%3Cpath d='M14.47%2C22.8 L22.43%2C27.4 L22.43%2C36.6 L14.47%2C41.2 L6.5%2C36.6 L6.5%2C27.4 Z' fill='%234F565E'/%3E%3Cpath d='M23.23%2C7.61 L31.2%2C12.21 L31.2%2C21.41 L23.23%2C26.01 L15.27%2C21.41 L15.27%2C12.21 Z' fill='%23666E77'/%3E%3Cpath d='M40.77%2C7.61 L48.73%2C12.21 L48.73%2C21.41 L40.77%2C26.01 L32.8%2C21.41 L32.8%2C12.21 Z' fill='%235A6169'/%3E%3C/svg%3E">
+<script>
+/* Sets the theme before the first paint so the page does not flash. Alpine takes over afterwards. */
+(function () {
+  try {
+    var saved = localStorage.getItem('basalt-theme');
+    /* Dark unless the visitor chose light: the site shows an IDE, and dark is how most people run one. */
+    var theme = saved === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-bs-theme', theme);
+  } catch (error) {}
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script src="../assets/js/site.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js" integrity="sha384-l8f0VcPi/M1iHPv8egOnY/15TDwqgbOR1anMIJWvU6nLRgZVLTLSaNqi/TOoT5Fh" crossorigin="anonymous" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header>
+<nav class="navbar navbar-expand-lg site-nav" aria-label="Main" x-data="{ open: false }">
+  <div class="container">
+    <a class="brand navbar-brand m-0" href="../index.html"><img src="../assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+    <div class="d-flex align-items-center gap-2 order-lg-3">
+      <button type="button" class="icon-btn" @click="$store.theme.toggle()"
+        :aria-label="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        :title="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        aria-label="Switch theme">
+        <i class="bi" :class="$store.theme.mode === 'dark' ? 'bi-sun-fill' : 'bi-moon-stars-fill'" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="icon-btn nav-toggle d-lg-none" @click="open = !open"
+        :aria-expanded="open.toString()" aria-controls="site-menu" aria-label="Menu">
+        <i class="bi" :class="open ? 'bi-x-lg' : 'bi-list'" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse order-lg-2 justify-content-lg-end me-lg-3" id="site-menu" :class="{ 'show': open }">
+      <ul class="navbar-nav align-items-lg-center">
+        <li class="nav-item"><a class="nav-link" href="../index.html" @click="open = false">Overview</a></li><li class="nav-item"><a class="nav-link" href="../features.html" aria-current="page" @click="open = false">Features</a></li><li class="nav-item"><a class="nav-link" href="../packages.html" @click="open = false">Packages</a></li><li class="nav-item"><a class="nav-link" href="../index.html#start" @click="open = false">Get started</a></li>
+        <li class="nav-item"><a class="nav-link" href="https://github.com/montagnamarco/basalt" rel="noopener"><i class="bi bi-github" aria-hidden="true"></i> Source</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+</header>
+<main id="main">
+  <div class="page-head">
+    <svg class="honeycomb" aria-hidden="true" focusable="false" viewBox="0 0 883 255" preserveAspectRatio="xMaxYMid slice"><path d="M30.0,0.0 L56.0,15.0 L56.0,45.0 L30.0,60.0 L4.0,45.0 L4.0,15.0 Z"/><path d="M82.0,0.0 L107.9,15.0 L107.9,45.0 L82.0,60.0 L56.0,45.0 L56.0,15.0 Z"/><path d="M133.9,0.0 L159.9,15.0 L159.9,45.0 L133.9,60.0 L107.9,45.0 L107.9,15.0 Z"/><path d="M185.9,0.0 L211.9,15.0 L211.9,45.0 L185.9,60.0 L159.9,45.0 L159.9,15.0 Z"/><path d="M237.8,0.0 L263.8,15.0 L263.8,45.0 L237.8,60.0 L211.9,45.0 L211.9,15.0 Z"/><path d="M289.8,0.0 L315.8,15.0 L315.8,45.0 L289.8,60.0 L263.8,45.0 L263.8,15.0 Z"/><path d="M341.8,0.0 L367.7,15.0 L367.7,45.0 L341.8,60.0 L315.8,45.0 L315.8,15.0 Z"/><path d="M393.7,0.0 L419.7,15.0 L419.7,45.0 L393.7,60.0 L367.7,45.0 L367.7,15.0 Z"/><path d="M445.7,0.0 L471.7,15.0 L471.7,45.0 L445.7,60.0 L419.7,45.0 L419.7,15.0 Z"/><path d="M497.7,0.0 L523.6,15.0 L523.6,45.0 L497.7,60.0 L471.7,45.0 L471.7,15.0 Z"/><path d="M549.6,0.0 L575.6,15.0 L575.6,45.0 L549.6,60.0 L523.6,45.0 L523.6,15.0 Z"/><path d="M601.6,0.0 L627.6,15.0 L627.6,45.0 L601.6,60.0 L575.6,45.0 L575.6,15.0 Z"/><path d="M653.5,0.0 L679.5,15.0 L679.5,45.0 L653.5,60.0 L627.6,45.0 L627.6,15.0 Z"/><path d="M705.5,0.0 L731.5,15.0 L731.5,45.0 L705.5,60.0 L679.5,45.0 L679.5,15.0 Z"/><path d="M757.5,0.0 L783.4,15.0 L783.4,45.0 L757.5,60.0 L731.5,45.0 L731.5,15.0 Z"/><path d="M809.4,0.0 L835.4,15.0 L835.4,45.0 L809.4,60.0 L783.4,45.0 L783.4,15.0 Z"/><path d="M56.0,45.0 L82.0,60.0 L82.0,90.0 L56.0,105.0 L30.0,90.0 L30.0,60.0 Z"/><path d="M107.9,45.0 L133.9,60.0 L133.9,90.0 L107.9,105.0 L82.0,90.0 L82.0,60.0 Z"/><path d="M159.9,45.0 L185.9,60.0 L185.9,90.0 L159.9,105.0 L133.9,90.0 L133.9,60.0 Z"/><path d="M211.9,45.0 L237.8,60.0 L237.8,90.0 L211.9,105.0 L185.9,90.0 L185.9,60.0 Z"/><path d="M263.8,45.0 L289.8,60.0 L289.8,90.0 L263.8,105.0 L237.8,90.0 L237.8,60.0 Z"/><path d="M315.8,45.0 L341.8,60.0 L341.8,90.0 L315.8,105.0 L289.8,90.0 L289.8,60.0 Z"/><path d="M367.7,45.0 L393.7,60.0 L393.7,90.0 L367.7,105.0 L341.8,90.0 L341.8,60.0 Z"/><path d="M419.7,45.0 L445.7,60.0 L445.7,90.0 L419.7,105.0 L393.7,90.0 L393.7,60.0 Z"/><path d="M471.7,45.0 L497.7,60.0 L497.7,90.0 L471.7,105.0 L445.7,90.0 L445.7,60.0 Z"/><path d="M523.6,45.0 L549.6,60.0 L549.6,90.0 L523.6,105.0 L497.7,90.0 L497.7,60.0 Z"/><path d="M575.6,45.0 L601.6,60.0 L601.6,90.0 L575.6,105.0 L549.6,90.0 L549.6,60.0 Z"/><path d="M627.6,45.0 L653.5,60.0 L653.5,90.0 L627.6,105.0 L601.6,90.0 L601.6,60.0 Z"/><path d="M679.5,45.0 L705.5,60.0 L705.5,90.0 L679.5,105.0 L653.5,90.0 L653.5,60.0 Z"/><path d="M731.5,45.0 L757.5,60.0 L757.5,90.0 L731.5,105.0 L705.5,90.0 L705.5,60.0 Z"/><path d="M783.4,45.0 L809.4,60.0 L809.4,90.0 L783.4,105.0 L757.5,90.0 L757.5,60.0 Z"/><path d="M835.4,45.0 L861.4,60.0 L861.4,90.0 L835.4,105.0 L809.4,90.0 L809.4,60.0 Z"/><path d="M30.0,90.0 L56.0,105.0 L56.0,135.0 L30.0,150.0 L4.0,135.0 L4.0,105.0 Z"/><path d="M82.0,90.0 L107.9,105.0 L107.9,135.0 L82.0,150.0 L56.0,135.0 L56.0,105.0 Z"/><path d="M133.9,90.0 L159.9,105.0 L159.9,135.0 L133.9,150.0 L107.9,135.0 L107.9,105.0 Z"/><path d="M185.9,90.0 L211.9,105.0 L211.9,135.0 L185.9,150.0 L159.9,135.0 L159.9,105.0 Z"/><path d="M237.8,90.0 L263.8,105.0 L263.8,135.0 L237.8,150.0 L211.9,135.0 L211.9,105.0 Z"/><path class="lit" d="M289.8,90.0 L315.8,105.0 L315.8,135.0 L289.8,150.0 L263.8,135.0 L263.8,105.0 Z"/><path d="M341.8,90.0 L367.7,105.0 L367.7,135.0 L341.8,150.0 L315.8,135.0 L315.8,105.0 Z"/><path d="M393.7,90.0 L419.7,105.0 L419.7,135.0 L393.7,150.0 L367.7,135.0 L367.7,105.0 Z"/><path d="M445.7,90.0 L471.7,105.0 L471.7,135.0 L445.7,150.0 L419.7,135.0 L419.7,105.0 Z"/><path d="M497.7,90.0 L523.6,105.0 L523.6,135.0 L497.7,150.0 L471.7,135.0 L471.7,105.0 Z"/><path d="M549.6,90.0 L575.6,105.0 L575.6,135.0 L549.6,150.0 L523.6,135.0 L523.6,105.0 Z"/><path d="M601.6,90.0 L627.6,105.0 L627.6,135.0 L601.6,150.0 L575.6,135.0 L575.6,105.0 Z"/><path d="M653.5,90.0 L679.5,105.0 L679.5,135.0 L653.5,150.0 L627.6,135.0 L627.6,105.0 Z"/><path d="M705.5,90.0 L731.5,105.0 L731.5,135.0 L705.5,150.0 L679.5,135.0 L679.5,105.0 Z"/><path d="M757.5,90.0 L783.4,105.0 L783.4,135.0 L757.5,150.0 L731.5,135.0 L731.5,105.0 Z"/><path d="M809.4,90.0 L835.4,105.0 L835.4,135.0 L809.4,150.0 L783.4,135.0 L783.4,105.0 Z"/><path d="M56.0,135.0 L82.0,150.0 L82.0,180.0 L56.0,195.0 L30.0,180.0 L30.0,150.0 Z"/><path d="M107.9,135.0 L133.9,150.0 L133.9,180.0 L107.9,195.0 L82.0,180.0 L82.0,150.0 Z"/><path d="M159.9,135.0 L185.9,150.0 L185.9,180.0 L159.9,195.0 L133.9,180.0 L133.9,150.0 Z"/><path d="M211.9,135.0 L237.8,150.0 L237.8,180.0 L211.9,195.0 L185.9,180.0 L185.9,150.0 Z"/><path d="M263.8,135.0 L289.8,150.0 L289.8,180.0 L263.8,195.0 L237.8,180.0 L237.8,150.0 Z"/><path d="M315.8,135.0 L341.8,150.0 L341.8,180.0 L315.8,195.0 L289.8,180.0 L289.8,150.0 Z"/><path d="M367.7,135.0 L393.7,150.0 L393.7,180.0 L367.7,195.0 L341.8,180.0 L341.8,150.0 Z"/><path d="M419.7,135.0 L445.7,150.0 L445.7,180.0 L419.7,195.0 L393.7,180.0 L393.7,150.0 Z"/><path d="M471.7,135.0 L497.7,150.0 L497.7,180.0 L471.7,195.0 L445.7,180.0 L445.7,150.0 Z"/><path d="M523.6,135.0 L549.6,150.0 L549.6,180.0 L523.6,195.0 L497.7,180.0 L497.7,150.0 Z"/><path d="M575.6,135.0 L601.6,150.0 L601.6,180.0 L575.6,195.0 L549.6,180.0 L549.6,150.0 Z"/><path d="M627.6,135.0 L653.5,150.0 L653.5,180.0 L627.6,195.0 L601.6,180.0 L601.6,150.0 Z"/><path d="M679.5,135.0 L705.5,150.0 L705.5,180.0 L679.5,195.0 L653.5,180.0 L653.5,150.0 Z"/><path d="M731.5,135.0 L757.5,150.0 L757.5,180.0 L731.5,195.0 L705.5,180.0 L705.5,150.0 Z"/><path d="M783.4,135.0 L809.4,150.0 L809.4,180.0 L783.4,195.0 L757.5,180.0 L757.5,150.0 Z"/><path d="M835.4,135.0 L861.4,150.0 L861.4,180.0 L835.4,195.0 L809.4,180.0 L809.4,150.0 Z"/><path d="M30.0,180.0 L56.0,195.0 L56.0,225.0 L30.0,240.0 L4.0,225.0 L4.0,195.0 Z"/><path d="M82.0,180.0 L107.9,195.0 L107.9,225.0 L82.0,240.0 L56.0,225.0 L56.0,195.0 Z"/><path d="M133.9,180.0 L159.9,195.0 L159.9,225.0 L133.9,240.0 L107.9,225.0 L107.9,195.0 Z"/><path d="M185.9,180.0 L211.9,195.0 L211.9,225.0 L185.9,240.0 L159.9,225.0 L159.9,195.0 Z"/><path d="M237.8,180.0 L263.8,195.0 L263.8,225.0 L237.8,240.0 L211.9,225.0 L211.9,195.0 Z"/><path d="M289.8,180.0 L315.8,195.0 L315.8,225.0 L289.8,240.0 L263.8,225.0 L263.8,195.0 Z"/><path d="M341.8,180.0 L367.7,195.0 L367.7,225.0 L341.8,240.0 L315.8,225.0 L315.8,195.0 Z"/><path d="M393.7,180.0 L419.7,195.0 L419.7,225.0 L393.7,240.0 L367.7,225.0 L367.7,195.0 Z"/><path d="M445.7,180.0 L471.7,195.0 L471.7,225.0 L445.7,240.0 L419.7,225.0 L419.7,195.0 Z"/><path class="lit" d="M497.7,180.0 L523.6,195.0 L523.6,225.0 L497.7,240.0 L471.7,225.0 L471.7,195.0 Z"/><path d="M549.6,180.0 L575.6,195.0 L575.6,225.0 L549.6,240.0 L523.6,225.0 L523.6,195.0 Z"/><path d="M601.6,180.0 L627.6,195.0 L627.6,225.0 L601.6,240.0 L575.6,225.0 L575.6,195.0 Z"/><path d="M653.5,180.0 L679.5,195.0 L679.5,225.0 L653.5,240.0 L627.6,225.0 L627.6,195.0 Z"/><path d="M705.5,180.0 L731.5,195.0 L731.5,225.0 L705.5,240.0 L679.5,225.0 L679.5,195.0 Z"/><path d="M757.5,180.0 L783.4,195.0 L783.4,225.0 L757.5,240.0 L731.5,225.0 L731.5,195.0 Z"/><path d="M809.4,180.0 L835.4,195.0 L835.4,225.0 L809.4,240.0 L783.4,225.0 L783.4,195.0 Z"/></svg>
+    <div class="container">
+      <nav aria-label="Breadcrumb">
+        <ol class="crumbs">
+          <li><a href="../features.html">Features</a></li>
+          <li><a href="../features.html#web">Web, Razor and Blazor</a></li>
+          <li aria-current="page">.vbpage pages</li>
+        </ol>
+      </nav>
+      <div class="feature-title">
+        <span class="hex hex-ember" aria-hidden="true"><i class="bi bi-file-earmark-code"></i></span>
+        <h1>.vbpage pages</h1><span class="badge-status badge-wip">In progress</span>
+      </div>
+      <p class="lead mb-0" style="max-width:46rem">Classic ASP, modernised: a page is a file, a URL is a path, and in development you save the file and refresh the browser. In production the same pages are compiled in.</p>
+      
+    </div>
+  </div>
+
+  <div class="container py-5">
+    <article class="prose">
+<h2>What it is</h2>
+<p>Classic ASP and early PHP had a directness that modern web frameworks traded for structure. A page was a file, its path was its URL, there was no controller to write and no model to declare, and you saved the file and refreshed the browser. A <code>.vbpage</code> file is an attempt to have that back on top of ASP.NET Core, with a real compiler underneath: the page is Visual Basic mixed into HTML with the <code>&lt;% %&gt;</code> markers an ASP programmer knows, and it is compiled, not interpreted.</p>
+<p><strong>Under active development.</strong> This is the newest part of the repository and the part most likely to change. The parser, the compiler, the hosting and the editor support work and are covered by tests, but expect rough edges.</p>
+<p>It is also the one deliberate exception to the rule that Basalt compiles templates at build time. <a href="razor-views-in-visual-basic-vbhtml.html">Views</a> and <a href="blazor-components-vbrazor.html">components</a> are always compiled into your assembly while the project builds. A <code>.vbpage</code> is compiled that way in production, but during development it is compiled while the site runs, so that saving a file is enough.</p>
+
+<h2>How to use it</h2>
+<p>A page lives under a <code>Pages</code> folder. The folder name is not part of the address, the rest of the path is, in lower case, and <code>Index</code> stands for its folder. <code>Pages/Shop/Cart.vbpage</code> answers at <code>/shop/cart</code>, and <code>Pages/Index.vbpage</code> at <code>/</code>. This is the cart page of the sample site in the repository:</p>
+<div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">&lt;%! Private Function Total(prices As Double()) As Double
+        Return prices.Sum()
+    End Function %&gt;
+&lt;%@ Import System.Linq %&gt;
+&lt;h1&gt;Cart&lt;/h1&gt;
+
+&lt;% Dim prices = {9.99, 4.5} %&gt;
+
+&lt;p&gt;Items: &lt;%= prices.Length %&gt;&lt;/p&gt;
+&lt;p&gt;Total: &lt;%= Total(prices) %&gt;&lt;/p&gt;
+
+&lt;p&gt;Search was: &lt;%= Request.Query(&quot;q&quot;) %&gt;&lt;/p&gt;</code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div>
+<p>There are five kinds of block. <code>&lt;% ... %&gt;</code> holds statements, so a <code>For Each</code> can wrap markup and end with <code>&lt;% Next %&gt;</code>. <code>&lt;%= ... %&gt;</code> writes a value, HTML-encoded. <code>&lt;%== ... %&gt;</code> writes it as it is. <code>&lt;%! ... %&gt;</code> declares members of the page, such as the function above. <code>&lt;%@ Import ... %&gt;</code> adds a namespace and accepts both the bare name and the ASP.NET form <code>Namespace="System.Linq"</code>. Any other directive is reported as an error. <code>Request</code> and <code>Response</code> are properties of the page, and there are no other ambient globals, so what a page touches can be read off its own source.</p>
+<p>The site chooses how to serve pages in <code>Program.vb</code>, by environment:</p>
+<div class="codeblock" x-data="codeBlock"><pre><code x-ref="code"><span class="k">If</span> app.Environment.IsDevelopment() <span class="k">Then</span>
+    app.MapVbPagesFromDisk(IO.Path.Combine(app.Environment.ContentRootPath, <span class="s">&quot;Pages&quot;</span>))
+<span class="k">Else</span>
+    app.MapVbPages()
+<span class="k">End</span> <span class="k">If</span></code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div>
+<p>Mean the <code>Else</code>. If the pages are both compiled into the assembly and mapped from disk, the compiled copy answers first and your edit is never read, which looks exactly like hot reload being broken. Use one mode per environment.</p>
+
+<h2>How it works</h2>
+<p>A page becomes a class that inherits <code>Basalt.Web.VbPage</code> and overrides one method, <code>RenderAsync</code>. Text between the blocks becomes calls to <code>WriteLiteral</code>, <code>&lt;%= %&gt;</code> a call to <code>Write</code>, statements are copied as they are, and member blocks become members of the class. The generated file begins with <code>Option Strict On</code> and <code>Option Explicit On</code>. Classic ASP did not have them, and a page that adds a number to a string and gets away with it fails on the one input nobody tried. Values are HTML-encoded by default, which is where the model parts company with ASP: there, writing a query string value was a cross-site scripting hole. Numbers and dates are written in the invariant culture, because a price written on a machine set to Italian as <code>14,49</code> is a different number to a script that reads the page. A page answers GET and POST on its route, so a form can post back to itself. The response is buffered and written once, which lets a page redirect or change the status after it has written some markup.</p>
+<p>In production the source generator in the Basalt.Razor.Vb package writes the class into your assembly during the build. The route is an attribute on the class, which is why a new page needs no registration, and <code>MapVbPages()</code> finds every page in the entry assembly. Like views, each fragment is wrapped in <code>#ExternalSource</code>, so a compile error is reported against the <code>.vbpage</code> file and line, before deployment.</p>
+<p>In development, <code>MapVbPagesFromDisk</code> installs a catch-all route, because which pages exist is a question about the folder as it is now. A request for <code>/shop/cart</code> compiles <code>Shop/Cart.vbpage</code> with the Visual Basic compiler on the first request and again when the file changes. The old assembly is unloaded, so a morning of edits does not pile up hundreds of them. If a page does not compile, the browser shows a page saying so, with the error, instead of a bare 500. The development mode lives in a separate package, Basalt.Razor.Vb.Hosting, because it carries the Visual Basic compiler, which is tens of megabytes, and a site that compiles at build time should not ship that.</p>
+
+<h2>Platforms and status</h2>
+<p>Pages run on ASP.NET Core on any platform the .NET SDK runs on. The development mode compiles on the machine that runs the site, so the SDK must be present there. Production needs no compiler. The packages are built from source in this repository and are not published. This feature is in progress, and its shape may change. The editor treats <code>.vbpage</code> files as it treats templates, with colouring, completion and diagnostics from the same parser; see <a href="editor-support-for-templates.html">Editor support for templates</a>.</p>
+    </article>
+    <section class="related-block" aria-labelledby="related-title">
+      <h2 id="related-title">Related features</h2>
+      <div class="row g-3">
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="razor-views-in-visual-basic-vbhtml.html"><h3>Razor views in Visual Basic (.vbhtml)</h3><p>MVC and Razor Pages views written in Visual Basic. They compile at build time into classes in your assembly, so there is no first-request delay and no Razor SDK dependency at run time.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="razor-for-visual-basic-packages.html"><h3>Razor for Visual Basic packages</h3><p>Basalt.Razor.Vb (source generator, parser, runtime), Basalt.Razor.Vb.AspNetCore (AddVbViews), Basalt.Razor.Vb.Hosting (.vbpage). They work in Visual Studio, Rider and VS Code without Basalt installed.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="web-project-templates.html"><h3>Web project templates</h3><p>New Solution creates Web API, Web Application, Razor Pages, MVC and Blazor projects in Visual Basic.</p></a></div>
+      <div class="col-md-6 col-xl-4"><a class="card-tile related" href="editor-support-for-templates.html"><h3>Editor support for templates</h3><p>Colouring, completion (including the model&#x27;s members), diagnostics, hover, go to definition, find references and formatting for .vbhtml, .vbrazor and .vbpage, all from the same parser the compiler uses.</p></a></div>
+      </div>
+    </section>
+    <nav class="pager" aria-label="Previous and next features"><a class="pager-link" href="blazor-components-vbrazor.html"><small>&larr; Previous</small><span>Blazor components (.vbrazor)</span></a><a class="pager-link next" href="editor-support-for-templates.html"><small>Next &rarr;</small><span>Editor support for templates</span></a></nav>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <a class="brand" href="../index.html"><img src="../assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+        <p class="mt-3 mb-0">A cross-platform IDE for Visual Basic .NET, built on Avalonia. MIT licensed. Built from source today: there is no installer and no published release yet.</p>
+      </div>
+      <div class="col-6 col-lg-3 offset-lg-1">
+        <h2>Explore</h2>
+        <ul>
+          <li><a href="../index.html">Overview</a></li>
+          <li><a href="../features.html">All features</a></li>
+          <li><a href="../packages.html">Packages and editors</a></li>
+          <li><a href="../index.html#start">Get started</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-lg-3">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/montagnamarco/basalt" rel="noopener">Source repository</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/issues" rel="noopener">Issues</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/blob/master/LICENSE" rel="noopener">MIT licence</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine mb-0">Basalt is named after the rock: cooling lava cracks into hexagonal columns, which is the shape of the logo.</p>
+  </div>
+</footer>
+</body>
+</html>

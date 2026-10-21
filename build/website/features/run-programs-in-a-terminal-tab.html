@@ -1,0 +1,25 @@
+<!-- summary: A console program runs in a Terminal tab named after the project, so Console.ReadLine receives what you type. -->
+<!-- related: hot-reload-for-method-bodies, debug-gt-restart, console-programs-under-the-debugger, integrated-terminal -->
+<p>A console program runs in a Terminal tab named after the project, so <code>Console.ReadLine</code> receives what you type. Programs with a window and web projects keep a redirected run whose output goes to the Output panel.</p>
+<p><strong>Where:</strong> Run &gt; Start Without Debugging (Ctrl+F5), Run &gt; Stop</p>
+<h2>Why a terminal tab</h2>
+<p>A redirected run cannot answer <code>Console.ReadLine</code>: the program's input is not connected to anything you can type into. For a console program that is the whole point of running it, so Basalt starts it on a pseudo-terminal, in a tab of the same Terminal panel that shells use, and the tab *is* the program's console: keystrokes reach the program and its output is drawn there.</p>
+<p>Press <kbd>Ctrl+F5</kbd> (<strong>Run &gt; Start Without Debugging</strong>). The solution is built first, then <code>dotnet run --no-build</code> starts the program. When the program ends the tab stays open and prints <code>[process exited with code N]</code>. <strong>Run &gt; Stop</strong> ends it and everything it started (see below). Closing the tab also ends the program.</p>
+<p><strong>A program that waits for you</strong></p>
+<pre data-lang="vb"><code>Module Program
+    Sub Main()
+        Console.Write("Your name? ")
+        Dim name = Console.ReadLine()
+        Console.WriteLine("Hello, " &amp; name)
+    End Sub
+End Module</code></pre>
+<h2>What counts as a console program</h2>
+<p>A project is a console program when it is an executable on the plain .NET SDK, without Windows Forms, WPF or Avalonia. Basalt reads the project file's properties, not its text (the word <code>WinExe</code> can occur inside a comment), and decides from the SDK, the output type and the packages: a project that references an Avalonia package draws its own window, whatever its output type says. Web, Razor and Blazor projects are executables too but serve pages, so they keep the run they always had. A project that cannot be read is not treated as a console program, so it keeps the redirected run rather than starting in a terminal on a guess.</p>
+<h2>Why dotnet run</h2>
+<p>The program is started with <code>dotnet run --no-build</code> rather than <code>dotnet &lt;dll&gt;</code>, deliberately: only <code>dotnet run</code> applies the project's <code>launchSettings.json</code> (environment variables, command line arguments, application URL). Without it web and Blazor apps start in Production. The caller builds first, so <code>--no-build</code> keeps run from compiling a second time.</p>
+<p>For a Visual Basic project the file is <code>My Project/launchSettings.json</code>, the project's <code>AppDesignerFolder</code>, because that is where <code>dotnet run</code> reads it. Writing it anywhere else would silently be ignored. A file an older Basalt wrote into <code>Properties/launchSettings.json</code> is moved to <code>My Project/</code> when the solution opens or the project runs, unless a file already exists in the new place. The first profile that runs the project is the one used, as with <code>dotnet run</code> without a named profile: it skips IIS Express and Executable profiles. A hand-edited file that no longer parses must not stop the IDE from opening the project. <strong>Project &gt; Properties...</strong> edits the arguments, working directory, environment variables and URL.</p>
+<p>Stop is a request to end, not to interrupt: the process tree is killed, because <code>dotnet run</code> starts the program as a child, and a program that ignores Ctrl+C would otherwise keep running. A tree that changed while it was being ended is not a reason for the Stop command to fail.</p>
+<h2>Programs with a window, and web projects</h2>
+<p>A program with a window has no terminal to type into. It keeps the redirected run: its standard output and error go to the <strong>Output</strong> panel. A web project, started the same way, serves on the address of its profile. <strong>Run &gt; Stop</strong> ends either kind. A second <strong>Start Without Debugging</strong> while the program is running says "The application is already running. Stop it first."; <strong>Debug &gt; Restart</strong> (<a href="debug-gt-restart.html">Debug &gt; Restart</a>) is the way to stop and start again.</p>
+<h2>Limits and status</h2>
+<p>The terminal tab shows text. The ConPTY path that Windows uses for the same thing has not been exercised in the latest verification round; on macOS and Linux the program runs on a pseudo-terminal. Hot Reload applies to these runs; see <a href="hot-reload-for-method-bodies.html">Hot Reload for method bodies</a>.</p>

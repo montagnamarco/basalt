@@ -1,0 +1,29 @@
+<!-- summary: Drive the Windows Forms designer from the keyboard, and know which Edit, Format and Designer menu entries and shortcuts reach it. -->
+<!-- related: windows-forms-designer, layout-tools, menus-components-and-resources, avalonia-designer -->
+
+<h2>What it is</h2>
+<p>If you have used the Visual Studio form designer, your hands already know most of this page. The Basalt designer answers the keyboard the same way: arrows move the selected control, Tab walks the controls, Delete removes one, and Cut, Copy and Paste work on controls rather than on text. Three menus carry the rest: <strong>Edit</strong>, <strong>Format</strong> and <strong>Designer</strong>. The point of the page is to say what each key does on the design surface, and which menu entries reach the designer when it is in front.</p>
+
+<h2>How to use it</h2>
+<p>Click the form or a control once so the surface has focus, then use the keys. These are handled by the Windows Forms design surface itself:</p>
+<ul>
+<li><kbd>Left</kbd>, <kbd>Right</kbd>, <kbd>Up</kbd>, <kbd>Down</kbd> move the selection by one grid step when <em>Snap to grid</em> is on, and by one pixel otherwise. An arrow is always consumed by the surface, so it never hands focus to a neighbouring control by accident.</li>
+<li><kbd>Ctrl</kbd> with an arrow nudges by exactly one pixel whatever the grid.</li>
+<li><kbd>Shift</kbd> with an arrow resizes from the bottom-right corner, one pixel per press: <kbd>Shift+Right</kbd> widens, <kbd>Shift+Left</kbd> narrows.</li>
+<li><kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> select the next or previous control in tab order, wrapping at the ends. From the form itself, Tab selects the first control.</li>
+<li><kbd>Esc</kbd> selects the container of the selected control, then the form (the Designer menu's <em>Select Parent Container</em>).</li>
+<li><kbd>Ctrl+A</kbd> selects the controls placed directly on the form. A control nested in a panel is reached with <kbd>Esc</kbd> or a click.</li>
+<li><kbd>Delete</kbd> removes the selected controls, never the form. <kbd>Backspace</kbd> deliberately does nothing, as in Visual Studio.</li>
+<li><kbd>Ctrl+C</kbd>, <kbd>Ctrl+X</kbd> and <kbd>Ctrl+V</kbd> copy, cut and paste controls with their children. A pasted control gets a fresh unique name (<code>Button1</code> becomes <code>Button2</code>); event handlers are not copied along.</li>
+<li><kbd>Ctrl+Z</kbd> undoes the last designer edit and <kbd>Ctrl+Y</kbd> redoes it. The Edit menu also names <kbd>Ctrl+Shift+Z</kbd> for Redo under the default keyboard scheme and <kbd>Ctrl+Y</kbd> under the Visual Studio scheme.</li>
+<li><kbd>F4</kbd> brings the Properties panel forward; <kbd>F7</kbd> and <kbd>Shift+F7</kbd> switch between code and designer.</li>
+</ul>
+<p>On macOS every Ctrl above is Cmd.</p>
+<p>The <strong>Edit</strong> menu is shared with the code editor, and sends Undo, Redo, Cut, Copy, Paste, Delete and Select All to whichever designer is in front, and to the editor otherwise. The designers keep their own undo history, separate from the editor's. A text box in the Properties panel keeps its own text undo while you type in it, as in Visual Studio. The <strong>Format</strong> menu exists only for the Windows Forms designer; with a code file or the Avalonia designer in front its entries do nothing. Its entries (Align, Make Same Size, spacing, Center in Form, Order, Lock Controls) are described in <a href="layout-tools.html">Layout tools</a>.</p>
+<p>The <strong>Designer</strong> menu is shared by both designers and runs on whichever is in front: Zoom In, Zoom Out, Actual Size, Zoom to Fit, Rulers, Select Parent Container, and the alignment entries (Align Lefts, Rights, Tops, Bottoms, Make Same Width, Make Same Height). Two of these have default keys: <kbd>Ctrl+0</kbd> is Actual Size and <kbd>Ctrl+9</kbd> is Zoom to Fit. Zoom In and Zoom Out have no default key on purpose, because <kbd>Ctrl+-</kbd> and <kbd>Ctrl+Shift+-</kbd> already mean navigate back and forward in the editor; you can bind a key of your own.</p>
+
+<h2>How it works</h2>
+<p>The surface and the menus do not know about each other's internals. A menu entry names a command such as <code>AlignLeft</code> or <code>ToggleRulers</code>, and one routing function decides where it goes: to the Windows Forms designer when that is in front, otherwise to the Avalonia designer or the code editor. That is why one Edit menu works everywhere, and why a key that means "select all text" in the editor means "select all controls" in the designer. Keys that the surface handles itself are caught before Avalonia can use them for focus movement, which is the reason an arrow key never leaves the surface.</p>
+
+<h2>Platforms and status</h2>
+<p>These keys behave the same on Windows, macOS and Linux, with Cmd in place of Ctrl on macOS; verification of the Windows Forms designer on Linux is still in progress. The Avalonia designer shares the Edit and Designer menus but not the Format menu, and has its own selection model; see <a href="avalonia-designer.html">Avalonia designer</a>. For the full picture of the designer, start at <a href="windows-forms-designer.html">Windows Forms designer</a>.</p>

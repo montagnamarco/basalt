@@ -1,0 +1,39 @@
+<!-- summary: Start, continue, step over, into and out, break into a running program and see where it stopped, with the keys Visual Basic developers know. -->
+<!-- related: breakpoints, debugger-panels, exceptions, hot-reload-for-method-bodies -->
+
+<h2>What it is</h2>
+<p>Once a program is paused you move through it a statement at a time and watch what the variables do. Basalt keeps the Visual Basic keys for this: <kbd>F5</kbd> starts debugging and, when the program is already paused, continues it, so one key carries you from a breakpoint to the next. The commands are in the Debug menu, on the toolbar, and in the command palette, where each one can be given a different shortcut.</p>
+
+<table>
+<thead>
+<tr><th>Command</th><th>Key</th></tr>
+</thead>
+<tbody>
+<tr><td>Start Debugging, or Continue</td><td><kbd>F5</kbd></td></tr>
+<tr><td>Step Over</td><td><kbd>F10</kbd></td></tr>
+<tr><td>Step Into</td><td><kbd>F11</kbd></td></tr>
+<tr><td>Step Out</td><td><kbd>Shift+F11</kbd></td></tr>
+<tr><td>Run to Cursor</td><td><kbd>Ctrl+F10</kbd></td></tr>
+<tr><td>Restart</td><td><kbd>Ctrl+Shift+F5</kbd></td></tr>
+<tr><td>Stop Debugging</td><td><kbd>Shift+F5</kbd></td></tr>
+<tr><td>Start Without Debugging (Run menu)</td><td><kbd>Ctrl+F5</kbd></td></tr>
+<tr><td>Break All</td><td>No default key; use the Debug menu or the command palette, or bind one in the keyboard settings</td></tr>
+</tbody>
+</table>
+
+<p>On macOS, <kbd>Ctrl</kbd> in these shortcuts is <kbd>Cmd</kbd>.</p>
+
+<h2>How to use it</h2>
+<p>Press <kbd>F5</kbd> with a startup project selected. Basalt builds the project first, writing a line to the Output panel before the build starts so you know the key was received. If the build fails, the errors are in the Problems panel and nothing is started. If the build succeeds, the program is launched under the debugger, and the bottom strip switches to the debug layout: Call Stack, Variables, Watch, Breakpoints and Immediate. Any of those you already had open, wherever you had put it, is left alone, and when the session ends only the ones the debug layout itself opened are closed again.</p>
+<p>When the program stops, the editor opens the file at that line and marks the line in the margin. Then you choose how to go on. <strong>Step Over</strong> runs the current line and stops at the next one in the same method; whatever the line calls runs without stopping inside it. <strong>Step Into</strong> follows the call and stops on the first line of the called method. <strong>Step Out</strong> runs until the current method returns to its caller. <strong>Run to Cursor</strong> runs to the line the caret is on; see <a href="breakpoints.html">Breakpoints</a> for how it works. If you press <kbd>F10</kbd> and <kbd>F11</kbd> in quick succession, Basalt only marks the line of the stop you are really on, never one the program has already left.</p>
+<p><strong>Break All</strong> stops a program that is running when no breakpoint is in its way, for example a loop that does not end or a program waiting for something. The Debug menu entry is greyed out while there is nothing running to break into. Break All has no default key on purpose: Visual Studio uses <kbd>Ctrl+Alt+Break</kbd>, but the key recorder cannot capture the Break key, so a default would leave a shortcut that nobody could change. Bind a key you can record, or use the menu.</p>
+<p>A program can be stopped by Break All in code that has no source, such as a framework library or the runtime's own thread. Basalt then selects the first frame in the call stack that has a source file, so the editor shows a line you can read, and the panels show something useful rather than nothing.</p>
+<p>Stop Debugging (<kbd>Shift+F5</kbd>) ends the session. Restart (<kbd>Ctrl+Shift+F5</kbd>) stops and starts it again, and works for a plain run as well; <a href="hot-reload-for-method-bodies.html">Hot Reload for method bodies</a> offers it when an edit cannot be applied to a running program.</p>
+
+<h2>How it works</h2>
+<p>The debugger is netcoredbg, driven by Basalt through the Debug Adapter Protocol. Step Over, Step Into and Step Out are the protocol's <code>next</code>, <code>stepIn</code> and <code>stepOut</code> requests, sent for the thread that stopped. Every stop reports why it happened (a breakpoint, a step, an exception or a pause), and Basalt uses that: an exception stop shows the exception, and a pause fetches the thread that is running your program.</p>
+<p>Break All is harder than it looks. The adapter only names a thread of its own once something has stopped, and just after a launch or an attach it can answer the request for the thread list with nothing while it is still reading the program. Basalt therefore asks for the threads itself, and if there is none yet, or the pause is refused because the thread it chose has ended, it tries again every 200 milliseconds, up to 25 times, about five seconds, rather than dropping the request. Early on, a single attempt was lost in about two of every three tries, which is why the retry exists.</p>
+<p>The frames in the call stack are shown the way Visual Basic names them. A frame of an <code>Async</code> method reads <code>ComputeAsync()</code> rather than the compiler's state machine and <code>MoveNext</code>, and parameters read <code>Fail(n As Integer)</code> rather than <code>Fail(Int32 n)</code>.</p>
+
+<h2>Platforms and status</h2>
+<p>Stepping needs netcoredbg, which the setup script installs. If it is not installed, <kbd>F5</kbd> runs the program without the debugger instead of failing. The shortcuts above are the Windows names; on macOS, read <kbd>Ctrl</kbd> as <kbd>Cmd</kbd>. Start Without Debugging runs a program without the debugger, and that is the run that offers Hot Reload for method bodies. Linux verification is still in progress.</p>

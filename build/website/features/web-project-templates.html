@@ -1,0 +1,40 @@
+<!-- summary: New Solution creates Visual Basic Web API, web application, Razor Pages, MVC and Blazor projects, and dotnet new has the same set plus a .vbpage site. -->
+<!-- related: basalt-templates, razor-views-in-visual-basic-vbhtml, blazor-components-vbrazor, vbpage-pages -->
+
+<h2>What it is</h2>
+<p>The templates that ship with the .NET SDK for ASP.NET Core are written in C#, and asking for a Visual Basic one finds nothing. A Visual Basic developer who wants an MVC site with <code>.vbhtml</code> views must otherwise assemble the project by hand: the right SDK, the source generator, the files that tell the build which templates to compile, and the one line that registers the views. Basalt provides the starting points in two forms. The New Solution dialog in the IDE creates five kinds of web project, and the <code>Basalt.Templates</code> package, described in <a href="basalt-templates.html">Basalt templates</a>, offers the same shapes to <code>dotnet new</code> in any terminal.</p>
+
+<h2>How to use it</h2>
+<p>In the IDE, choose New Solution, pick a project in the Web category and name it. The dialog offers five:</p>
+<table>
+<thead>
+<tr><th>Template</th><th>What the dialog says it is</th></tr>
+</thead>
+<tbody>
+<tr><td>ASP.NET Core Web API</td><td>HTTP service with JSON endpoints.</td></tr>
+<tr><td>Web Application</td><td>Minimal web application serving one page.</td></tr>
+<tr><td>Razor Pages</td><td>Web application with page-based Razor views.</td></tr>
+<tr><td>MVC</td><td>Web application with controllers and views.</td></tr>
+<tr><td>Blazor</td><td>Interactive web UI built from Razor components.</td></tr>
+</tbody>
+</table>
+<p>The solution is created, the project opens, and Run builds and starts it with <code>dotnet run</code> like any other project. The Web API project is a minimal API with one <code>/weatherforecast</code> endpoint and a <code>WeatherForecast</code> class, and the Web Application serves one page from a single <code>MapGet</code>. The Razor Pages and MVC projects contain <code>.vbhtml</code> files and register them in <code>Program.vb</code>, beside the usual call:</p>
+<pre data-lang="vb"><code>builder.Services.AddControllersWithViews()
+builder.Services.AddVbViews()</code></pre>
+<p>The Blazor project holds a <code>.vbrazor</code> component with a <code>@Page</code> route and a counter, mapped by <code>MapRazorComponents</code>. The dialog does not ask where Blazor runs. That choice exists only in the <code>dotnet new</code> template, which takes <code>--interactivity None</code>, <code>Server</code>, <code>WebAssembly</code> or <code>Auto</code>, with Server the default; the <code>WebAssembly</code> and <code>Auto</code> choices add a second Visual Basic project, <code>MyApp.Client</code>, which holds the counter and is compiled for the browser.</p>
+<p>From a terminal, once the template package is installed, the short names are the ones the C# templates use and <code>-lang VB</code> selects the Visual Basic one:</p>
+<pre data-lang="sh"><code>dotnet new mvc -lang VB -o MySite
+dotnet new webapp -lang VB -o MyPages
+dotnet new webapi -lang VB -o MyApi
+dotnet new web -lang VB -o MyEmpty
+dotnet new blazor -lang VB --interactivity Auto -o MyApp
+dotnet new vbpages -o MyPageSite</code></pre>
+<p>The last one has no C# sibling, so it needs no language flag: it creates a site of <a href="vbpage-pages.html">.vbpage pages</a> with an index and an about page.</p>
+
+<h2>How it works</h2>
+<p>The templates are plain Visual Basic projects on .NET 10 with nothing hidden in them, so what they create can be read and changed like any other project. The difference between the two forms is how the project reaches the Razor generator. The <code>dotnet new</code> templates reference the NuGet packages <code>Basalt.Razor.Vb</code> and <code>Basalt.Razor.Vb.AspNetCore</code>, which carry the source generator and the MSBuild files that hand the project's <code>.vbhtml</code> files to the compiler. The projects the IDE writes use project references to the generator's source in the checkout the IDE was built from, held in one property, <code>RazorVbPath</code>, so the paths are easy to retarget if the project moves. They also list the template folders as <code>AdditionalFiles</code> themselves, because the package's own props are imported only for a package reference.</p>
+<p>The MVC project has <code>Views/Home/Index.vbhtml</code>, <code>Privacy.vbhtml</code>, a shared layout, an error view, and <code>_ViewStart</code> and <code>_ViewImports</code> files, the same layout a C# MVC project has. Razor Pages has its pages under <code>Pages</code>, with a shared folder and an error page whose model is written in an ordinary <code>.vb</code> file. In every case the views are compiled into classes in your assembly during the build, and an error in one is reported against the template's own line; see <a href="razor-views-in-visual-basic-vbhtml.html">Razor views in Visual Basic</a>.</p>
+<p>The Blazor project needs the SDK to serve the framework's script, and a Visual Basic project does not get it for free: the SDK switches the web assets on by itself only for projects with <code>.razor</code> files. The template therefore sets <code>RequiresAspNetWebAssets</code>, or <code>_framework/blazor.web.js</code> would be a 404 and no component would be interactive. The <code>.Client</code> project's <code>Program.vb</code> starts its host without awaiting it, because Visual Basic has no <code>Async Main</code> and in the browser the runtime stays alive after <code>Main</code> returns.</p>
+
+<h2>Platforms and status</h2>
+<p>The templates build on any platform the .NET SDK runs on, and the IDE creates the same projects on macOS, Windows and Linux. The NuGet packages are built from source with <code>build/pack.sh</code> and are not published, so the <code>dotnet new</code> templates need those packages from a local feed before they restore. The IDE-written projects do not, because they point at the checkout. Rider's own New Solution dialog reads its web templates from its bundled SDK, so Visual Basic does not appear there; <code>dotnet new</code> in a terminal works and the project opens and builds in Rider normally. Linux verification is still in progress.</p>

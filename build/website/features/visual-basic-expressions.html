@@ -1,0 +1,43 @@
+<!-- summary: Type Visual Basic in Watch, hover tips and the Immediate window; Basalt translates it for the debugger, so Mod, Not, Me and indexing work. -->
+<!-- related: debugger-panels, immediate-window, visual-basic-display, breakpoints -->
+
+<h2>What it is</h2>
+<p>The debugger Basalt uses, netcoredbg, evaluates C# expressions whatever language the program is written in. A Visual Basic developer who types <code>total Mod 4</code>, <code>Not found</code> or <code>Me.Name</code> into a watch would get &ldquo;not available&rdquo;, and <code>i = 4</code> would be read as an assignment. Basalt closes that gap: expressions typed in the Watch panel, in the value tip shown when you hover over a name, and in the Immediate window are written in Visual Basic, and are translated into what the debugger understands before they are sent.</p>
+
+<h2>How to use it</h2>
+<p>You do nothing special: write the expression the way you would write it in the editor. Suppose the program is stopped inside this code:</p>
+<pre data-lang="vb"><code>Dim numbers() As Integer = {4, 8, 15}
+Dim total = 0
+For Each n In numbers
+    total += n
+Next
+Dim found As Boolean = total &gt; 20</code></pre>
+<p>Each of these evaluates in Watch or in the Immediate window: <code>total Mod 4</code>, <code>numbers(1)</code>, <code>numbers.Length</code>, <code>Not found</code>, <code>total / 2</code> (which is a Double in Visual Basic, as it is here), <code>total \ 2</code>, <code>"Sum: " &amp; total</code>, <code>CInt(total / 2)</code>, <code>If(found, "big", "small")</code> and <code>Me.Name</code> inside a class that has a <code>Name</code> property. A bare variable name is read straight from the frame's locals, ignoring case as Visual Basic does, which also makes it work inside <code>Async</code> and <code>Iterator</code> methods, where the compiler hides locals in a state machine.</p>
+<p>Some Visual Basic text has two meanings that only the running program can tell apart. <code>numbers(1)</code> is an index into an array or a call to a function named <code>numbers</code>; <code>Not x</code> negates a Boolean or complements an Integer. Basalt does not guess. It writes each reading down, the likelier first, sends them in turn and shows the first the debugger accepts.</p>
+
+<h2>How it works</h2>
+<p>The text is parsed with the Visual Basic parser from Roslyn, not matched with patterns, and each node of the tree is written out as C#. That is why precedence comes out right: the translator puts parentheses around every operand, since Visual Basic and C# rank operators differently (<code>Not a = b</code> means <code>Not (a = b)</code>). The result is a short list of candidates, at most eight, because each one costs a round trip to the debugger. Candidates that only read are tried before candidates that call something, and once a candidate that calls something has been refused, no later one is sent, because it might run the same call twice.</p>
+<p>The forms written are the ones netcoredbg 3.2.0 was measured to accept. It has no casts, no <code>== null</code> and cannot always read a property such as a string's <code>Length</code>, so the translator works around these:</p>
+<table>
+<thead>
+<tr><th>Visual Basic</th><th>Sent to the debugger</th></tr>
+</thead>
+<tbody>
+<tr><td><code>total Mod 4</code></td><td><code>total % 4</code></td></tr>
+<tr><td><code>a / b</code>, <code>a \ b</code></td><td><code>1.0 * a / b</code> (a Double), a division of whole numbers</td></tr>
+<tr><td><code>"x" &amp; n</code></td><td>a string concatenation that works whatever the operands are</td></tr>
+<tr><td><code>Me.Name</code></td><td><code>this.Name</code>, then <code>this.get_Name()</code></td></tr>
+<tr><td><code>numbers(1)</code></td><td><code>numbers[1]</code>, then <code>numbers(1)</code></td></tr>
+<tr><td><code>Not found</code></td><td><code>!found</code>, then <code>~found</code></td></tr>
+<tr><td><code>x Is Nothing</code></td><td><code>x == null</code>, then <code>System.Object.ReferenceEquals(x, null)</code>, then <code>System.Object.Equals(x, null)</code></td></tr>
+<tr><td><code>CInt(x)</code>, <code>CStr(x)</code> and the other conversions</td><td>the matching <code>System.Convert</code> call</td></tr>
+<tr><td><code>If(c, a, b)</code>, <code>If(a, b)</code></td><td><code>(c ? a : b)</code>, <code>(a ?? b)</code></td></tr>
+<tr><td><code>DirectCast(x, T)</code></td><td>the operand alone</td></tr>
+<tr><td><code>Len(s)</code></td><td><code>s.get_Length()</code>, then <code>s.Length</code></td></tr>
+</tbody>
+</table>
+<p>A C# keyword used as a variable name, such as <code>string</code> or <code>base</code>, is escaped with <code>@</code>, and <code>Me</code> and <code>MyBase</code> become <code>this</code> and <code>base</code>. Visual Basic string literals are rewritten with C# escapes, so <code>"C:\temp"</code> keeps its backslash.</p>
+<p>Whatever the translator cannot read is sent as typed. That covers text the Visual Basic parser does not accept as a whole, and syntax with no form the evaluator understands. C# typed by someone used to it therefore keeps working, and the evaluator reports its own error for the rest. Breakpoint conditions use a simpler translator that rewrites only the comparisons and logical keywords people usually put there (<code>=</code>, <code>&lt;&gt;</code>, <code>AndAlso</code>, <code>OrElse</code>, <code>Not</code>, <code>Mod</code>, <code>Is</code>, <code>IsNot</code>, <code>Nothing</code>); see <a href="breakpoints.html">Breakpoints</a>. Values that come back are then spelled the Visual Basic way, as described under <a href="visual-basic-display.html">Visual Basic display</a>.</p>
+
+<h2>Platforms and status</h2>
+<p>The translation covers what the evaluator can express. These are not translated: <code>TypeOf x Is T</code>, <code>TryCast</code>, lambdas and LINQ queries, object creation with <code>New</code>, expressions that start with a dot inside a <code>With</code> block, date literals, and calls with named arguments. They are sent as typed and normally come back as an error from the debugger. When the debugger refuses an expression, the watch shows <code>&lt;not available&gt;</code>. One difference remains between Visual Basic and the converted form: <code>CInt(flag)</code> on a Boolean variable cannot be told from the syntax alone, so only the literals <code>True</code> and <code>False</code> follow Visual Basic's rule that <code>True</code> converts to -1. All of this needs netcoredbg, which the setup script installs. Linux verification is still in progress.</p>

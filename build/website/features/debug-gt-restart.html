@@ -1,0 +1,11 @@
+<!-- summary: Debug > Restart stops what is running and starts it again the same way, after a rebuild. It restarts a plain run as well as a debug session. -->
+<!-- related: hot-reload-for-method-bodies, run-programs-in-a-terminal-tab, stepping-and-break-all -->
+<p>Debug &gt; Restart stops what is running and starts it again the same way, after a rebuild. It restarts a plain run as well as a debug session.</p>
+<p><strong>Where:</strong> Debug &gt; Restart</p>
+<h2>What it does</h2>
+<p>Press <kbd>Ctrl+Shift+F5</kbd> (Visual Studio's key) or choose <strong>Debug &gt; Restart</strong>. If a debug session is running, Basalt stops it and starts debugging again, so the build is repeated first. If a program started without debugging is running, it is stopped and run again without the debugger. Breakpoints and watches belong to the IDE and not to the session, so the new session has them.</p>
+<p>This is also the way out when <a href="hot-reload-for-method-bodies.html">Hot Reload</a> reports that an edit needs the program restarted: the message points to Debug &gt; Restart.</p>
+<h2>Details worth knowing</h2>
+<ul><li>A run without debugging is started again only once the old process has really ended. Killing a process returns before it is gone, and a console program in a Terminal tab reports its end later still, so the restart waits for it (with a limit) instead of reporting "already running" for a program it has just stopped. If it does not end in time, the status bar says "The application did not stop, so it was not started again."</li><li>With nothing running, the status bar says "Nothing is running to restart."</li><li>An <strong>attached process</strong> and a <strong>debugged test</strong> are refused: "An attached process or a debugged test cannot be restarted. Stop it and start it again." They were not started by F5, and starting the startup project in their place would restart something other than what is being debugged.</li></ul>
+<h2>Limits and status</h2>
+<p>Restart rebuilds the solution's startup project as Start Debugging and Start Without Debugging do; it does not keep the old program's state.</p>

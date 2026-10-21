@@ -1,0 +1,57 @@
+<!-- summary: Plugins are assemblies loaded at startup that add commands and toolbox controls; install tooling and version checks do not exist yet. -->
+<!-- related: command-palette-and-layout, keyboard-schemes, avalonia-designer, problems-and-output -->
+
+<h2>What it is</h2>
+<p>Every team has a task the IDE does not know about: a command that regenerates a data layer, a control that should be one drag away in the designer, a message that should land in the Output panel when a script finishes. A plugin is a way to add that without changing Basalt itself. It is a .NET assembly that the IDE loads when it starts, and that is handed a small object, the plugin host, through which it can contribute to the IDE.</p>
+<p>Plugins are <strong>in progress</strong>. The interface and the loader exist and are exercised by tests, but there is no screen that lists, installs or removes plugins, and the host offers only three calls. This page describes what is there today, so that you can judge whether it is enough for what you want.</p>
+
+<h2>What a plugin can do</h2>
+<p>The host gives a plugin exactly three things. <code>AddCommand</code> registers a command with an id, a title and an action to run. <code>AddToolboxItem</code> adds a control to the toolbox of the Avalonia designer, given a display name, an element name, a category and the XAML to insert. <code>Write</code> writes a line to the Output panel, prefixed with <code>[plugin]</code>. A plugin cannot reach the IDE's windows or internal objects, on purpose: the host is a deliberately small surface that can stay stable across versions. It cannot add a menu, a panel, a language or a theme.</p>
+
+<h2>Example</h2>
+<p>The repository contains a sample plugin written in Visual Basic, in <code>samples/Basalt.Sample.Plugin</code>. It is the whole of what a plugin can do today, in the order it happens:</p>
+<pre data-lang="vb"><code>Imports Basalt.Extensibility
+
+Public Class SamplePlugin
+    Implements IPlugin
+
+    Public Sub Initialize(host As IPluginHost) Implements IPlugin.Initialize
+        host.AddCommand(
+            "sample.hello",
+            "Sample: say hello",
+            Sub() host.Write("Hello from the sample plugin."))
+
+        host.AddToolboxItem(
+            "Sample Banner",
+            "Border",
+            "Common",
+            "&lt;Border Background=""Gold"" Padding=""8"" /&gt;")
+
+        host.Write("Sample plugin loaded.")
+    End Sub
+End Class</code></pre>
+<p>The project references <code>Basalt.Extensibility</code> without copying it to the output, because the IDE already has that assembly and a plugin carrying its own copy would implement a different <code>IPlugin</code> from the one the loader looks for. Its <code>RootNamespace</code> is left empty for a related reason: Visual Basic would otherwise prefix the namespace onto every type name.</p>
+
+<h2>How to use it</h2>
+<p>Build the plugin project, then create a folder for it under <code>plugins</code> in the <code>.basalt</code> folder of your user profile, so <code>~/.basalt/plugins/sample</code>, one folder per plugin. Copy the built assembly and a manifest named <code>plugin.json</code> into it. The manifest names the plugin and the assembly to load, relative to the folder:</p>
+<pre data-lang="xml"><code>{
+  "name": "Sample Plugin",
+  "version": "1.0.0",
+  "description": "Adds a command and a toolbox control.",
+  "author": "Basalt",
+  "assembly": "Basalt.Sample.Plugin.dll"
+}</code></pre>
+<p>Restart Basalt; plugins are read only at startup. When it has finished building its window, the IDE writes <code>[plugin] 1 loaded.</code> to the Output panel, or for one that failed, <code>[plugin] Sample Plugin did not load:</code> followed by the reason, such as a missing manifest, a missing assembly, or an assembly with no class that implements <code>IPlugin</code>. The IDE starts either way. A plugin's commands appear in the command palette, which you open with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, in the Tools category; choosing one runs the action. A toolbox control appears in the designer's toolbox, so it matters only when you work on an Avalonia form.</p>
+
+<h2>How it works</h2>
+<p>The loader goes through the subfolders of the plugin folder in name order. For each it reads the manifest, loads the assembly into an <code>AssemblyLoadContext</code> of its own, finds the first non-abstract class that implements <code>IPlugin</code>, creates it and calls <code>Initialize</code>. A context per plugin means two plugins can depend on different versions of the same library. Assemblies whose names begin with <code>Basalt.</code> or <code>Avalonia</code> are deliberately shared with the IDE, so that the interfaces are the same types on both sides. Anything a plugin throws while loading is caught and reported, and a plugin that holds no <code>IPlugin</code> has its context unloaded at once, so Windows does not keep its file locked. Plugins are loaded last, so the registry and the toolbox they add to already exist.</p>
+<p>The folder can be moved with the <code>BASALT_PLUGINS</code> environment variable, which is how the tests keep their plugins apart from yours.</p>
+
+<h2>Platforms and status</h2>
+<p>The host runs on Windows, macOS and Linux. Known limits today:</p>
+<ul>
+<li>The manifest has a <code>requiresHost</code> field for the lowest IDE version a plugin needs, but nothing reads it, so a plugin that needs a newer host is not detected before it runs.</li>
+<li>There is no list of installed plugins and no screen to manage them, no unloading, and no way to install one from the IDE; you copy files and restart.</li>
+<li>Plugin commands are not shown in the Keyboard page of Settings, so you cannot bind a key there. A shortcut written by command id into the <code>Shortcuts</code> section of <code>settings.json</code> is honoured.</li>
+<li>A plugin's <code>Initialize</code> runs on the interface thread while the window starts, so a slow plugin delays startup.</li>
+</ul>

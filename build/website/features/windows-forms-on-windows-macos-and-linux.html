@@ -1,0 +1,41 @@
+<!-- summary: Run Windows Forms applications on Windows, macOS and Linux: Basalt.Forms re-implements System.Windows.Forms over Avalonia and SkiaSharp. -->
+<!-- related: windows-forms-designer, basalt-winforms-and-basalt-drawing, layout-tools, designer-keyboard-and-menus -->
+
+<h2>What it is</h2>
+<p>Windows Forms is the user interface library that most Visual Basic programmers learned on, and it has always been tied to Windows: the controls are thin wrappers over the Win32 windows of the operating system. A Visual Basic form built on a Mac or on Linux cannot run, and a Windows Forms project from Visual Studio is refused by the .NET SDK there with a message about the Windows-only target framework.</p>
+<p>Basalt removes that restriction by providing its own implementation of the library. Its project <code>Basalt.Forms</code> re-implements the public <code>System.Windows.Forms</code> API on top of Avalonia and SkiaSharp. The operating system contributes only what a window needs from it: the window itself, keyboard and mouse input, the clipboard and the screens. Every control is drawn by Basalt.Forms, and every control behaves the same way on all three systems. The same form, the same <code>Form1.Designer.vb</code>, the same <code>.resx</code> files run on Windows, macOS and Linux.</p>
+
+<h2>How to use it</h2>
+<p>For a project of your own, reference the <code>Basalt.WinForms</code> package from a plain <code>net10.0</code> project, with no <code>-windows</code> suffix on the target framework, and build as usual:</p>
+<pre data-lang="xml"><code>&lt;Project Sdk="Microsoft.NET.Sdk"&gt;
+  &lt;PropertyGroup&gt;
+    &lt;OutputType&gt;WinExe&lt;/OutputType&gt;
+    &lt;TargetFramework&gt;net10.0&lt;/TargetFramework&gt;
+  &lt;/PropertyGroup&gt;
+  &lt;ItemGroup&gt;
+    &lt;PackageReference Include="Basalt.WinForms" Version="0.1.0" /&gt;
+  &lt;/ItemGroup&gt;
+&lt;/Project&gt;</code></pre>
+<pre data-lang="vb"><code>Imports System.Windows.Forms
+
+Public Class MainForm
+    Inherits Form
+
+    Public Sub New()
+        Text = "Hello"
+        Dim button As New Button With {.Text = "Click me", .Left = 20, .Top = 20}
+        AddHandler button.Click, Sub() MessageBox.Show("Hello from Basalt.WinForms")
+        Controls.Add(button)
+    End Sub
+End Class</code></pre>
+<p>Start it the way a Windows Forms program always starts, with <code>Application.Run(New MainForm())</code>. Designer files and resources made by Visual Studio work as they are, and the Visual Basic <code>My</code> namespace and <code>MsgBox</code> are part of it. In the IDE the New Solution dialog and Add New Item offer Windows Forms templates, and the form designer opens the <code>.vb</code> and <code>.Designer.vb</code> pair; see <a href="windows-forms-designer.html">Windows Forms designer</a>.</p>
+<p>An existing Visual Studio project needs no changes either. When a project sets <code>UseWindowsForms</code> or targets a framework such as <code>net6.0-windows</code>, and the IDE is running on macOS or Linux, the IDE retargets it while it builds, and the project file on disk is not touched. The build is told, through properties passed on the command line, to use <code>net10.0</code> and Basalt.Forms, and to drop the Windows-only <code>System.Drawing.Common</code> package that would otherwise make every <code>System.Drawing</code> type ambiguous. Its output goes to <code>bin/basalt</code> and <code>obj/basalt</code>, so these builds do not mix with the ones Visual Studio makes. On Windows nothing is retargeted, and the real Windows Forms is used.</p>
+
+<h2>How it works</h2>
+<p>The assemblies carry Microsoft's own names: <code>System.Windows.Forms</code>, <code>System.Windows.Forms.Primitives</code>, <code>Microsoft.VisualBasic.Forms</code>, <code>System.Windows.Extensions</code> and <code>Accessibility</code>. This matters because a compiled Windows Forms library binds by simple name, so a third-party control library built against the real assemblies finds the Basalt ones without being rebuilt. The package reproduces the public surface and adds none of its own; the tests in the repository compare the surface of each assembly against a reference list of the original API, and keep a list of the members still missing.</p>
+<p>All five assemblies are shipped in the one <code>Basalt.WinForms</code> package, together with the Avalonia packages they need. <code>Basalt.Drawing</code>, which provides <code>System.Drawing</code> on SkiaSharp, is a package of its own so that a console program can draw without taking a user interface toolkit; see <a href="basalt-winforms-and-basalt-drawing.html">Basalt.WinForms and Basalt.Drawing</a>. Because the designer previews a form with this same library, a form looks in the designer as it does when it runs.</p>
+
+<h2>Platforms and status</h2>
+<p>Supported on Windows, macOS and Linux: the controls, layout and docking, data binding, dialogs, the clipboard, drag and drop, resources, and the Visual Basic <code>My</code> and <code>MsgBox</code> layer.</p>
+<p>Not supported is the Win32 API itself. That covers native window handles, <code>WndProc</code> and <code>DefWndProc</code>, <code>CreateParams</code>, P/Invoke that needs an <code>HWND</code>, ActiveX and COM controls, and the Internet Explorer based <code>WebBrowser</code>. Code that depends on these has to be ported; code that stays inside the public Windows Forms API does not.</p>
+<p>Verification on Linux is still in progress, so treat Linux as a platform under test. Printing renders each job as a PDF and sends it to CUPS on macOS and Linux or to the Windows spooler; it has not yet been proved on real printers on every system. The retargeting looks only at the project file and the projects it references: a <code>UseWindowsForms</code> that comes only from a <code>Directory.Build.props</code> is not seen. No XML documentation ships with the package yet, and the packages are not published: they are built from source with <code>build/pack.sh</code>.</p>

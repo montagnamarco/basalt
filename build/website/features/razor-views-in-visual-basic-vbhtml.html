@@ -1,0 +1,36 @@
+<!-- summary: MVC and Razor Pages views in Visual Basic, compiled into classes in your assembly at build time, with breakpoints and errors kept on template lines. -->
+<!-- related: blazor-components-vbrazor, razor-for-visual-basic-packages, editor-support-for-templates, web-project-templates -->
+
+<h2>What it is</h2>
+<p>ASP.NET Core can serve Visual Basic for everything except one thing. Minimal APIs run, Web API controllers run, and MVC controllers run right up to the moment one returns <code>View()</code>. The Razor engine then looks for <code>Index.cshtml</code>, and a view written in Visual Basic sits unread beside it. The file type, <code>.vbhtml</code>, existed in classic ASP.NET and was never carried over to ASP.NET Core, whose Razor compiler emits C# and nothing else.</p>
+<p>A <code>.vbhtml</code> file is a Razor view with Visual Basic in the places where a <code>.cshtml</code> has C#. It can be an MVC view used by a controller, or a Razor Page with its own route. A source generator, shipped in the Basalt.Razor.Vb package, turns each template into a Visual Basic class in your own assembly while the project builds. The views are then ordinary compiled classes: nothing is parsed or compiled when the first request arrives, and a site can mix <code>.vbhtml</code> and <code>.cshtml</code> files. Where both exist for a view, the Visual Basic one is found first, so a site can be ported one view at a time.</p>
+
+<h2>How to use it</h2>
+<p>Reference the packages (or start from a <a href="web-project-templates.html">web project template</a>, which does it for you) and register the views once, in <code>Program.vb</code>, beside the usual MVC call:</p>
+<pre data-lang="vb"><code>builder.Services.AddControllersWithViews()
+builder.Services.AddVbViews()</code></pre>
+<p>That one call is the whole setup. It teaches the view engine to look for <code>.vbhtml</code> as well as <code>.cshtml</code>, and registers the assembly that holds the generated views. A view for MVC lives in <code>Views</code>, as it would in C#, and starts with its directives. This is a view from the sample site in the repository:</p>
+<pre data-lang="razor"><code>@Inject Basalt.Sample.Mvc.Services.IGreeter Greeter
+@ModelType Customer
+&lt;h1&gt;Hello @Model.Name&lt;/h1&gt;
+&lt;p&gt;@Greeter.Greet()&lt;/p&gt;
+@Await Html.PartialAsync("_Badge")
+&lt;a asp-controller="Admin" asp-action="Index"&gt;helper link&lt;/a&gt;
+@If Model.Orders &gt; 2 Then
+    &lt;p class="vip"&gt;VIP customer&lt;/p&gt;
+End If
+@Section Footer
+    &lt;span&gt;page footer&lt;/span&gt;
+End Section</code></pre>
+<p>Expressions start with <code>@</code> and are HTML-encoded. Statements use Visual Basic's own block syntax: <code>@If &hellip; Then</code> ends with <code>End If</code>, <code>@For Each</code> with <code>Next</code>, and <code>@While</code>, <code>@Select Case</code> and <code>@Code &hellip; End Code</code> blocks work the same way, with <code>@Functions &hellip; End Functions</code> for members of the view's class. The other directives are <code>@Imports</code>, <code>@Inherits</code>, <code>@Implements</code>, <code>@Attribute</code>, <code>@Namespace</code>, <code>@Layout</code> and <code>@Section</code>. Layouts, <code>_ViewStart</code> and <code>_ViewImports</code> files work as in C#; a layout is chosen with <code>Layout = "_Layout"</code> inside an <code>@Code</code> block, and calls that return a task are written with <code>@Await</code>, as in <code>@Await Html.PartialAsync(...)</code>. Tag helpers work when you add <code>@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers</code> to <code>_ViewImports.vbhtml</code>, and so do tag helpers you write yourself. View component tags of the form <code>&lt;vc:name&gt;</code> are not supported yet; invoke a component with <code>@Await Component.InvokeAsync(...)</code>.</p>
+<p>A Razor Page starts with <code>@Page</code> and names its page model, which you write in an ordinary <code>.vb</code> file. The page and its model are served by the Razor Pages host, not by a controller:</p>
+<pre data-lang="razor"><code>@Page
+@ModelType Basalt.Sample.Mvc.Pages.CounterModel
+&lt;h1&gt;Total: @Model.Total&lt;/h1&gt;</code></pre>
+
+<h2>How it works</h2>
+<p>An MVC view becomes a <code>Partial Public Class</code> that inherits <code>Microsoft.AspNetCore.Mvc.Razor.RazorPage(Of TModel)</code>, generic in the model even when the view declares none (the model is then <code>Object</code>). Its markup and code are written into an <code>ExecuteAsync</code> that ASP.NET Core awaits. The class is named after the file and placed in a namespace that follows the folder. The generator also writes an assembly-level <code>RazorCompiledItem</code> attribute that names the class and its path, the same attribute a C# view gets, so MVC's own view factory finds the view by path and nothing is forked. A Razor Page derives from <code>Microsoft.AspNetCore.Mvc.RazorPages.Page</code> instead, which is a different, non-generic class; its identifier and the route template from <code>@Page</code> are written as <code>RazorCompiledItemMetadata</code> on the class. The generator writes the shape each host needs, because the wrong one either fails to compile or compiles into a page that is never routed to, a 404 with nothing in the log. If the project does not reference ASP.NET Core at all, the generator writes a standalone view class that you render yourself, which suits mail bodies and reports.</p>
+<p>The template is tied to its generated code by an <code>#ExternalSource</code> directive around every Visual Basic fragment and by a source map that the editor uses. The Visual Basic compiler honours these directives in two ways. It reports a compile error in a view against the template's path and line, not against generated code you never wrote, and it records the template as the source file in the portable PDB, so a breakpoint set on a template line binds there and stops while the view renders, with the block's variables readable. A SHA-256 checksum of the template is recorded too, so the debugger can tell the file it opens from an edited copy. The mapping is by line, not by column: Visual Basic has no column-accurate form of the directive. The mapping is checked by tests that compile the generated code, read the PDB and compare every line with the template, and another test drives netcoredbg to a breakpoint in a view. See <a href="breakpoints.html">Breakpoints</a>.</p>
+
+<h2>Platforms and status</h2>
+<p>The views build on any platform the .NET SDK runs on, and need .NET 10. Breakpoints in views need netcoredbg, which the setup script installs. The packages (Basalt.Razor.Vb, Basalt.Razor.Vb.AspNetCore) are built from source in this repository and are not published. The editor's help for templates, including the generated code behind a view, is covered under <a href="editor-support-for-templates.html">Editor support for templates</a>. Linux verification is still in progress.</p>

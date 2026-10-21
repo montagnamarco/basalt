@@ -1,0 +1,32 @@
+<!-- summary: Format Document, Format Selection, and formatting on save, all by Roslyn's own formatter plus the keyword casing it leaves alone. -->
+<!-- related: typing-that-behaves-like-visual-basic, snippets, editor-support-for-templates -->
+<p>Format Document, Format Selection, and formatting on save, all by Roslyn's own formatter plus the keyword casing it leaves alone. A file does not change shape depending on which tool last touched it.</p>
+<p><strong>Where:</strong> Edit &gt; Format Document; Settings &gt; Editor &gt; Format when saving</p>
+<h2>Using it</h2>
+<p><strong>Edit &gt; Format Document</strong> formats the whole file. The key is <kbd>Ctrl+K</kbd>, <kbd>Ctrl+D</kbd> in the Basalt and Visual Studio schemes (two-key shortcuts run, and the status bar says the IDE is waiting for the second key) and <kbd>Ctrl+Shift+I</kbd> in the Visual Studio Code scheme. <strong>Format Selection</strong> works on the selection and has no default key; it is in the editor's context menu and the command palette.</p>
+<p><strong>Format when saving</strong> is on by default and can be switched off in <strong>Settings &gt; Editor</strong>. The editor also tidies code while you type; see <a href="typing-that-behaves-like-visual-basic.html">Typing that behaves like Visual Basic</a>.</p>
+<h2>What is formatted</h2>
+<p>Spacing, indentation and block layout come from Roslyn's formatter, with the rules of the project that owns the document, the same engine Visual Studio uses. Keyword casing is a whole-document rule that the formatter itself never applies, so Format Document runs Basalt's casing pass too: <code>dim x as integer</code> becomes <code>Dim x As Integer</code>. A selection is formatted as the formatter lays it out, without the casing pass.</p>
+<p>Whole documents also get the lambda layout Visual Studio uses: a multi-line lambda's body is one level deeper than the line holding the header and its <code>End Sub</code> or <code>End Function</code> sits under that header. Roslyn's own layout would put the body under the <code>Sub</code> keyword; Basalt rebases it, and the typing path uses the same rule so nothing moves twice.</p>
+<p><strong>Before and after Format Document</strong></p>
+<pre data-lang="vb"><code>' before
+Dim handler = Sub(sender As Object, e As EventArgs)
+                  Console.WriteLine( "clicked" )
+              End Sub
+if count&gt;0 then
+Console.WriteLine(count)
+end if
+
+' after
+Dim handler = Sub(sender As Object, e As EventArgs)
+    Console.WriteLine("clicked")
+End Sub
+If count &gt; 0 Then
+    Console.WriteLine(count)
+End If</code></pre>
+<h2>Under the hood</h2>
+<p>Formatting runs against a throwaway in-memory project, which keeps it usable for files that belong to no project. Each call uses a fresh project id, because reusing one would accumulate documents in the workspace for the lifetime of the IDE. Parsing and formatting run off the interface thread.</p>
+<p>Visual Basic closes blocks with keywords, not punctuation, so there is no single character whose typing should trigger formatting (as <code>}</code> does in C#). Instead a line is re-indented when the caret leaves it, and only the changes that land on that line are applied: a wider span lets the formatter see the enclosing block, but re-indenting the lines above would undo formatting the author chose deliberately.</p>
+<p>For Razor templates the Visual Basic parts are formatted and the markup is left exactly as written: where a tag breaks and how attributes wrap are opinions people hold strongly.</p>
+<h2>Limits and status</h2>
+<p>Formatting applies to Visual Basic and to the Visual Basic inside Razor templates. There are no style options beyond indentation size and tabs versus spaces in Settings &gt; Editor, because the rules belong to Roslyn.</p>

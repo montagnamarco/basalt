@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basalt | A cross-platform IDE for Visual Basic .NET</title>
+<meta name="description" content="Basalt is an IDE for Visual Basic .NET that runs on Windows, macOS and Linux. Roslyn IntelliSense, real MSBuild, a debugger, WinForms and Avalonia designers, Razor and Blazor in Visual Basic. MIT licensed, built on Avalonia.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Basalt | A cross-platform IDE for Visual Basic .NET">
+<meta property="og:description" content="Basalt is an IDE for Visual Basic .NET that runs on Windows, macOS and Linux. Roslyn IntelliSense, real MSBuild, a debugger, WinForms and Avalonia designers, Razor and Blazor in Visual Basic. MIT licensed, built on Avalonia.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317191C'/%3E%3Cpath d='M32%2C22.8 L39.97%2C27.4 L39.97%2C36.6 L32%2C41.2 L24.03%2C36.6 L24.03%2C27.4 Z' fill='%23E4572E'/%3E%3Cpath d='M49.53%2C22.8 L57.5%2C27.4 L57.5%2C36.6 L49.53%2C41.2 L41.57%2C36.6 L41.57%2C27.4 Z' fill='%236B737C'/%3E%3Cpath d='M40.77%2C37.99 L48.73%2C42.59 L48.73%2C51.79 L40.77%2C56.39 L32.8%2C51.79 L32.8%2C42.59 Z' fill='%2359616A'/%3E%3Cpath d='M23.23%2C37.99 L31.2%2C42.59 L31.2%2C51.79 L23.23%2C56.39 L15.27%2C51.79 L15.27%2C42.59 Z' fill='%237C858E'/%3E%3Cpath d='M14.47%2C22.8 L22.43%2C27.4 L22.43%2C36.6 L14.47%2C41.2 L6.5%2C36.6 L6.5%2C27.4 Z' fill='%234F565E'/%3E%3Cpath d='M23.23%2C7.61 L31.2%2C12.21 L31.2%2C21.41 L23.23%2C26.01 L15.27%2C21.41 L15.27%2C12.21 Z' fill='%23666E77'/%3E%3Cpath d='M40.77%2C7.61 L48.73%2C12.21 L48.73%2C21.41 L40.77%2C26.01 L32.8%2C21.41 L32.8%2C12.21 Z' fill='%235A6169'/%3E%3C/svg%3E">
+<script>
+/* Sets the theme before the first paint so the page does not flash. Alpine takes over afterwards. */
+(function () {
+  try {
+    var saved = localStorage.getItem('basalt-theme');
+    /* Dark unless the visitor chose light: the site shows an IDE, and dark is how most people run one. */
+    var theme = saved === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-bs-theme', theme);
+  } catch (error) {}
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+<link rel="stylesheet" href="assets/css/site.css">
+<script src="assets/js/site.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js" integrity="sha384-l8f0VcPi/M1iHPv8egOnY/15TDwqgbOR1anMIJWvU6nLRgZVLTLSaNqi/TOoT5Fh" crossorigin="anonymous" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header>
+<nav class="navbar navbar-expand-lg site-nav" aria-label="Main" x-data="{ open: false }">
+  <div class="container">
+    <a class="brand navbar-brand m-0" href="index.html"><img src="assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+    <div class="d-flex align-items-center gap-2 order-lg-3">
+      <button type="button" class="icon-btn" @click="$store.theme.toggle()"
+        :aria-label="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        :title="$store.theme.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+        aria-label="Switch theme">
+        <i class="bi" :class="$store.theme.mode === 'dark' ? 'bi-sun-fill' : 'bi-moon-stars-fill'" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="icon-btn nav-toggle d-lg-none" @click="open = !open"
+        :aria-expanded="open.toString()" aria-controls="site-menu" aria-label="Menu">
+        <i class="bi" :class="open ? 'bi-x-lg' : 'bi-list'" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse order-lg-2 justify-content-lg-end me-lg-3" id="site-menu" :class="{ 'show': open }">
+      <ul class="navbar-nav align-items-lg-center">
+        <li class="nav-item"><a class="nav-link" href="index.html" aria-current="page" @click="open = false">Overview</a></li><li class="nav-item"><a class="nav-link" href="features.html" @click="open = false">Features</a></li><li class="nav-item"><a class="nav-link" href="packages.html" @click="open = false">Packages</a></li><li class="nav-item"><a class="nav-link" href="index.html#start" @click="open = false">Get started</a></li>
+        <li class="nav-item"><a class="nav-link" href="https://github.com/montagnamarco/basalt" rel="noopener"><i class="bi bi-github" aria-hidden="true"></i> Source</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+</header>
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <svg class="honeycomb" aria-hidden="true" focusable="false" viewBox="0 0 779 345" preserveAspectRatio="xMaxYMid slice"><path d="M30.0,0.0 L56.0,15.0 L56.0,45.0 L30.0,60.0 L4.0,45.0 L4.0,15.0 Z"/><path d="M82.0,0.0 L107.9,15.0 L107.9,45.0 L82.0,60.0 L56.0,45.0 L56.0,15.0 Z"/><path d="M133.9,0.0 L159.9,15.0 L159.9,45.0 L133.9,60.0 L107.9,45.0 L107.9,15.0 Z"/><path d="M185.9,0.0 L211.9,15.0 L211.9,45.0 L185.9,60.0 L159.9,45.0 L159.9,15.0 Z"/><path d="M237.8,0.0 L263.8,15.0 L263.8,45.0 L237.8,60.0 L211.9,45.0 L211.9,15.0 Z"/><path d="M289.8,0.0 L315.8,15.0 L315.8,45.0 L289.8,60.0 L263.8,45.0 L263.8,15.0 Z"/><path d="M341.8,0.0 L367.7,15.0 L367.7,45.0 L341.8,60.0 L315.8,45.0 L315.8,15.0 Z"/><path d="M393.7,0.0 L419.7,15.0 L419.7,45.0 L393.7,60.0 L367.7,45.0 L367.7,15.0 Z"/><path d="M445.7,0.0 L471.7,15.0 L471.7,45.0 L445.7,60.0 L419.7,45.0 L419.7,15.0 Z"/><path d="M497.7,0.0 L523.6,15.0 L523.6,45.0 L497.7,60.0 L471.7,45.0 L471.7,15.0 Z"/><path d="M549.6,0.0 L575.6,15.0 L575.6,45.0 L549.6,60.0 L523.6,45.0 L523.6,15.0 Z"/><path d="M601.6,0.0 L627.6,15.0 L627.6,45.0 L601.6,60.0 L575.6,45.0 L575.6,15.0 Z"/><path d="M653.5,0.0 L679.5,15.0 L679.5,45.0 L653.5,60.0 L627.6,45.0 L627.6,15.0 Z"/><path d="M705.5,0.0 L731.5,15.0 L731.5,45.0 L705.5,60.0 L679.5,45.0 L679.5,15.0 Z"/><path d="M56.0,45.0 L82.0,60.0 L82.0,90.0 L56.0,105.0 L30.0,90.0 L30.0,60.0 Z"/><path d="M107.9,45.0 L133.9,60.0 L133.9,90.0 L107.9,105.0 L82.0,90.0 L82.0,60.0 Z"/><path d="M159.9,45.0 L185.9,60.0 L185.9,90.0 L159.9,105.0 L133.9,90.0 L133.9,60.0 Z"/><path d="M211.9,45.0 L237.8,60.0 L237.8,90.0 L211.9,105.0 L185.9,90.0 L185.9,60.0 Z"/><path d="M263.8,45.0 L289.8,60.0 L289.8,90.0 L263.8,105.0 L237.8,90.0 L237.8,60.0 Z"/><path d="M315.8,45.0 L341.8,60.0 L341.8,90.0 L315.8,105.0 L289.8,90.0 L289.8,60.0 Z"/><path d="M367.7,45.0 L393.7,60.0 L393.7,90.0 L367.7,105.0 L341.8,90.0 L341.8,60.0 Z"/><path d="M419.7,45.0 L445.7,60.0 L445.7,90.0 L419.7,105.0 L393.7,90.0 L393.7,60.0 Z"/><path d="M471.7,45.0 L497.7,60.0 L497.7,90.0 L471.7,105.0 L445.7,90.0 L445.7,60.0 Z"/><path d="M523.6,45.0 L549.6,60.0 L549.6,90.0 L523.6,105.0 L497.7,90.0 L497.7,60.0 Z"/><path d="M575.6,45.0 L601.6,60.0 L601.6,90.0 L575.6,105.0 L549.6,90.0 L549.6,60.0 Z"/><path d="M627.6,45.0 L653.5,60.0 L653.5,90.0 L627.6,105.0 L601.6,90.0 L601.6,60.0 Z"/><path d="M679.5,45.0 L705.5,60.0 L705.5,90.0 L679.5,105.0 L653.5,90.0 L653.5,60.0 Z"/><path d="M731.5,45.0 L757.5,60.0 L757.5,90.0 L731.5,105.0 L705.5,90.0 L705.5,60.0 Z"/><path d="M30.0,90.0 L56.0,105.0 L56.0,135.0 L30.0,150.0 L4.0,135.0 L4.0,105.0 Z"/><path d="M82.0,90.0 L107.9,105.0 L107.9,135.0 L82.0,150.0 L56.0,135.0 L56.0,105.0 Z"/><path d="M133.9,90.0 L159.9,105.0 L159.9,135.0 L133.9,150.0 L107.9,135.0 L107.9,105.0 Z"/><path d="M185.9,90.0 L211.9,105.0 L211.9,135.0 L185.9,150.0 L159.9,135.0 L159.9,105.0 Z"/><path d="M237.8,90.0 L263.8,105.0 L263.8,135.0 L237.8,150.0 L211.9,135.0 L211.9,105.0 Z"/><path class="lit" d="M289.8,90.0 L315.8,105.0 L315.8,135.0 L289.8,150.0 L263.8,135.0 L263.8,105.0 Z"/><path d="M341.8,90.0 L367.7,105.0 L367.7,135.0 L341.8,150.0 L315.8,135.0 L315.8,105.0 Z"/><path d="M393.7,90.0 L419.7,105.0 L419.7,135.0 L393.7,150.0 L367.7,135.0 L367.7,105.0 Z"/><path d="M445.7,90.0 L471.7,105.0 L471.7,135.0 L445.7,150.0 L419.7,135.0 L419.7,105.0 Z"/><path d="M497.7,90.0 L523.6,105.0 L523.6,135.0 L497.7,150.0 L471.7,135.0 L471.7,105.0 Z"/><path d="M549.6,90.0 L575.6,105.0 L575.6,135.0 L549.6,150.0 L523.6,135.0 L523.6,105.0 Z"/><path d="M601.6,90.0 L627.6,105.0 L627.6,135.0 L601.6,150.0 L575.6,135.0 L575.6,105.0 Z"/><path d="M653.5,90.0 L679.5,105.0 L679.5,135.0 L653.5,150.0 L627.6,135.0 L627.6,105.0 Z"/><path d="M705.5,90.0 L731.5,105.0 L731.5,135.0 L705.5,150.0 L679.5,135.0 L679.5,105.0 Z"/><path d="M56.0,135.0 L82.0,150.0 L82.0,180.0 L56.0,195.0 L30.0,180.0 L30.0,150.0 Z"/><path d="M107.9,135.0 L133.9,150.0 L133.9,180.0 L107.9,195.0 L82.0,180.0 L82.0,150.0 Z"/><path d="M159.9,135.0 L185.9,150.0 L185.9,180.0 L159.9,195.0 L133.9,180.0 L133.9,150.0 Z"/><path d="M211.9,135.0 L237.8,150.0 L237.8,180.0 L211.9,195.0 L185.9,180.0 L185.9,150.0 Z"/><path d="M263.8,135.0 L289.8,150.0 L289.8,180.0 L263.8,195.0 L237.8,180.0 L237.8,150.0 Z"/><path d="M315.8,135.0 L341.8,150.0 L341.8,180.0 L315.8,195.0 L289.8,180.0 L289.8,150.0 Z"/><path d="M367.7,135.0 L393.7,150.0 L393.7,180.0 L367.7,195.0 L341.8,180.0 L341.8,150.0 Z"/><path d="M419.7,135.0 L445.7,150.0 L445.7,180.0 L419.7,195.0 L393.7,180.0 L393.7,150.0 Z"/><path d="M471.7,135.0 L497.7,150.0 L497.7,180.0 L471.7,195.0 L445.7,180.0 L445.7,150.0 Z"/><path d="M523.6,135.0 L549.6,150.0 L549.6,180.0 L523.6,195.0 L497.7,180.0 L497.7,150.0 Z"/><path d="M575.6,135.0 L601.6,150.0 L601.6,180.0 L575.6,195.0 L549.6,180.0 L549.6,150.0 Z"/><path d="M627.6,135.0 L653.5,150.0 L653.5,180.0 L627.6,195.0 L601.6,180.0 L601.6,150.0 Z"/><path d="M679.5,135.0 L705.5,150.0 L705.5,180.0 L679.5,195.0 L653.5,180.0 L653.5,150.0 Z"/><path d="M731.5,135.0 L757.5,150.0 L757.5,180.0 L731.5,195.0 L705.5,180.0 L705.5,150.0 Z"/><path d="M30.0,180.0 L56.0,195.0 L56.0,225.0 L30.0,240.0 L4.0,225.0 L4.0,195.0 Z"/><path d="M82.0,180.0 L107.9,195.0 L107.9,225.0 L82.0,240.0 L56.0,225.0 L56.0,195.0 Z"/><path d="M133.9,180.0 L159.9,195.0 L159.9,225.0 L133.9,240.0 L107.9,225.0 L107.9,195.0 Z"/><path d="M185.9,180.0 L211.9,195.0 L211.9,225.0 L185.9,240.0 L159.9,225.0 L159.9,195.0 Z"/><path d="M237.8,180.0 L263.8,195.0 L263.8,225.0 L237.8,240.0 L211.9,225.0 L211.9,195.0 Z"/><path d="M289.8,180.0 L315.8,195.0 L315.8,225.0 L289.8,240.0 L263.8,225.0 L263.8,195.0 Z"/><path d="M341.8,180.0 L367.7,195.0 L367.7,225.0 L341.8,240.0 L315.8,225.0 L315.8,195.0 Z"/><path d="M393.7,180.0 L419.7,195.0 L419.7,225.0 L393.7,240.0 L367.7,225.0 L367.7,195.0 Z"/><path d="M445.7,180.0 L471.7,195.0 L471.7,225.0 L445.7,240.0 L419.7,225.0 L419.7,195.0 Z"/><path class="lit" d="M497.7,180.0 L523.6,195.0 L523.6,225.0 L497.7,240.0 L471.7,225.0 L471.7,195.0 Z"/><path d="M549.6,180.0 L575.6,195.0 L575.6,225.0 L549.6,240.0 L523.6,225.0 L523.6,195.0 Z"/><path d="M601.6,180.0 L627.6,195.0 L627.6,225.0 L601.6,240.0 L575.6,225.0 L575.6,195.0 Z"/><path d="M653.5,180.0 L679.5,195.0 L679.5,225.0 L653.5,240.0 L627.6,225.0 L627.6,195.0 Z"/><path d="M705.5,180.0 L731.5,195.0 L731.5,225.0 L705.5,240.0 L679.5,225.0 L679.5,195.0 Z"/><path d="M56.0,225.0 L82.0,240.0 L82.0,270.0 L56.0,285.0 L30.0,270.0 L30.0,240.0 Z"/><path d="M107.9,225.0 L133.9,240.0 L133.9,270.0 L107.9,285.0 L82.0,270.0 L82.0,240.0 Z"/><path d="M159.9,225.0 L185.9,240.0 L185.9,270.0 L159.9,285.0 L133.9,270.0 L133.9,240.0 Z"/><path d="M211.9,225.0 L237.8,240.0 L237.8,270.0 L211.9,285.0 L185.9,270.0 L185.9,240.0 Z"/><path d="M263.8,225.0 L289.8,240.0 L289.8,270.0 L263.8,285.0 L237.8,270.0 L237.8,240.0 Z"/><path d="M315.8,225.0 L341.8,240.0 L341.8,270.0 L315.8,285.0 L289.8,270.0 L289.8,240.0 Z"/><path d="M367.7,225.0 L393.7,240.0 L393.7,270.0 L367.7,285.0 L341.8,270.0 L341.8,240.0 Z"/><path d="M419.7,225.0 L445.7,240.0 L445.7,270.0 L419.7,285.0 L393.7,270.0 L393.7,240.0 Z"/><path d="M471.7,225.0 L497.7,240.0 L497.7,270.0 L471.7,285.0 L445.7,270.0 L445.7,240.0 Z"/><path d="M523.6,225.0 L549.6,240.0 L549.6,270.0 L523.6,285.0 L497.7,270.0 L497.7,240.0 Z"/><path d="M575.6,225.0 L601.6,240.0 L601.6,270.0 L575.6,285.0 L549.6,270.0 L549.6,240.0 Z"/><path d="M627.6,225.0 L653.5,240.0 L653.5,270.0 L627.6,285.0 L601.6,270.0 L601.6,240.0 Z"/><path d="M679.5,225.0 L705.5,240.0 L705.5,270.0 L679.5,285.0 L653.5,270.0 L653.5,240.0 Z"/><path d="M731.5,225.0 L757.5,240.0 L757.5,270.0 L731.5,285.0 L705.5,270.0 L705.5,240.0 Z"/><path d="M30.0,270.0 L56.0,285.0 L56.0,315.0 L30.0,330.0 L4.0,315.0 L4.0,285.0 Z"/><path d="M82.0,270.0 L107.9,285.0 L107.9,315.0 L82.0,330.0 L56.0,315.0 L56.0,285.0 Z"/><path d="M133.9,270.0 L159.9,285.0 L159.9,315.0 L133.9,330.0 L107.9,315.0 L107.9,285.0 Z"/><path d="M185.9,270.0 L211.9,285.0 L211.9,315.0 L185.9,330.0 L159.9,315.0 L159.9,285.0 Z"/><path d="M237.8,270.0 L263.8,285.0 L263.8,315.0 L237.8,330.0 L211.9,315.0 L211.9,285.0 Z"/><path d="M289.8,270.0 L315.8,285.0 L315.8,315.0 L289.8,330.0 L263.8,315.0 L263.8,285.0 Z"/><path d="M341.8,270.0 L367.7,285.0 L367.7,315.0 L341.8,330.0 L315.8,315.0 L315.8,285.0 Z"/><path d="M393.7,270.0 L419.7,285.0 L419.7,315.0 L393.7,330.0 L367.7,315.0 L367.7,285.0 Z"/><path d="M445.7,270.0 L471.7,285.0 L471.7,315.0 L445.7,330.0 L419.7,315.0 L419.7,285.0 Z"/><path d="M497.7,270.0 L523.6,285.0 L523.6,315.0 L497.7,330.0 L471.7,315.0 L471.7,285.0 Z"/><path d="M549.6,270.0 L575.6,285.0 L575.6,315.0 L549.6,330.0 L523.6,315.0 L523.6,285.0 Z"/><path d="M601.6,270.0 L627.6,285.0 L627.6,315.0 L601.6,330.0 L575.6,315.0 L575.6,285.0 Z"/><path d="M653.5,270.0 L679.5,285.0 L679.5,315.0 L653.5,330.0 L627.6,315.0 L627.6,285.0 Z"/><path d="M705.5,270.0 L731.5,285.0 L731.5,315.0 L705.5,330.0 L679.5,315.0 L679.5,285.0 Z"/></svg>
+    <div class="container">
+      <div class="row align-items-center g-5">
+        <div class="col-lg-6">
+          <p class="eyebrow">IDE for Visual Basic .NET</p>
+          <h1 id="hero-title">Visual Basic, on <em>every</em> desktop.</h1>
+          <p class="lead mt-3">Basalt is an integrated development environment for Visual Basic on modern .NET. It runs on Windows, macOS and Linux, builds with the real .NET SDK, answers IntelliSense with Roslyn inside its own process, and types the way Visual Basic does on Windows.</p>
+          <div class="d-flex flex-wrap gap-3 mt-4">
+            <a class="btn btn-ember" href="#start">Get started</a>
+            <a class="btn btn-line" href="features.html">Explore the features</a>
+          </div>
+          <ul class="chips" aria-label="Facts">
+            <li>MIT licensed</li><li>.NET 10</li><li>Built on Avalonia</li><li>Windows &middot; macOS &middot; Linux</li>
+          </ul>
+        </div>
+        <div class="col-lg-6">
+          <figure class="m-0">
+  <div class="ide-mock" aria-hidden="true">
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">Program.vb &mdash; Anagrafica &mdash; Basalt</span></div>
+    <div class="body">
+      <div class="tree">
+        <div>&#9662; Anagrafica</div>
+        <div class="ind">&#9656; My Project</div>
+        <div class="ind sel">Program.vb</div>
+        <div class="ind">Form1.vb</div>
+        <div class="ind">Form1.Designer.vb</div>
+      </div>
+      <div class="code">
+        <div class="ln"><b>1</b><span><span class="k">Module</span> Program</span></div>
+        <div class="ln"><b>2</b><span>    <span class="k">Sub</span> Main()</span></div>
+        <div class="ln"><b>3</b><span>        <span class="k">Dim</span> name = <span class="t">Console</span>.ReadLine()</span></div>
+        <div class="ln hit"><b>4</b><span>        <span class="k">If</span> name.Length &gt; <span class="s">0</span> <span class="k">Then</span></span></div>
+        <div class="ln"><b>5</b><span>            <span class="t">Console</span>.WriteLine(<span class="s">"Hello, "</span> &amp; name)</span></div>
+        <div class="ln"><b>6</b><span>        <span class="k">End If</span></span></div>
+        <div class="ln"><b>7</b><span>    <span class="k">End Sub</span></span></div>
+        <div class="ln"><b>8</b><span><span class="k">End Module</span></span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="tabs"><span>Problems</span><span class="on">Terminal</span><span>Variables</span><span>Watch</span></div>
+      <div><span class="c">$</span> Basalt: stopped at breakpoint, Program.vb line 4</div>
+    </div>
+    <div class="status"><span>Visual Basic</span><span>Ln 4, Col 12 &middot; UTF-8 &middot; LF</span></div>
+  </div>
+  <figcaption class="figure-note">An illustration of the window&#8217;s layout, drawn in HTML. It is not a screenshot.</figcaption>
+</figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="overview" aria-labelledby="overview-title">
+    <div class="container">
+      <div class="section-head">
+        <h2 id="overview-title">Everything a Visual Basic project needs</h2>
+        <p>From the first keystroke to a debugged, tested and committed program, in one window. Each card leads to the full list.</p>
+      </div>
+      <div class="row g-3 g-lg-4">
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#editor">
+          <span class="hex" aria-hidden="true"><i class="bi bi-code-slash"></i></span>
+          <h3>An editor that types like Visual Basic</h3>
+          <p><code>end if</code> becomes <code>End If</code> as you type. Completion, quick info, navigation, snippets and formatting, with Roslyn answering inside the IDE.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#refactor">
+          <span class="hex" aria-hidden="true"><i class="bi bi-bezier2"></i></span>
+          <h3>Refactoring</h3>
+          <p>Rename, Extract Method, Extract Variable, Inline Variable, Generate Constructor, Change Signature, imports tidy-up, with previews.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#build">
+          <span class="hex" aria-hidden="true"><i class="bi bi-hammer"></i></span>
+          <h3>Build, run, test</h3>
+          <p>Real <code>dotnet build</code> and <code>dotnet run</code>, console programs in a Terminal tab, Hot Reload for method bodies, a Test Explorer for xUnit, NUnit and MSTest.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#debug">
+          <span class="hex" aria-hidden="true"><i class="bi bi-bug"></i></span>
+          <h3>A debugger that speaks Visual Basic</h3>
+          <p>Breakpoints, stepping, Watch and Immediate with Visual Basic expressions, async locals, exception stops, attach to a process.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#designers">
+          <span class="hex" aria-hidden="true"><i class="bi bi-window-desktop"></i></span>
+          <h3>Visual designers</h3>
+          <p>A Windows Forms designer and an Avalonia designer, and a WinForms runtime that runs on Windows, macOS and Linux.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#web">
+          <span class="hex" aria-hidden="true"><i class="bi bi-globe2"></i></span>
+          <h3>Web in Visual Basic</h3>
+          <p><code>.vbhtml</code> views, <code>.vbrazor</code> Blazor components and <code>.vbpage</code> pages that compile, complete and stop at breakpoints.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#data">
+          <span class="hex" aria-hidden="true"><i class="bi bi-database"></i></span>
+          <h3>Database client</h3>
+          <p>SQLite, SQL Server, PostgreSQL, MySQL and MariaDB: explorer, data grid, SQL editor, table designer and diagrams.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      <div class="col-sm-6 col-lg-3">
+        <a class="card-tile" href="features.html#tools">
+          <span class="hex" aria-hidden="true"><i class="bi bi-git"></i></span>
+          <h3>Git, terminal, assistant</h3>
+          <p>Stage and commit, branch and diff, an integrated terminal, and an AI assistant whose edits you review as diffs.</p>
+          <span class="more">See details <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+        </a>
+      </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="recent" aria-labelledby="recent-title">
+    <div class="container">
+      <div class="row g-5">
+        <div class="col-lg-5">
+          <h2 id="recent-title">Recently added</h2>
+          <p class="lead mt-3">Basalt is under active development. These landed in the latest commits.</p>
+          <a href="features.html">All features <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+        <div class="col-lg-7">
+          <ul class="recent"><li><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-fire"></i></span><div><strong>Hot Reload for method bodies</strong><span>Save a Visual Basic file during a Ctrl+F5 run and edits inside method and accessor bodies reach the running program.</span></div></li><li><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-arrow-repeat"></i></span><div><strong>Debug &gt; Restart</strong><span>Ctrl+Shift+F5 stops a run or a debug session and starts it again the same way, after a rebuild.</span></div></li><li><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-file-earmark-plus"></i></span><div><strong>New Item dialog</strong><span>Categories, search and a preview of the file, with templates for every kind of project.</span></div></li><li><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-bounding-box"></i></span><div><strong>Table designer and database diagrams</strong><span>Design tables, see the script before it runs, and draw the foreign keys between them.</span></div></li><li><span class="hex hex-sm" aria-hidden="true"><i class="bi bi-plug"></i></span><div><strong>Attach, exceptions, single-test debugging</strong><span>Attach to a running .NET process, break when any exception is thrown, debug one test.</span></div></li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="why" aria-labelledby="why-title">
+    <div class="container">
+      <div class="section-head">
+        <h2 id="why-title">Why Basalt</h2>
+        <p>Visual Basic is alive on .NET, but its tooling lives almost entirely in Visual Studio on Windows.</p>
+      </div>
+      <div class="row g-4 g-lg-5"><div class="col-md-6"><div class="why-item"><span class="hex hex-ember hex-sm" aria-hidden="true"><i class="bi bi-check2"></i></span><div><h3>Visual Basic is the first language, not an afterthought</h3><p>New Solution offers Visual Basic .NET projects on .NET 10. Visual Basic tooling has lived almost entirely in Visual Studio on Windows; Basalt does not depend on it.</p></div></div></div><div class="col-md-6"><div class="why-item"><span class="hex hex-ember hex-sm" aria-hidden="true"><i class="bi bi-check2"></i></span><div><h3>The toolchain is the one you already ship with</h3><p>Build and Run call <code>dotnet build</code> and <code>dotnet run</code>. If it builds in Basalt, it builds in a terminal and in CI. IntelliSense is Roslyn, which Visual Studio also uses for Visual Basic.</p></div></div></div><div class="col-md-6"><div class="why-item"><span class="hex hex-ember hex-sm" aria-hidden="true"><i class="bi bi-check2"></i></span><div><h3>One parser, everywhere</h3><p>The compiler, the source generator, the language server and the IDE run the same parser for Razor in Visual Basic. An editor and a build cannot disagree about what a view means.</p></div></div></div><div class="col-md-6"><div class="why-item"><span class="hex hex-ember hex-sm" aria-hidden="true"><i class="bi bi-check2"></i></span><div><h3>The platform does not matter</h3><p>One IDE for Windows, macOS and Linux, and Windows Forms programs that run on all three, so a Visual Basic team is not tied to one operating system.</p></div></div></div></div>
+      <p class="note mt-5 mb-0"><strong>What it is not.</strong> Basalt is not a Visual Studio clone. It is Visual Basic only: C# files get colour and nothing else, although <code>.csproj</code> and solution files open. There is no installer and no published release yet.</p>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="platforms" aria-labelledby="platforms-title">
+    <div class="container">
+      <div class="section-head">
+        <h2 id="platforms-title">Platforms</h2>
+        <p>One source tree for all three, on x64 and arm64.</p>
+      </div>
+      <div class="row g-3 g-lg-4">
+        <div class="col-md-4"><div class="card-tile platform">
+          <span class="hex" aria-hidden="true"><i class="bi bi-windows"></i></span>
+          <h3>Windows</h3>
+          <ul><li>Needs the .NET 10 SDK; PowerShell for the setup script.</li><li>The terminal runs through ConPTY. That path was not exercised in the latest verification round.</li></ul>
+        </div></div>
+        <div class="col-md-4"><div class="card-tile platform">
+          <span class="hex" aria-hidden="true"><i class="bi bi-apple"></i></span>
+          <h3>macOS</h3>
+          <ul><li>macOS 13 or later, Apple silicon or Intel.</li><li>A script assembles a self-contained <code>Basalt.app</code>; it is the only packaging script today.</li></ul>
+        </div></div>
+        <div class="col-md-4"><div class="card-tile platform">
+          <span class="hex" aria-hidden="true"><i class="bi bi-terminal"></i></span>
+          <h3>Linux</h3>
+          <ul><li>Any distribution the .NET 10 SDK and Avalonia support.</li><li>Verification across distributions is still in progress.</li></ul>
+        </div></div>
+      </div>
+      <p class="mt-4 mb-0 text-muted-2">File &gt; Make executable also publishes your programs as self-contained single files for Windows, macOS and Linux, on x64 and arm64.</p>
+    </div>
+  </section>
+
+  <section class="section" id="start" aria-labelledby="start-title">
+    <div class="container">
+      <div class="section-head">
+        <h2 id="start-title">Get started</h2>
+        <p>Basalt is built from source for now. Nothing is published to NuGet or installable by download yet.</p>
+      </div>
+      <div class="row">
+        <div class="col-lg-9">
+          <ol class="steps">
+            <li>
+              <h3>Check the prerequisites</h3>
+              <p>The <strong>.NET SDK 10</strong> and <strong>git</strong> are all you need to build and use the IDE. <strong>netcoredbg</strong> is needed for debugging only; without it Basalt tells you and runs the program without debugging.</p>
+              <div x-data="osTabs">
+                <div class="os-tabs" role="group" aria-label="Operating system">
+                  <button type="button" @click="os = 'unix'" :aria-pressed="(os === 'unix').toString()" aria-pressed="true">macOS / Linux</button>
+                  <button type="button" @click="os = 'windows'" :aria-pressed="(os === 'windows').toString()" aria-pressed="false">Windows</button>
+                </div>
+                <div x-show="os === 'unix'"><div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">build/setup-dev.sh --check     <span class="c"># lists what is present or missing, installs nothing</span>
+build/setup-dev.sh             <span class="c"># also installs netcoredbg into ~/.basalt/debugger/&lt;rid&gt;</span></code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div></div>
+                <div x-show="os === 'windows'" x-cloak><div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">build\setup-dev.ps1 -Check     <span class="c"># lists what is present or missing, installs nothing</span>
+build\setup-dev.ps1            <span class="c"># also installs netcoredbg (and LLVM through winget)</span></code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div></div>
+              </div>
+            </li>
+            <li>
+              <h3>Build and run the IDE</h3>
+              <div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">git clone https://github.com/montagnamarco/basalt.git
+cd basalt
+dotnet build Basalt.slnx
+dotnet run --project src/Basalt.Shell</code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div>
+              <p>Open a solution straight away by passing its path:</p>
+              <div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">dotnet run --project src/Basalt.Shell -- path/to/MyApp.sln</code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div>
+              <p class="mb-0">On macOS, <code>build/bundle-macos.sh</code> publishes the IDE self-contained and assembles <code>Basalt.app</code>:</p>
+              <div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">build/bundle-macos.sh                      <span class="c"># Apple silicon</span>
+build/bundle-macos.sh artifacts osx-x64    <span class="c"># Intel</span></code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div>
+            </li>
+            <li>
+              <h3>Create a first project</h3>
+              <p>Choose <strong>File &gt; New Solution</strong> (Ctrl+Shift+N) and pick <em>Console Application</em> under Visual Basic .NET. Open <code>Program.vb</code>, type <code>console.writeline("Hi")</code> and watch it become <code>Console.WriteLine("Hi")</code>. Build with F6, run with Ctrl+F5, press F9 on a line and F5 to stop there.</p>
+            </li>
+            <li>
+              <h3>Or use the packages without the IDE</h3>
+              <p>The Razor for Visual Basic packages and the templates work in Visual Studio, Rider and VS Code. They are not on nuget.org yet, so build them locally and install the templates from <code>artifacts/</code>:</p>
+              <div class="codeblock" x-data="codeBlock"><pre><code x-ref="code">build/pack.sh                                       <span class="c"># packs the NuGet packages into artifacts/</span>
+dotnet new install artifacts/Basalt.Templates.1.0.0.nupkg
+dotnet new mvc -lang VB -o MySite
+cd MySite &amp;&amp; dotnet run</code></pre><button type="button" class="copy" @click="copy()" :aria-label="copied ? 'Copied' : 'Copy code'" :title="copied ? 'Copied' : 'Copy code'" aria-label="Copy code"><i class="bi" :class="copied ? 'bi-check2' : (failed ? 'bi-x-lg' : 'bi-clipboard')" aria-hidden="true"></i></button></div>
+              <p class="mb-0"><a href="packages.html">More on the packages <i class="bi bi-arrow-right" aria-hidden="true"></i></a></p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <a class="brand" href="index.html"><img src="assets/img/basalt.svg" alt="" width="32" height="32"><span class="brand-word">Basalt</span></a>
+        <p class="mt-3 mb-0">A cross-platform IDE for Visual Basic .NET, built on Avalonia. MIT licensed. Built from source today: there is no installer and no published release yet.</p>
+      </div>
+      <div class="col-6 col-lg-3 offset-lg-1">
+        <h2>Explore</h2>
+        <ul>
+          <li><a href="index.html">Overview</a></li>
+          <li><a href="features.html">All features</a></li>
+          <li><a href="packages.html">Packages and editors</a></li>
+          <li><a href="index.html#start">Get started</a></li>
+        </ul>
+      </div>
+      <div class="col-6 col-lg-3">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/montagnamarco/basalt" rel="noopener">Source repository</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/issues" rel="noopener">Issues</a></li>
+          <li><a href="https://github.com/montagnamarco/basalt/blob/master/LICENSE" rel="noopener">MIT licence</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine mb-0">Basalt is named after the rock: cooling lava cracks into hexagonal columns, which is the shape of the logo.</p>
+  </div>
+</footer>
+</body>
+</html>
