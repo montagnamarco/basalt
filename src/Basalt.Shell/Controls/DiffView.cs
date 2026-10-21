@@ -30,9 +30,13 @@ public sealed class DiffView : UserControl
     {
         _empty = new EmptyState(Localizer.Get(StringKeys.DiffNoChanges), IconKind.Diff);
 
+        // One control per line, but only for the lines on screen: a diff of a
+        // generated file can run to tens of thousands of lines. The panel
+        // virtualises against the scroll viewer that hosts this view.
         _lines = new ItemsControl
         {
-            ItemTemplate = new FuncDataTemplate<DiffLine>((line, _) => BuildLine(line))
+            ItemTemplate = new FuncDataTemplate<DiffLine>((line, _) => BuildLine(line)),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel())
         };
 
         Content = _empty;
@@ -69,9 +73,15 @@ public sealed class DiffView : UserControl
         return row;
     }
 
-    public void Show(string unifiedDiff)
+    public void Show(string unifiedDiff) => Show(Parse(unifiedDiff));
+
+    /// <summary>
+    /// Shows lines that were parsed elsewhere, so that a large diff can be read
+    /// on a pool thread and only handed over here.
+    /// </summary>
+    internal void Show(IReadOnlyList<DiffLine> lines)
     {
-        Lines = Parse(unifiedDiff);
+        Lines = lines;
 
         if (Lines.Count == 0)
         {
@@ -81,6 +91,13 @@ public sealed class DiffView : UserControl
 
         _lines.ItemsSource = Lines;
         Content = _lines;
+    }
+
+    /// <summary>Replaces the diff with a sentence saying why there is none.</summary>
+    internal void ShowError(string message)
+    {
+        Lines = [];
+        Content = new EmptyState(message, IconKind.Warning);
     }
 
     public void Clear() => Show("");

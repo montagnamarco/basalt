@@ -99,6 +99,7 @@ public static class IdeCommands
     public const string GitPull = "git.pull";
     public const string GitPush = "git.push";
     public const string GitBranches = "git.branches";
+    public const string GitHistory = "git.history";
 
     // The designer's own. Align exists in the arithmetic and was reachable
     // only from the tests; a command that nothing can invoke is a feature
@@ -305,6 +306,10 @@ public static class IdeCommands
             new(GitPull, "Pull", CommandCategory.Git),
             new(GitPush, "Push", CommandCategory.Git),
             new(GitBranches, "Branches", CommandCategory.Git),
+            // No default gesture: every Ctrl+Alt+letter free here is AltGr+letter on some
+            // European layouts and Cmd+Option+letter is taken by macOS, so a key is left to the user.
+            new(GitHistory, "History", CommandCategory.Git)
+                { Description = "Open the graph of every branch and commit in a document tab." },
 
             new(DesignerAlignLeft, "Align Left", CommandCategory.Designer),
             new(DesignerAlignRight, "Align Right", CommandCategory.Designer),

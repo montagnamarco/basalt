@@ -23,7 +23,7 @@ public class PanelIconTests
         new OutlineTool(), new ReferencesTool(), new ObjectBrowserTool(), new CallStackTool(),
         new VariablesTool(), new BreakpointsTool(), new ImmediateTool(), new TestsTool(),
         new AssistantTool(), new GitChangesTool(), new GitBranchesTool(),
-        new GitDiffTool(), new GitHistoryTool(), new TerminalTool("/tmp", 1)
+        new TerminalTool("/tmp", 1)
     ];
 
     [Fact]

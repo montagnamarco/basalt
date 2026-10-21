@@ -13,8 +13,6 @@ namespace Basalt.Shell;
 public partial class MainWindow
 {
     internal GitChangesPanel? GitChangesForTests => _gitChanges;
-    internal GitHistoryPanel? GitHistoryForTests => _gitHistory;
     internal BranchPanel? BranchesForTests => _branches;
-    internal DiffView? GitDiffForTests => _diff;
     internal AiChatPanel? AssistantForTests => _assistant;
 }

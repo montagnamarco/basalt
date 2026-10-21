@@ -44,13 +44,11 @@ public sealed class GitInitializeTests : IDisposable
         // work from.
         await GitSourceControlService.InitializeAsync(_root, "Start");
 
-        var git = new GitSourceControlService(_root);
-
-        var log = await git.GetLogAsync(10);
+        var log = await GitHistoryTesting.ReadAllAsync(_root);
 
         var only = Assert.Single(log);
 
-        Assert.Equal("Start", only.Message);
+        Assert.Equal("Start", only.Subject);
     }
 
     [Fact]

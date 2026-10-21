@@ -239,28 +239,6 @@ public sealed class GitBranchesTool : IdeTool
     }
 }
 
-/// <summary>The changes in the selected file.</summary>
-public sealed class GitDiffTool : IdeTool
-{
-    public GitDiffTool()
-    {
-        Id = "GitDiff";
-        Title = Localizer.Get(StringKeys.ToolGitDiff);
-        Icon = IconKind.Diff;
-    }
-}
-
-/// <summary>The commit history, drawn as a graph.</summary>
-public sealed class GitHistoryTool : IdeTool
-{
-    public GitHistoryTool()
-    {
-        Id = "GitHistory";
-        Title = Localizer.Get(StringKeys.ToolGitHistory);
-        Icon = IconKind.History;
-    }
-}
-
 /// <summary>
 /// A terminal. Unlike the other panels, several can be opened at once, each
 /// with its own shell session.

@@ -2,37 +2,9 @@ namespace Basalt.Core.Services;
 
 public enum FileChangeKind { Added, Modified, Deleted, Renamed, Untracked, Conflicted }
 
-public sealed record FileChange(string Path, FileChangeKind Kind, bool Staged);
-
-/// <summary>
-/// One commit.
-///
-/// <paramref name="Parents"/> is what makes the graph drawable: a commit with
-/// two parents is a merge, and a commit no branch points at is on a side path.
-/// </summary>
-public sealed record CommitInfo(
-    string Sha,
-    string Author,
-    string Message,
-    DateTimeOffset When)
-{
-    public IReadOnlyList<string> Parents { get; init; } = [];
-
-    /// <summary>Branch and tag names pointing at this commit.</summary>
-    public IReadOnlyList<string> Refs { get; init; } = [];
-
-    public bool IsMerge => Parents.Count > 1;
-
-    /// <summary>The first line, which is what a log listing shows.</summary>
-    public string Subject
-    {
-        get
-        {
-            var newline = Message.IndexOf('\n');
-            return newline < 0 ? Message : Message[..newline];
-        }
-    }
-}
+/// <summary>One changed file, as git status reports it.</summary>
+/// <param name="OldPath">Where a renamed or copied file came from, or null; without it a diff shows the file as new.</param>
+public sealed record FileChange(string Path, FileChangeKind Kind, bool Staged, string? OldPath = null);
 
 /// <summary>A branch, and where it stands against the one it tracks.</summary>
 public sealed record BranchInfo(
@@ -79,7 +51,9 @@ public interface ISourceControlService
     /// </remarks>
     Task<UpstreamState> GetUpstreamStateAsync(CancellationToken ct = default);
     Task<IReadOnlyList<FileChange>> GetStatusAsync(CancellationToken ct = default);
-    Task<string> GetDiffAsync(string filePath, bool staged, CancellationToken ct = default);
+
+    /// <summary>The diff of one file; <paramref name="oldPath"/> is the name it had before a rename.</summary>
+    Task<string> GetDiffAsync(string filePath, bool staged, string? oldPath = null, CancellationToken ct = default);
     Task StageAsync(IReadOnlyList<string> paths, CancellationToken ct = default);
     Task UnstageAsync(IReadOnlyList<string> paths, CancellationToken ct = default);
     /// <summary>
@@ -92,7 +66,6 @@ public interface ISourceControlService
 
     /// <summary>The message of the last commit, for amending it.</summary>
     Task<string?> GetLastCommitMessageAsync(CancellationToken ct = default);
-    Task<IReadOnlyList<CommitInfo>> GetLogAsync(int maxCount, CancellationToken ct = default);
 
     Task<IReadOnlyList<BranchInfo>> GetBranchesAsync(CancellationToken ct = default);
     Task CreateBranchAsync(string name, bool checkout = true, CancellationToken ct = default);

@@ -7,6 +7,8 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Basalt.Core.Services;
 using Basalt.Workspace.SourceControl;
 
@@ -91,6 +93,7 @@ public sealed class GitChangesPanel : UserControl
     private readonly TextBlock _upstream;
     private readonly Button _pull;
     private readonly Button _push;
+    private readonly Button _history;
     private readonly TextBlock _stagedCount;
     private readonly TextBlock _unstagedCount;
     private readonly Button _stageAll;
@@ -129,9 +132,11 @@ public sealed class GitChangesPanel : UserControl
 
         _pull = SmallButton(IconKind.Pull, Localizer.Get(StringKeys.MenuGitPull));
         _push = SmallButton(IconKind.Push, Localizer.Get(StringKeys.MenuGitPush));
+        _history = SmallButton(IconKind.History, Localizer.Get(StringKeys.MenuGitHistory));
 
         _pull.Click += (_, _) => RemoteRequested?.Invoke(this, RemoteCommand.Pull);
         _push.Click += (_, _) => RemoteRequested?.Invoke(this, RemoteCommand.Push);
+        _history.Click += (_, _) => HistoryRequested?.Invoke(this, EventArgs.Empty);
 
         _message = new TextBox
         {
@@ -328,6 +333,9 @@ public sealed class GitChangesPanel : UserControl
     /// <summary>Raised when the user asks to exchange commits with the remote.</summary>
     public event EventHandler<RemoteCommand>? RemoteRequested;
 
+    /// <summary>Raised when the user asks for the history of the whole repository.</summary>
+    public event EventHandler? HistoryRequested;
+
     /// <summary>Raised when the user asks to see a file's diff.</summary>
     public event EventHandler<FileChange>? DiffRequested;
 
@@ -434,7 +442,7 @@ public sealed class GitChangesPanel : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = Spacing.Tight,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _pull, _push }
+            Children = { _history, _pull, _push }
         };
 
         var bar = new Grid
@@ -549,16 +557,62 @@ public sealed class GitChangesPanel : UserControl
                 (row, _) => Row(row), supportsRecycling: false)
         };
 
-        list.SelectionChanged += (_, _) =>
+        // A click opens the diff, and so does Enter. Selection alone no longer
+        // does: the diff is a document tab now, and arrowing down the list would
+        // open one tab per row passed. A click is also the only event raised
+        // again on a row that is already selected, which is how clicking a
+        // file a second time brings its tab back to the front.
+        //
+        // The diff opens once the double-click interval has passed without a
+        // second click. Each click of a double-click raises Tapped before the
+        // DoubleTapped that stages the file, so opening at once left a tab
+        // for a change that was no longer there.
+        var pendingOpen = new DispatcherTimer();
+        ChangeRow? tappedRow = null;
+
+        pendingOpen.Tick += (_, _) =>
         {
-            if (list.SelectedItem is ChangeRow row) DiffRequested?.Invoke(this, row.Change);
+            pendingOpen.Stop();
+
+            if (tappedRow is not null) DiffRequested?.Invoke(this, tappedRow.Change);
+        };
+
+        list.Tapped += (_, tapped) =>
+        {
+            if (tapped.Source is not Visual source) return;
+            if (source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is null) return;
+
+            tappedRow = list.SelectedItem as ChangeRow;
+            pendingOpen.Interval = DoubleTapInterval;
+            pendingOpen.Stop();
+            pendingOpen.Start();
+        };
+
+        list.DoubleTapped += (_, _) => pendingOpen.Stop();
+
+        list.KeyDown += (_, key) =>
+        {
+            if (key.Key != Key.Enter) return;
+
+            RequestDiffOfSelection(list);
+            key.Handled = true;
         };
 
         return list;
     }
 
+    /// <summary>How long a second click can follow the first and still be a double-click on this system.</summary>
+    private static TimeSpan DoubleTapInterval =>
+        Application.Current?.PlatformSettings?.GetDoubleTapTime(PointerType.Mouse)
+        ?? TimeSpan.FromMilliseconds(500);
+
+    private void RequestDiffOfSelection(ListBox list)
+    {
+        if (list.SelectedItem is ChangeRow row) DiffRequested?.Invoke(this, row.Change);
+    }
+
     /// <summary>One changed file: its letter, its name, then its folder.</summary>
-    private static Control Row(ChangeRow? row)
+    internal static Control Row(ChangeRow? row)
     {
         if (row is null) return new TextBlock();
 
@@ -773,185 +827,4 @@ public sealed class GitChangesPanel : UserControl
     internal void PressPullForTests() => _pull.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     internal void PressPushForTests() => _push.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-}
-
-/// <summary>
-/// The commit history with its branching drawn beside it.
-///
-/// The lanes come from <see cref="CommitGraph"/>; this control only paints
-/// them, so the layout can be tested without a rendered control.
-/// </summary>
-public sealed class GitHistoryPanel : UserControl
-{
-    private const double LaneWidth = 14;
-    private const double RowHeight = PanelMetrics.RowHeight;
-
-    // A categorical palette, not theme text: each lane needs a hue of its own to
-    // be told apart from its neighbours, and these six read on both the light
-    // and the dark side bar. Tokens would collapse them into the theme's three
-    // semantic colours and merge lanes.
-    private static readonly Color[] LaneColours =
-    [
-        Color.FromRgb(0x37, 0x94, 0xFF), Color.FromRgb(0x2E, 0xA0, 0x43),
-        Color.FromRgb(0xBF, 0x87, 0x00), Color.FromRgb(0xCF, 0x22, 0x2E),
-        Color.FromRgb(0x82, 0x50, 0xDF), Color.FromRgb(0x1B, 0x7C, 0x83)
-    ];
-
-    private readonly ListBox _list;
-    private IReadOnlyList<GraphRow> _rows = [];
-
-    public GitHistoryPanel()
-    {
-        _list = new ListBox
-        {
-            ItemTemplate = new FuncDataTemplate<GraphRow>((row, _) => BuildRow(row))
-        };
-
-        _list.SelectionChanged += (_, _) =>
-        {
-            if (_list.SelectedItem is GraphRow row) CommitSelected?.Invoke(this, row.Commit);
-        };
-
-        _empty = new EmptyState(Localizer.Get(StringKeys.GitHistoryEmpty), IconKind.History);
-
-        Content = new Grid { Children = { _list, _empty } };
-        UpdateEmpty();
-    }
-
-    private readonly EmptyState _empty;
-
-    /// <summary>Whether the panel says there is no history. For tests.</summary>
-    internal bool IsShowingEmptyState => _empty.IsVisible;
-
-    private void UpdateEmpty()
-    {
-        _empty.IsVisible = _rows.Count == 0;
-        _list.IsVisible = _rows.Count > 0;
-    }
-
-    public event EventHandler<CommitInfo>? CommitSelected;
-
-    internal IReadOnlyList<GraphRow> Rows => _rows;
-
-    /// <summary>The colour a lane is drawn in, repeating once they run out.</summary>
-    internal static Color ColourForLane(int lane) => LaneColours[lane % LaneColours.Length];
-
-    private static Control BuildRow(GraphRow? row)
-    {
-        if (row is null) return new TextBlock();
-
-        var layout = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Height = RowHeight
-        };
-
-        layout.Children.Add(new GraphCell(row) { Width = (row.LaneCount + 1) * LaneWidth });
-
-        var text = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-
-        foreach (var name in row.Commit.Refs)
-        {
-            text.Children.Add(new Border
-            {
-                Background = new SolidColorBrush(ColourForLane(row.Lane), 0.18),
-                CornerRadius = new CornerRadius(3),
-                Padding = new Thickness(4, 0, 4, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = name, FontSize = PanelMetrics.SecondaryFontSize }
-            });
-        }
-
-        text.Children.Add(new TextBlock
-        {
-            Text = row.Commit.Subject,
-            FontSize = PanelMetrics.FontSize,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-
-        text.Children.Add(new TextBlock
-        {
-            Text = $"{row.Commit.Author}   {row.Commit.When:yyyy-MM-dd}",
-            FontSize = PanelMetrics.SecondaryFontSize,
-            VerticalAlignment = VerticalAlignment.Center
-        }.Themed(TextBlock.ForegroundProperty, "DescriptionForegroundBrush"));
-
-        layout.Children.Add(text);
-
-        return layout;
-    }
-
-    public void Show(IReadOnlyList<CommitInfo> commits)
-    {
-        _rows = CommitGraph.Build(commits);
-        _list.ItemsSource = _rows;
-        UpdateEmpty();
-    }
-
-    public void Clear() => Show([]);
-
-    /// <summary>The dot and the lines of one row of the graph.</summary>
-    private sealed class GraphCell : Control
-    {
-        private readonly GraphRow _row;
-
-        public GraphCell(GraphRow row) => _row = row;
-
-        public override void Render(DrawingContext context)
-        {
-            var centre = RowHeight / 2;
-
-            foreach (var edge in _row.Edges)
-            {
-                var pen = new Pen(new SolidColorBrush(ColourForLane(edge.ToLane)), 1.5);
-
-                if (edge.FromLane == edge.ToLane)
-                {
-                    // A straight line through this row. Its own lane's line
-                    // starts at the dot rather than the top when nothing
-                    // above left a line to meet - a fresh branch tip has
-                    // nothing to connect to there - but every other lane
-                    // merely passing through runs the row's full height, or
-                    // the line would break wherever another branch's commit
-                    // happens to land between two of this one's own.
-                    var startY = edge.FromLane == _row.Lane && !_row.Continues ? centre : 0;
-
-                    context.DrawLine(
-                        pen, new Point(X(edge.FromLane), startY), new Point(X(edge.ToLane), RowHeight));
-
-                    continue;
-                }
-
-                var from = new Point(X(edge.FromLane), centre);
-                var to = new Point(X(edge.ToLane), RowHeight);
-
-                // A branch or merge bends rather than cutting the corner, which
-                // is what makes the two lanes readable as separate lines.
-                var figure = new PathFigure { StartPoint = from, IsClosed = false };
-
-                figure.Segments!.Add(new QuadraticBezierSegment
-                {
-                    Point1 = new Point(X(edge.FromLane), RowHeight),
-                    Point2 = to
-                });
-
-                var geometry = new PathGeometry();
-                geometry.Figures!.Add(figure);
-
-                context.DrawGeometry(null, pen, geometry);
-            }
-
-            var colour = ColourForLane(_row.Lane);
-
-            context.DrawEllipse(
-                new SolidColorBrush(colour),
-                new Pen(new SolidColorBrush(colour), 1),
-                new Point(X(_row.Lane), centre),
-                _row.Commit.IsMerge ? 3.5 : 4.5,
-                _row.Commit.IsMerge ? 3.5 : 4.5);
-        }
-
-        private static double X(int lane) => (lane + 0.5) * LaneWidth;
-    }
 }

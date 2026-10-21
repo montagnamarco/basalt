@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using Basalt.Core.Localization;
 using Basalt.Shell;
 using Basalt.Shell.Controls;
+using Basalt.Shell.Git;
 using Basalt.Shell.ViewModels;
 
 namespace Basalt.Tests;
@@ -319,12 +320,13 @@ public sealed class UserJourneyGitTests : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // Journey 3: the history lists commits newest first, with message,
-    // author and date, and selecting one shows its diff - the removed and
-    // added lines a real reviewer is there to read.
+    // Journey 3: the Git History document lists commits newest first, with
+    // message, author and date; selecting one lists the files it changed, and
+    // opening a file shows its diff in a tab - the removed and added lines a
+    // real reviewer is there to read.
     // ------------------------------------------------------------------
     [AvaloniaFact]
-    public async Task HistoryListsCommitsNewestFirstAndSelectingOneShowsItsDiff()
+    public async Task HistoryListsCommitsNewestFirstAndOpeningAFileOfOneShowsItsDiff()
     {
         var project = MakeRepoWithConsoleProject();
 
@@ -344,20 +346,25 @@ public sealed class UserJourneyGitTests : IDisposable
         InvokeMenu(host.Window, L(StringKeys.MenuGit), L(StringKeys.MenuGitHistory));
         await host.SettleAsync(5);
 
-        var history = host.Window.GitHistoryForTests!;
-        await WaitUntilAsync(() => history.Rows.Count >= 2);
+        var history = host.Window.GitHistoryDocumentForTests!.View;
+        await WaitUntilAsync(() => history.Entries.Count >= 2);
 
-        Assert.Equal("Second-commit", history.Rows[0].Commit.Subject);
-        Assert.Equal("Initial-commit", history.Rows[1].Commit.Subject);
-        Assert.Equal("Basalt-Test", history.Rows[0].Commit.Author);
-        Assert.True(history.Rows[0].Commit.When >= history.Rows[1].Commit.When);
+        Assert.Equal("Second-commit", history.Entries[0].Commit.Subject);
+        Assert.Equal("Initial-commit", history.Entries[1].Commit.Subject);
+        Assert.Equal("Basalt-Test", history.Entries[0].Commit.Author);
+        Assert.True(history.Entries[0].Commit.When >= history.Entries[1].Commit.When);
 
-        var listBox = history.GetVisualDescendants().OfType<ListBox>().First();
-        listBox.SelectedItem = history.Rows[0];
-        await host.SettleAsync(5);
+        history.SelectCommit(history.Entries[0].Commit.Sha);
+        await WaitUntilAsync(() => history.FileRows.Count > 0);
 
-        var diff = host.Window.GitDiffForTests!;
-        await WaitUntilAsync(() => diff.Lines.Count > 0);
+        Assert.Contains(history.FileRows, row => row.Change.Path == "Program.vb");
+
+        history.OpenFileForTests(history.FileRows.ToList().FindIndex(row => row.Change.Path == "Program.vb"));
+
+        await WaitUntilAsync(() => host.Window.GitDiffTabsForTests.Documents
+            .Any(d => d.Key.Source == GitDiffSource.Commit && d.View.Lines.Count > 0));
+
+        var diff = host.Window.GitDiffTabsForTests.Documents.Single().View;
 
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Added);
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Removed);

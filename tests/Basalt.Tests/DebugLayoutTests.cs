@@ -45,8 +45,6 @@ public sealed class DebugLayoutTests
         Assert.DoesNotContain(factory.ObjectBrowser, bottom);
         Assert.DoesNotContain(factory.Tests, bottom);
         Assert.DoesNotContain(factory.Database, bottom);
-        Assert.DoesNotContain(factory.GitHistory, bottom);
-        Assert.DoesNotContain(factory.GitDiff, bottom);
         Assert.All(DebugTools(factory), tool => Assert.DoesNotContain(tool, bottom));
     }
 

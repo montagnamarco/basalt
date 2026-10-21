@@ -4,6 +4,9 @@ using Basalt.Core.Services;
 
 namespace Basalt.Workspace;
 
+/// <summary>Where a repository's working tree and git directory are on disk.</summary>
+public sealed record RepositoryLocation(string WorkTree, string GitDirectory);
+
 /// <summary>
 /// Git integration implemented by invoking the "git" executable.
 ///
@@ -19,6 +22,9 @@ public sealed class GitSourceControlService : ISourceControlService
     private readonly string _repositoryPath;
 
     public GitSourceControlService(string repositoryPath) => _repositoryPath = repositoryPath;
+
+    /// <summary>The folder git runs in: the solution's, which may be below the top of the repository.</summary>
+    public string RepositoryPath => _repositoryPath;
 
     /// <summary>
     /// Starts a repository in a folder that has none, with its first commit.
@@ -135,33 +141,89 @@ public sealed class GitSourceControlService : ISourceControlService
             var workTreeStatus = entry[1];
             var path = entry[3..];
 
+            // The record after a rename or a copy is the path it came from. It
+            // is kept: asked for the diff of the new name alone, git shows the
+            // file as wholly new.
+            var indexMoves = indexStatus is 'R' or 'C';
+            var workTreeMoves = workTreeStatus is 'R' or 'C';
+            var originalPath = (indexMoves || workTreeMoves) && index + 1 < records.Length
+                ? records[index + 1]
+                : null;
+
             if (indexStatus != ' ' && indexStatus != '?')
-                changes.Add(new FileChange(path, MapStatus(indexStatus), Staged: true));
+                changes.Add(new FileChange(path, MapStatus(indexStatus), Staged: true, indexMoves ? originalPath : null));
 
             if (workTreeStatus != ' ')
-                changes.Add(new FileChange(path, MapStatus(workTreeStatus), Staged: false));
+                changes.Add(new FileChange(path, MapStatus(workTreeStatus), Staged: false, workTreeMoves ? originalPath : null));
 
-            // A rename or a copy is followed by its original path as a record
-            // of its own. That is not a change, and read as a status line it
-            // turned into a bogus row for a file named after the tail of the
-            // original path.
-            // An unstaged rename (a new name added with "git add -N") reports
-            // it in the work tree column, with the same trailing record.
-            if (indexStatus is 'R' or 'C' || workTreeStatus is 'R' or 'C') index++;
+            // That record is not a change of its own, and read as a status line
+            // it turned into a bogus row for a file named after the tail of the
+            // original path. An unstaged rename (a new name added with
+            // "git add -N") reports it in the work tree column, with the same
+            // trailing record.
+            if (indexMoves || workTreeMoves) index++;
         }
 
         return changes;
     }
 
-    public async Task<string> GetDiffAsync(string filePath, bool staged, CancellationToken ct = default)
+    public async Task<string> GetDiffAsync(
+        string filePath, bool staged, string? oldPath = null, CancellationToken ct = default)
     {
-        var rootPath = RootPathspec(filePath);
+        var paths = new List<string> { RootPathspec(filePath) };
+
+        // Both names, or git cannot pair a renamed file with its old self.
+        if (oldPath is { Length: > 0 }) paths.Add(RootPathspec(oldPath));
 
         string[] arguments = staged
-            ? ["diff", "--cached", "--", rootPath]
-            : ["diff", "--", rootPath];
+            ? ["diff", "--cached", "-M", "--", .. paths]
+            : ["diff", "-M", "--", .. paths];
 
         return (await RunAsync(arguments, ct: ct).ConfigureAwait(false)).Output;
+    }
+
+    /// <summary>
+    /// What a file git has never seen would add, as a diff.
+    /// </summary>
+    /// <remarks>
+    /// "git diff" says nothing about an untracked file, so a new file opened
+    /// from the changes list showed "no changes". Comparing it with an empty
+    /// file reads as a creation. The command exits with 1 when the files
+    /// differ, which is the answer here and not a failure.
+    /// </remarks>
+    public async Task<string> GetUntrackedDiffAsync(string filePath, CancellationToken ct = default)
+    {
+        var location = await GetRepositoryLocationAsync(ct).ConfigureAwait(false);
+
+        if (location is null) return "";
+
+        var result = await RunAsync(
+            ["diff", "--no-index", "--no-color", "--", "/dev/null", filePath],
+            location.WorkTree,
+            ct).ConfigureAwait(false);
+
+        return result.Output;
+    }
+
+    /// <summary>
+    /// Where the repository's working tree and git directory are, or null
+    /// outside a repository.
+    /// </summary>
+    /// <remarks>
+    /// Git reports changed files relative to the top of the working tree, which
+    /// is not always the solution's folder; this is what turns such a path into
+    /// one on disk, and what a watcher on the index needs.
+    /// </remarks>
+    public async Task<RepositoryLocation?> GetRepositoryLocationAsync(CancellationToken ct = default)
+    {
+        var result = await RunAsync(
+            ["rev-parse", "--show-toplevel", "--absolute-git-dir"], ct: ct).ConfigureAwait(false);
+
+        if (result.ExitCode != 0) return null;
+
+        var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        return lines.Length < 2 ? null : new RepositoryLocation(lines[0], lines[1]);
     }
 
     /// <summary>
@@ -181,47 +243,6 @@ public sealed class GitSourceControlService : ISourceControlService
     /// </remarks>
     private static string RootPathspec(string path) =>
         Path.IsPathRooted(path) ? ":(literal)" + path : ":(top,literal)" + path;
-
-    /// <summary>
-    /// What a commit changed, or what lies between two of them.
-    ///
-    /// With one commit: that commit against the one before it, which is what
-    /// "what did this change?" means. With two: everything between them.
-    /// </summary>
-    public async Task<string> GetCommitDiffAsync(
-        string commit, string? against = null, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(commit)) return "";
-
-        string[] arguments = against is { Length: > 0 }
-            ? ["diff", against, commit]
-
-            // A commit and its parent. "show" rather than "diff HEAD~1"
-            // because the first commit in a repository has no parent, and
-            // show handles that on its own.
-            : ["show", "--format=", commit];
-
-        var result = await RunAsync(arguments, ct: ct).ConfigureAwait(false);
-
-        return result.ExitCode == 0 ? result.Output : "";
-    }
-
-    /// <summary>The files a commit touched.</summary>
-    public async Task<IReadOnlyList<string>> GetCommitFilesAsync(
-        string commit, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(commit)) return [];
-
-        var result = await RunAsync(
-            ["show", "--name-only", "--format=", commit], ct: ct).ConfigureAwait(false);
-
-        if (result.ExitCode != 0) return [];
-
-        return [.. result.Output
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0)];
-    }
 
     /// <summary>
     /// Stages files. A refusal is thrown, as a commit's is: the caller reports
@@ -284,67 +305,6 @@ public sealed class GitSourceControlService : ISourceControlService
 
         var message = result.Output.TrimEnd('\n', '\r');
         return message.Length == 0 ? null : message;
-    }
-
-    /// <summary>
-    /// The most recent commits, with what they descend from.
-    ///
-    /// "--all" is used so that commits on other branches appear too: a graph
-    /// showing only the current branch would hide exactly the structure it
-    /// exists to show. Parents and ref names come along in the same call,
-    /// since asking per commit would mean one git invocation each.
-    /// </summary>
-    public async Task<IReadOnlyList<CommitInfo>> GetLogAsync(int maxCount, CancellationToken ct = default)
-    {
-        var format =
-            $"--pretty=format:%H{FieldSeparator}%an{FieldSeparator}%aI{FieldSeparator}" +
-            $"%P{FieldSeparator}%D{FieldSeparator}%s";
-
-        var result = await RunAsync(
-            ["log", "--all", "--date-order", $"-{maxCount}", format], ct: ct).ConfigureAwait(false);
-
-        if (result.ExitCode != 0) return [];
-
-        var commits = new List<CommitInfo>();
-
-        foreach (var line in result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var parts = line.Split(FieldSeparator);
-            if (parts.Length < 6) continue;
-
-            if (!DateTimeOffset.TryParse(parts[2], out var when)) continue;
-
-            commits.Add(new CommitInfo(parts[0], parts[1], parts[5], when)
-            {
-                Parents = parts[3].Split(' ', StringSplitOptions.RemoveEmptyEntries),
-                Refs = ParseRefs(parts[4])
-            });
-        }
-
-        return commits;
-    }
-
-    /// <summary>
-    /// Turns the "%D" decoration into plain names.
-    ///
-    /// Git writes it as "HEAD -> main, origin/main, tag: v1"; the arrow and the
-    /// "tag:" prefix are presentation, not part of any name.
-    /// </summary>
-    private static string[] ParseRefs(string decoration)
-    {
-        if (decoration.Length == 0) return [];
-
-        return decoration
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(name =>
-            {
-                var arrow = name.IndexOf("-> ", StringComparison.Ordinal);
-                if (arrow >= 0) name = name[(arrow + 3)..];
-
-                return name.StartsWith("tag: ", StringComparison.Ordinal) ? name[5..] : name;
-            })
-            .Where(name => name.Length > 0)
-            .ToArray();
     }
 
     /// <summary>
@@ -581,6 +541,11 @@ public sealed class GitSourceControlService : ISourceControlService
             CreateNoWindow = true
         };
         foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+
+        // Reading status or a diff must not refresh and rewrite the index: the diff
+        // tabs watch it to notice a stage done elsewhere, and a read that touched it
+        // would wake the watch that asked for the read.
+        startInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0";
 
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException(Localizer.Get(StringKeys.GitCannotStart));

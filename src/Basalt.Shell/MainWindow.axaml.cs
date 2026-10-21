@@ -61,9 +61,7 @@ public partial class MainWindow : Window
     private BreakpointsPanel? _breakpoints;
     private WatchPanel? _watch;
     private GitChangesPanel? _gitChanges;
-    private GitHistoryPanel? _gitHistory;
     private BranchPanel? _branches;
-    private DiffView? _diff;
     private TestExplorerPanel? _tests;
 
     /// <summary>
@@ -3309,6 +3307,10 @@ public partial class MainWindow : Window
                 ShowTool(_factory.GitBranches);
                 break;
 
+            case IdeCommands.GitHistory:
+                await ShowGitHistoryAsync();
+                break;
+
             case IdeCommands.GitPull:
                 await RunRemoteGitAsync(git => git.PullAsync());
                 break;
@@ -3703,7 +3705,7 @@ public partial class MainWindow : Window
                 break;
 
             case GitChangesPanel.ChangeCommand.OpenDiff:
-                await ShowDiffAsync(file);
+                await _gitDiffTabs.OpenAsync(file);
                 break;
 
             case GitChangesPanel.ChangeCommand.OpenFile:
@@ -4371,20 +4373,11 @@ public partial class MainWindow : Window
             StartRepositoryAsync, ViewModel.WriteOutput, "git");
 
         _gitChanges.DiffRequested += (_, change) => Guarded.Run(
-            () => ShowDiffAsync(change),
+            () => _gitDiffTabs.OpenAsync(change),
             ViewModel.WriteOutput, "ide");
 
-        _gitHistory = new GitHistoryPanel();
-
-        // Picking a commit used to do nothing at all: the event was raised
-        // and nobody was listening.
-        _gitHistory.CommitSelected += (_, commit) => Guarded.Run(
-            () => ShowCommitDiffAsync(commit), ViewModel.WriteOutput, "git");
-
-        _contents[_factory.GitHistory] = _gitHistory;
-
-        _diff = new DiffView();
-        _contents[_factory.GitDiff] = _diff;
+        _gitChanges.HistoryRequested += (_, _) => Guarded.Run(
+            ShowGitHistoryAsync, ViewModel.WriteOutput, "git");
 
         _branches = new BranchPanel();
 
@@ -4431,6 +4424,8 @@ public partial class MainWindow : Window
 
         // A file just saved can be a file git has not seen yet.
         ViewModel.DocumentSaved += (_, _) => RefreshGitAfterSave();
+
+        BuildGitDocuments();
 
         WireNoRepositoryState();
 
@@ -4484,45 +4479,6 @@ public partial class MainWindow : Window
         await ViewModel.RefreshRepositoryAsync();
     }
 
-    /// <summary>
-    /// Shows what a commit changed, and brings the diff to the front.
-    /// </summary>
-    private async Task ShowCommitDiffAsync(CommitInfo commit)
-    {
-        if (ViewModel.Repository is not Basalt.Workspace.GitSourceControlService git
-            || _diff is null) return;
-
-        var text = await git.GetCommitDiffAsync(commit.Sha).ConfigureAwait(true);
-
-        _diff.Show(text.Length > 0
-            ? text
-            : $"{commit.Sha[..Math.Min(8, commit.Sha.Length)]} changed nothing.");
-
-        if (_factory.BottomArea is not null)
-            _factory.ShowTool(_factory.GitDiff, _factory.BottomArea);
-    }
-
-    /// <summary>Shows what changed in a file, and brings the diff to the front.</summary>
-    private async Task ShowDiffAsync(FileChange change)
-    {
-        if (ViewModel.Repository is not { } git || _diff is null) return;
-
-        try
-        {
-            _diff.Show(await git
-                .GetDiffAsync(change.Path, change.Staged)
-                .ConfigureAwait(true));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException)
-        {
-            ViewModel.WriteOutput($"[git] {ex.Message}");
-            return;
-        }
-
-        if (_factory.BottomArea is not null)
-            _factory.ShowTool(_factory.GitDiff, _factory.BottomArea);
-    }
-
     /// <summary>Re-reads the working tree and the history into the panels.</summary>
     private async Task RefreshGitAsync()
     {
@@ -4530,10 +4486,10 @@ public partial class MainWindow : Window
 
         try
         {
+            var status = await git.GetStatusAsync().ConfigureAwait(true);
+
             if (_gitChanges is not null)
             {
-                var status = await git.GetStatusAsync().ConfigureAwait(true);
-
                 // Counted against what was last fetched, so this asks git
                 // nothing over the network and can be read on every refresh.
                 var upstream = await git.GetUpstreamStateAsync().ConfigureAwait(true);
@@ -4541,13 +4497,8 @@ public partial class MainWindow : Window
                 _gitChanges.Show(ViewModel.CurrentBranch, status, upstream);
             }
 
-            if (_gitHistory is not null)
-            {
-                // Enough commits to show how the branches relate without
-                // reading a history of unbounded length at every refresh.
-                var log = await git.GetLogAsync(200).ConfigureAwait(true);
-                _gitHistory.Show(log);
-            }
+            await _gitDiffTabs.RefreshAsync(status);
+            ReloadGitHistoryDocument();
 
             _branches?.Show(await git.GetBranchesAsync().ConfigureAwait(true));
         }
@@ -5333,7 +5284,8 @@ public partial class MainWindow : Window
             new(Localizer.Get(StringKeys.MenuGitBranches),
                 Action: () => ShowTool(_factory.GitBranches)) { Icon = IconKind.Branch },
             new(Localizer.Get(StringKeys.MenuGitHistory),
-                Action: () => ShowTool(_factory.GitHistory)) { Icon = IconKind.History },
+                Action: () => Guarded.Run(ShowGitHistoryAsync, ViewModel.WriteOutput, "git"))
+                { Icon = IconKind.History },
             MenuEntry.Separator,
             new(Localizer.Get(StringKeys.MenuGitFetch),
                 Action: () => _ = RunRemoteGitAsync(git => git.FetchAsync()))
@@ -5542,6 +5494,7 @@ public partial class MainWindow : Window
         // Table Data and Query tabs too, as they were: they hold results and unsaved edits that
         // exist nowhere else, so they are moved into the new layout rather than rebuilt.
         RestoreDatabaseDocumentsAfterReset();
+        RestoreGitDocumentsAfterReset();
     }
 
     /// <summary>

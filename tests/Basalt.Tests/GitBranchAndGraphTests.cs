@@ -215,10 +215,10 @@ public sealed class GitBranchTests : IDisposable
         Commit("A.vb", "one", "first");
         Commit("A.vb", "two", "second");
 
-        var log = await _git.GetLogAsync(10);
+        var log = await GitHistoryTesting.ReadAllAsync(_root);
 
-        Assert.Empty(log.Single(c => c.Message == "first").Parents);
-        Assert.Single(log.Single(c => c.Message == "second").Parents);
+        Assert.Empty(log.Single(c => c.Subject == "first").Parents);
+        Assert.Single(log.Single(c => c.Subject == "second").Parents);
     }
 
     [Fact]
@@ -235,10 +235,9 @@ public sealed class GitBranchTests : IDisposable
         // Divergent histories force a real merge commit rather than a fast-forward.
         Run("merge", "side", "-m", "merged");
 
-        var log = await _git.GetLogAsync(10);
-        var merge = log.Single(c => c.Message == "merged");
+        var log = await GitHistoryTesting.ReadAllAsync(_root);
+        var merge = log.Single(c => c.Subject == "merged");
 
-        Assert.True(merge.IsMerge);
         Assert.Equal(2, merge.Parents.Count);
     }
 
@@ -247,9 +246,9 @@ public sealed class GitBranchTests : IDisposable
     {
         Commit("A.vb", "one", "first");
 
-        var log = await _git.GetLogAsync(10);
+        var log = await GitHistoryTesting.ReadAllAsync(_root);
 
-        Assert.Contains("main", log[0].Refs);
+        Assert.Contains(log[0].Refs, r => r == new HistoryRef("main", HistoryRefKind.LocalBranch, IsHead: true));
     }
 
     [Fact]
@@ -264,15 +263,15 @@ public sealed class GitBranchTests : IDisposable
 
         await _git.CheckoutAsync("main");
 
-        Assert.Contains(await _git.GetLogAsync(10), c => c.Message == "only on the side");
+        Assert.Contains(await GitHistoryTesting.ReadAllAsync(_root), c => c.Subject == "only on the side");
     }
 
     [Fact]
     public async Task SeparatesTheSubjectFromTheRestOfTheMessage()
     {
-        Commit("A.vb", "one", "a subject");
+        Commit("A.vb", "one", "a subject\n\nand the body that follows it");
 
-        var log = await _git.GetLogAsync(10);
+        var log = await GitHistoryTesting.ReadAllAsync(_root);
 
         Assert.Equal("a subject", log[0].Subject);
     }
@@ -284,7 +283,7 @@ public sealed class GitBranchTests : IDisposable
 
         await _git.CommitAsync("first", amend: true);
 
-        var log = await _git.GetLogAsync(10);
+        var log = await GitHistoryTesting.ReadAllAsync(_root);
 
         // Amending replaces rather than adds: the typo should be gone, not
         // sitting in the history above the correction.
@@ -302,7 +301,7 @@ public sealed class GitBranchTests : IDisposable
 
         await _git.CommitAsync("first", amend: true);
 
-        Assert.Single(await _git.GetLogAsync(10));
+        Assert.Single(await GitHistoryTesting.ReadAllAsync(_root));
         Assert.Empty(await _git.GetStatusAsync());
     }
 
@@ -326,159 +325,5 @@ public sealed class GitBranchTests : IDisposable
         try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-    }
-}
-
-/// <summary>Laying commits out into lanes for drawing.</summary>
-public class CommitGraphTests
-{
-    private static CommitInfo Commit(string sha, params string[] parents) =>
-        new(sha, "Test", $"commit {sha}", DateTimeOffset.UnixEpoch)
-        {
-            Parents = parents
-        };
-
-    [Fact]
-    public void PlacesAStraightHistoryInOneLane()
-    {
-        var rows = CommitGraph.Build([
-            Commit("c", "b"),
-            Commit("b", "a"),
-            Commit("a")
-        ]);
-
-        Assert.All(rows, row => Assert.Equal(0, row.Lane));
-        Assert.All(rows, row => Assert.Equal(1, row.LaneCount));
-    }
-
-    [Fact]
-    public void GivesADivergentBranchItsOwnLane()
-    {
-        // Two children of "a", neither descended from the other.
-        var rows = CommitGraph.Build([
-            Commit("c", "a"),
-            Commit("b", "a"),
-            Commit("a")
-        ]);
-
-        Assert.Equal(0, rows[0].Lane);
-        Assert.Equal(1, rows[1].Lane);
-
-        // The count is per row: the second lane only exists from the row that
-        // claims it onwards, which is what keeps the graph as narrow as the
-        // history actually is at each point.
-        Assert.Equal(2, rows[1].LaneCount);
-    }
-
-    [Fact]
-    public void BringsAMergesSecondParentIntoItsOwnLane()
-    {
-        var rows = CommitGraph.Build([
-            Commit("m", "a", "b"),
-            Commit("b", "base"),
-            Commit("a", "base"),
-            Commit("base")
-        ]);
-
-        var merge = rows[0];
-
-        // One edge continues down the merge's own lane, another reaches across
-        // to where the second parent will be drawn.
-        Assert.Contains(merge.Edges, e => e.FromLane == 0 && e.ToLane == 0);
-        Assert.Contains(merge.Edges, e => e.ToLane != 0);
-    }
-
-    [Fact]
-    public void ReusesALaneOnceItsBranchHasBeenDrawn()
-    {
-        // After the side branch merges back, the history is linear again and
-        // should not keep drifting rightwards.
-        var rows = CommitGraph.Build([
-            Commit("later", "m"),
-            Commit("m", "a", "b"),
-            Commit("b", "base"),
-            Commit("a", "base"),
-            Commit("base"),
-            Commit("older")
-        ]);
-
-        Assert.Equal(1, rows[^1].LaneCount);
-    }
-
-    [Fact]
-    public void EndsTheLaneOfACommitWithNoParents()
-    {
-        var rows = CommitGraph.Build([Commit("only")]);
-
-        Assert.Empty(rows[0].Edges);
-    }
-
-    [Fact]
-    public void KeepsALaneLineDrawnThroughARowThatBelongsToAnotherBranch()
-    {
-        // main: base -> a -> c (c newest). A feature commit "b", off base,
-        // falls between "a" and "c" in the newest-first order - the usual
-        // case once two branches' commits interleave by date.
-        var rows = CommitGraph.Build([
-            Commit("c", "a"),
-            Commit("b", "base"),
-            Commit("a", "base"),
-            Commit("base")
-        ]);
-
-        // Row 1 is "b", on its own lane; main's lane (0, still waiting for
-        // "a") must still carry a line through this row. Without it, the
-        // main branch's line breaks every time another branch's commit
-        // happens to fall between two of its own.
-        Assert.Contains(rows[1].Edges, e => e.FromLane == 0 && e.ToLane == 0);
-    }
-
-    [Fact]
-    public void MarksARowsOwnLineAsContinuingOnlyWhenSomethingAboveWasWaitingForIt()
-    {
-        var rows = CommitGraph.Build([
-            Commit("c", "b"),
-            Commit("b", "a"),
-            Commit("a")
-        ]);
-
-        // Nothing is above the newest commit to have left a line for it.
-        Assert.False(rows[0].Continues);
-
-        // Each older commit's lane was left waiting by the row above it.
-        Assert.True(rows[1].Continues);
-        Assert.True(rows[2].Continues);
-    }
-
-    [Fact]
-    public void MarksAFreshBranchTipAsNotContinuingFromAbove()
-    {
-        var rows = CommitGraph.Build([
-            Commit("c", "a"),
-            Commit("b", "a"), // a second child of "a": a branch tip, nothing above it
-            Commit("a")
-        ]);
-
-        Assert.False(rows[1].Continues);
-    }
-
-    [Fact]
-    public void HandlesAnEmptyHistory()
-    {
-        Assert.Empty(CommitGraph.Build([]));
-    }
-
-    [Fact]
-    public void KeepsEveryCommitItWasGiven()
-    {
-        var commits = new[]
-        {
-            Commit("d", "c"), Commit("c", "a", "b"), Commit("b", "a"), Commit("a")
-        };
-
-        var rows = CommitGraph.Build(commits);
-
-        Assert.Equal(commits.Length, rows.Count);
-        Assert.Equal(commits.Select(c => c.Sha), rows.Select(r => r.Commit.Sha));
     }
 }

@@ -608,7 +608,7 @@ public sealed class ScreenshotProbe : IDisposable
         {
             "SolutionExplorer", "Toolbox", "Properties", "Problems", "Output", "Search", "Outline",
             "ElementTree", "Database", "References", "ObjectBrowser", "CallStack", "Variables",
-            "Breakpoints", "Watch", "Immediate", "GitChanges", "GitHistory", "GitBranches", "GitDiff",
+            "Breakpoints", "Watch", "Immediate", "GitChanges", "GitBranches",
             "Tests", "Assistant",
         })
         {

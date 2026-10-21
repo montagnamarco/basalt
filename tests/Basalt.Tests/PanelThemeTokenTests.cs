@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Basalt.Core.Localization;
 using Basalt.Shell.Controls;
+using Basalt.Shell.Git;
 using Basalt.Shell.ViewModels;
 using Basalt.Workspace.SourceControl;
 
@@ -156,7 +157,7 @@ public sealed class PanelThemeTokenTests
     public void ThePanelsThatHadNothingToSayNowSayIt()
     {
         var tests = new TestExplorerPanel();
-        var history = new GitHistoryPanel();
+        var history = new GitHistoryView(new GitHistoryReader(Path.GetTempPath()));
         var tree = new ElementTreePanel();
 
         Assert.True(history.IsShowingEmptyState);

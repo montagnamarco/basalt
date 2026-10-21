@@ -76,6 +76,38 @@ public sealed class GitServiceTests : IDisposable
         Assert.Equal("New.vb", change.Path);
     }
 
+    /// <remarks>
+    /// A staged rename asked for by its new name alone is shown by git as a whole
+    /// new file; the old name makes it a rename with only the edited line changed.
+    /// Reintroduced once (the old path not passed): the diff was "new file mode"
+    /// with every line added.
+    /// </remarks>
+    [Fact]
+    public async Task AStagedRenameIsDiffedAgainstItsOldNameNotShownAsAWholeNewFile()
+    {
+        var original = string.Join('\n', Enumerable.Range(1, 12).Select(n => $"Line {n}")) + "\n";
+        await File.WriteAllTextAsync(Path.Combine(_root, "Old.vb"), original);
+        Run("add", ".");
+        Run("commit", "-m", "first");
+
+        Run("mv", "Old.vb", "New.vb");
+        await File.WriteAllTextAsync(Path.Combine(_root, "New.vb"), original.Replace("Line 6", "Line six"));
+        Run("add", ".");
+
+        var change = Assert.Single(await _git.GetStatusAsync());
+
+        Assert.Equal("New.vb", change.Path);
+        Assert.Equal("Old.vb", change.OldPath);
+
+        var diff = await _git.GetDiffAsync(change.Path, change.Staged, change.OldPath);
+
+        Assert.Contains("rename from Old.vb", diff, StringComparison.Ordinal);
+        Assert.Contains("-Line 6", diff, StringComparison.Ordinal);
+        Assert.Contains("+Line six", diff, StringComparison.Ordinal);
+        Assert.DoesNotContain("new file mode", diff, StringComparison.Ordinal);
+        Assert.DoesNotContain("+Line 1\n", diff, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task RiconosceUnRepositoryGit()
     {
@@ -95,7 +127,7 @@ public sealed class GitServiceTests : IDisposable
         // Right after "git init" the branch exists but HEAD points at no
         // commit: the IDE must still show its name.
         Assert.Equal("principale", await _git.GetCurrentBranchAsync());
-        Assert.Empty(await _git.GetLogAsync(10));
+        Assert.Empty(await GitHistoryTesting.ReadAllAsync(_root));
     }
 
     [Fact]
@@ -127,10 +159,10 @@ public sealed class GitServiceTests : IDisposable
         await _git.StageAsync(["Modulo.vb"]);
         await _git.CommitAsync("Aggiunge il modulo");
 
-        var log = await _git.GetLogAsync(10);
+        var log = await GitHistoryTesting.ReadAllAsync(_root);
 
         var commit = Assert.Single(log);
-        Assert.Equal("Aggiunge il modulo", commit.Message);
+        Assert.Equal("Aggiunge il modulo", commit.Subject);
         Assert.Equal("Prova", commit.Author);
     }
 

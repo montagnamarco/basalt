@@ -330,9 +330,7 @@ public static class StringKeys
     public const string ToolVariables = "Tool_Variables";
     public const string ToolBreakpoints = "Tool_Breakpoints";
     public const string ToolGitBranches = "Tool_GitBranches";
-    public const string ToolGitDiff = "Tool_GitDiff";
     public const string ToolGitChanges = "Tool_GitChanges";
-    public const string ToolGitHistory = "Tool_GitHistory";
     public const string ToolTerminal = "Tool_Terminal";
     public const string ToolTerminalNumbered = "Tool_TerminalNumbered";
 
@@ -772,6 +770,25 @@ public static class StringKeys
     public const string BranchCreate = "Branch_Create";
     public const string BranchNewName = "Branch_NewName";
     public const string GitHistoryEmpty = "Git_HistoryEmpty";
+    public const string GitDiffTabChanges = "Git_DiffTab_Changes";
+    public const string GitDiffTabStaged = "Git_DiffTab_Staged";
+    public const string GitDiffTabCommitFile = "Git_DiffTab_CommitFile";
+    public const string GitHistoryTitle = "Git_History_Title";
+    public const string GitHistoryLoading = "Git_History_Loading";
+    public const string GitHistoryNoFiles = "Git_History_NoFiles";
+    public const string GitHistoryParents = "Git_History_Parents";
+    public const string GitHistoryNoCommit = "Git_History_NoCommit";
+    public const string GitHistoryReadFailed = "Git_History_ReadFailed";
+    public const string GitDiffFailed = "Git_Diff_Failed";
+    public const string GitDiffNotWatched = "Git_Diff_NotWatched";
+    public const string GitCommandFailed = "Git_CommandFailed";
+    public const string GitRelativeNow = "Git_Relative_Now";
+    public const string GitRelativeMinutes = "Git_Relative_Minutes";
+    public const string GitRelativeHours = "Git_Relative_Hours";
+    public const string GitRelativeDays = "Git_Relative_Days";
+    public const string GitRelativeWeeks = "Git_Relative_Weeks";
+    public const string GitRelativeMonths = "Git_Relative_Months";
+    public const string GitRelativeYears = "Git_Relative_Years";
     public const string GitStageSomething = "Git_StageSomething";
     public const string GitWriteMessageFirst = "Git_WriteMessageFirst";
     public const string GitUpToDate = "Git_UpToDate";

@@ -17,6 +17,9 @@ public partial class MainWindow
     {
         if (ViewModel.Repository is not null) return;
 
+        // The diff and history tabs belong to the repository that is gone.
+        CloseGitDocuments();
+
         var absence = ViewModel.SolutionPath is null ? Controls.GitAbsence.NoSolution
             : ViewModel.GitUnavailable ? Controls.GitAbsence.GitNotInstalled
             : Controls.GitAbsence.NotARepository;

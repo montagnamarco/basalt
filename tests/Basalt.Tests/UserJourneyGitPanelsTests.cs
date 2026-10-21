@@ -10,7 +10,9 @@ using Basalt.Core.Localization;
 using Basalt.Core.Services;
 using Basalt.Shell;
 using Basalt.Shell.Controls;
+using Basalt.Shell.Git;
 using Basalt.Shell.ViewModels;
+using Basalt.Workspace.SourceControl;
 
 namespace Basalt.Tests;
 
@@ -297,12 +299,15 @@ public sealed class UserJourneyGitPanelsTests : IDisposable
         Assert.Equal("Program.vb", row.Name);
         Assert.Equal("", row.Folder);
 
-        // Selecting the row is how a person opens its diff.
-        ChangeListsOf(changes).Unstaged.SelectedItem = row;
+        // Clicking the row is how a person opens its diff, as a tab.
+        GitDiffTabTesting.Click(ChangeListsOf(changes).Unstaged, row);
 
-        var diff = host.Window.GitDiffForTests!;
-        await WaitUntilAsync(() => diff.Lines.Count > 0, "selecting the file did not show its diff");
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+            "clicking the file did not open a tab with its diff");
         await host.SettleAsync(3);
+
+        var tab = GitDiffTabTesting.TabFor(host.Window, row)!;
+        var diff = tab.View;
 
         var removed = diff.Lines.Single(l => l.Kind == DiffLineKind.Removed && l.Text == "-Module Program");
         Assert.Equal(1, removed.OldLine);
@@ -313,7 +318,7 @@ public sealed class UserJourneyGitPanelsTests : IDisposable
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Context && l.Text.Contains("Sub Main()"));
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Header && l.Text.StartsWith("@@", StringComparison.Ordinal));
 
-        Assert.True(diff.IsEffectivelyVisible, "the diff was not brought to the front");
+        Assert.True(diff.IsEffectivelyVisible, "the diff tab was not brought to the front");
     }
 
     // ------------------------------------------------------------------
@@ -521,12 +526,13 @@ public sealed class UserJourneyGitPanelsTests : IDisposable
             "the saved file was not listed under Git Changes");
 
         var (_, unstagedList) = ChangeListsOf(changes);
-        unstagedList.SelectedItem = changes.Unstaged.Single(r => r.Change.Path == "Sub/Program.vb");
+        var subfolderRow = changes.Unstaged.Single(r => r.Change.Path == "Sub/Program.vb");
+        GitDiffTabTesting.Click(unstagedList, subfolderRow);
 
-        var diff = host.Window.GitDiffForTests!;
-        await WaitUntilAsync(() => diff.Lines.Any(l => l.Kind == DiffLineKind.Added),
+        await WaitUntilAsync(
+            () => GitDiffTabTesting.TabFor(host.Window, subfolderRow)?.View.Lines.Any(l => l.Kind == DiffLineKind.Added) == true,
             "the diff of a file in a subfolder shows no changed lines");
-        Assert.Contains(diff.Lines, l => l.Text == "+Module Launcher");
+        Assert.Contains(GitDiffTabTesting.TabFor(host.Window, subfolderRow)!.View.Lines, l => l.Text == "+Module Launcher");
 
         DoubleTap(unstagedList, changes.Unstaged.Single(r => r.Change.Path == "Sub/Program.vb"));
         await WaitUntilAsync(() => changes.Staged.Any(r => r.Change.Path == "Sub/Program.vb"),
@@ -623,15 +629,527 @@ public sealed class UserJourneyGitPanelsTests : IDisposable
         await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Notes.txt"),
             "the edited notes file was not listed under Git Changes");
 
-        ChangeListsOf(changes).Unstaged.SelectedItem =
-            changes.Unstaged.Single(r => r.Change.Path == "Notes.txt");
+        var notesRow = changes.Unstaged.Single(r => r.Change.Path == "Notes.txt");
+        GitDiffTabTesting.Click(ChangeListsOf(changes).Unstaged, notesRow);
 
-        var diff = host.Window.GitDiffForTests!;
-        await WaitUntilAsync(() => diff.Lines.Count > 0, "selecting the notes file did not show its diff");
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, notesRow)?.View.Lines.Count > 0,
+            "clicking the notes file did not open its diff");
+
+        var diff = GitDiffTabTesting.TabFor(host.Window, notesRow)!.View;
 
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Removed && l.Text == "--- draft note");
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Removed && l.Text == "-++ count");
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Added && l.Text == "+-- final note");
         Assert.Contains(diff.Lines, l => l.Kind == DiffLineKind.Added && l.Text == "+++ total");
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 10: a clicked file's diff is a document tab beside the editors,
+    // never a panel in a tool area.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task ClickingAChangedFileOpensItsDiffAsADocumentTabAndNotAPanel()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+
+        await EditAndSaveAsync(host, vm, ProgramPath, EditedProgram);
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+            "the saved file was not listed under Git Changes");
+
+        var row = changes.Unstaged.Single(r => r.Change.Path == "Program.vb");
+
+        // Selecting alone, or arrowing through the list, opens nothing.
+        ChangeListsOf(changes).Unstaged.SelectedItem = row;
+        await host.SettleAsync(3);
+        Assert.Empty(host.Window.GitDiffTabsForTests.Documents);
+
+        GitDiffTabTesting.Click(ChangeListsOf(changes).Unstaged, row);
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row) is not null,
+            "clicking the file opened no tab");
+
+        var tab = GitDiffTabTesting.TabFor(host.Window, row)!;
+        var factory = host.Window.DockFactoryForTests;
+
+        Assert.Contains(tab, factory.DocumentArea!.VisibleDockables!);
+        Assert.Same(tab, factory.DocumentArea.ActiveDockable);
+        Assert.DoesNotContain(tab, factory.BottomArea!.VisibleDockables!);
+        Assert.Equal(GitDiffKey.ForChange(row.Change).Title, tab.Title);
+        Assert.Contains("Program.vb", tab.Title);
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 11: clicking the same file again brings its tab to the front
+    // instead of opening a second one.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task ClickingTheSameFileAgainFocusesItsExistingTab()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+
+        await EditAndSaveAsync(host, vm, ProgramPath, EditedProgram);
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+            "the saved file was not listed under Git Changes");
+
+        var row = changes.Unstaged.Single(r => r.Change.Path == "Program.vb");
+        var list = ChangeListsOf(changes).Unstaged;
+
+        GitDiffTabTesting.Click(list, row);
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+            "clicking the file opened no diff");
+
+        var tab = GitDiffTabTesting.TabFor(host.Window, row)!;
+        var factory = host.Window.DockFactoryForTests;
+
+        // The user goes back to the editor...
+        var editor = factory.DocumentArea!.VisibleDockables!.First(d => d is not GitDiffDocument);
+        factory.SetActiveDockable(editor);
+        Assert.NotSame(tab, factory.DocumentArea.ActiveDockable);
+
+        // ...and clicks the already selected file again.
+        GitDiffTabTesting.Click(list, row);
+
+        // The click opens after the double-click interval, so that a double-click can stage instead.
+        await WaitUntilAsync(() => ReferenceEquals(factory.DocumentArea.ActiveDockable, tab),
+            "clicking the file again did not bring its tab to the front");
+
+        Assert.Same(tab, Assert.Single(host.Window.GitDiffTabsForTests.Documents));
+        Assert.Single(factory.DocumentArea.VisibleDockables!.OfType<GitDiffDocument>());
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 12: the staged and the unstaged side of one file are two
+    // different diffs and two tabs.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task TheStagedAndTheUnstagedDiffOfOneFileAreSeparateTabs()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+        var (stagedList, unstagedList) = ChangeListsOf(changes);
+
+        await EditAndSaveAsync(host, vm, ProgramPath, EditedProgram);
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+            "the saved file was not listed under Git Changes");
+
+        DoubleTap(unstagedList, changes.Unstaged.Single(r => r.Change.Path == "Program.vb"));
+        await WaitUntilAsync(() => changes.Staged.Any(r => r.Change.Path == "Program.vb"),
+            "the file was not staged");
+
+        // A second edit on top of the staged one: the file is on both sides.
+        await EditAndSaveAsync(host, vm, ProgramPath, EditedProgram + "' trailing note\n");
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+            "the second edit was not listed as unstaged");
+
+        var stagedRow = changes.Staged.Single(r => r.Change.Path == "Program.vb");
+        var unstagedRow = changes.Unstaged.Single(r => r.Change.Path == "Program.vb");
+
+        GitDiffTabTesting.Click(stagedList, stagedRow);
+        GitDiffTabTesting.Click(unstagedList, unstagedRow);
+
+        await WaitUntilAsync(
+            () => host.Window.GitDiffTabsForTests.Documents.Count == 2
+                && host.Window.GitDiffTabsForTests.Documents.All(d => d.View.Lines.Count > 0),
+            "the two sides did not open two diffs");
+
+        var staged = GitDiffTabTesting.TabFor(host.Window, stagedRow)!;
+        var unstaged = GitDiffTabTesting.TabFor(host.Window, unstagedRow)!;
+
+        Assert.NotSame(staged, unstaged);
+        Assert.Contains(staged.View.Lines, l => l.Text == "+Module Launcher");
+        Assert.DoesNotContain(staged.View.Lines, l => l.Text.Contains("trailing note", StringComparison.Ordinal));
+        Assert.Contains(unstaged.View.Lines, l => l.Text == "+' trailing note");
+        Assert.DoesNotContain(unstaged.View.Lines, l => l.Text == "+Module Launcher");
+        Assert.NotEqual(staged.Title, unstaged.Title);
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 13: an open diff follows the file: an edit on disk that the
+    // editor did not make, staging, and committing all update the tab.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task AnOpenDiffTabFollowsADiskEditAStageAndACommit()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+        var (stagedList, unstagedList) = ChangeListsOf(changes);
+
+        await EditAndSaveAsync(host, vm, ProgramPath, EditedProgram);
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+            "the saved file was not listed under Git Changes");
+
+        var row = changes.Unstaged.Single(r => r.Change.Path == "Program.vb");
+
+        GitDiffTabTesting.Click(unstagedList, row);
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+            "clicking the file opened no diff");
+
+        var unstaged = GitDiffTabTesting.TabFor(host.Window, row)!;
+
+        // No waiting for the watch: it is in place before the diff is read, so a
+        // write after the diff is on screen cannot be missed.
+        // Another program rewrites the file: no save in the editor, no click.
+        File.WriteAllText(ProgramPath, EditedProgram + "' written by another program\n");
+
+        await WaitUntilAsync(
+            () => unstaged.View.Lines.Any(l => l.Text == "+' written by another program"),
+            "an edit on disk did not reach the open diff tab");
+
+        // Staged: the unstaged tab empties and the staged one has the lines.
+        Git("add", "Program.vb");
+
+        await WaitUntilAsync(() => unstaged.View.Lines.Count == 0,
+            "staging the file left its unstaged tab showing the old diff");
+
+        var stagedKey = new GitDiffKey(GitDiffSource.Staged, "Program.vb");
+
+        await WaitUntilAsync(() => changes.Staged.Any(r => r.Change.Path == "Program.vb"),
+            "the file did not move to the staged list");
+
+        GitDiffTabTesting.Click(stagedList, changes.Staged.Single(r => r.Change.Path == "Program.vb"));
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, stagedKey)?.View.Lines.Count > 0,
+            "the staged diff did not open");
+
+        var staged = GitDiffTabTesting.TabFor(host.Window, stagedKey)!;
+
+        // Committed: nothing left to show in the staged tab.
+        Git("commit", "-q", "-m", "Rewrite-program");
+
+        await WaitUntilAsync(() => staged.View.Lines.Count == 0,
+            "committing the file left its staged tab showing the old diff");
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 14: Git > History opens one Git History document with the
+    // labels of every branch and tag; choosing a commit lists its files, and
+    // choosing the menu again brings the same document back.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task GitHistoryOpensOneDocumentThatLabelsBranchesAndListsTheFilesOfACommit()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        Git("branch", "feature");
+        File.WriteAllText(Path.Combine(_root, "Second.vb"), "Module Second\nEnd Module\n");
+        File.WriteAllText(Path.Combine(_root, "Third.vb"), "Module Third\nEnd Module\n");
+        Git("add", "-A");
+        Git("commit", "-q", "-m", "Two-files");
+        Git("tag", "v1");
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+
+        // An editor open too, so there is another tab to come back from.
+        await vm.OpenFileAsync(ProgramPath);
+        await host.SettleAsync(5);
+
+        InvokeMenu(host.Window, L(StringKeys.MenuGit), L(StringKeys.MenuGitHistory));
+        await host.SettleAsync(5);
+
+        var document = host.Window.GitHistoryDocumentForTests!;
+        var factory = host.Window.DockFactoryForTests;
+
+        Assert.Contains(document, factory.DocumentArea!.VisibleDockables!);
+        Assert.DoesNotContain(document, factory.BottomArea!.VisibleDockables!);
+
+        await WaitUntilAsync(() => document.View.Entries.Count >= 2, "the history was not read");
+
+        var top = document.View.Entries[0].Commit;
+
+        Assert.Equal("Two-files", top.Subject);
+        Assert.Contains(top.Refs, r => r.Kind == HistoryRefKind.Tag && r.Name == "v1");
+        Assert.Contains(top.Refs, r => r.Kind == HistoryRefKind.LocalBranch && r.IsHead);
+        Assert.Contains(document.View.Entries[1].Commit.Refs, r => r.Name == "feature");
+
+        document.View.SelectCommit(top.Sha);
+        await WaitUntilAsync(() => document.View.FileRows.Count == 2, "the files of the commit were not listed");
+
+        Assert.Equal(["Second.vb", "Third.vb"], document.View.FileRows.Select(r => r.Change.Path).Order());
+
+        // Once more from the menu: the same tab, not a second history.
+        factory.SetActiveDockable(factory.DocumentArea.VisibleDockables!.First(d => d is not GitHistoryDocument));
+        InvokeMenu(host.Window, L(StringKeys.MenuGit), L(StringKeys.MenuGitHistory));
+        await host.SettleAsync(5);
+
+        Assert.Same(document, host.Window.GitHistoryDocumentForTests);
+        Assert.Same(document, factory.DocumentArea.ActiveDockable);
+        Assert.Single(factory.DocumentArea.VisibleDockables!.OfType<GitHistoryDocument>());
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 15: the file is watched before its diff is first read; a write
+    // between the read and the watch would be in neither.
+    // Reintroduced once (watch updated after the read): the file was not
+    // watched when the read started.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task AFileIsWatchedBeforeItsDiffIsFirstRead()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        await OpenedRepositoryAsync(host);
+
+        var tabs = host.Window.GitDiffTabsForTests;
+        var watchedWhenRead = false;
+
+        await tabs.OpenAsync(
+            new GitDiffKey(GitDiffSource.Unstaged, "Program.vb"),
+            () =>
+            {
+                watchedWhenRead = tabs.WatchedFiles.Any(
+                    path => string.Equals(Path.GetFileName(path), "Program.vb", StringComparison.Ordinal));
+
+                return Task.FromResult("");
+            });
+
+        Assert.True(watchedWhenRead, "the file was not being watched when its diff was read");
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 16: updates of the watch run one after the other. A tab closed
+    // while the first update was still asking git where the repository is
+    // must not leave its file watched when the first update ends last.
+    // Reintroduced once (no turn taken): the closed tab's file stayed watched.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task ATabClosedWhileTheWatchIsBeingSetUpLeavesNothingWatched()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        await OpenedRepositoryAsync(host);
+
+        var tabs = host.Window.GitDiffTabsForTests;
+
+        var opening = tabs.OpenAsync(
+            new GitDiffKey(GitDiffSource.Unstaged, "Program.vb"), () => Task.FromResult(""));
+
+        // Closed before the first update, which waits for git, has answered.
+        tabs.Forget(Assert.Single(tabs.Documents));
+
+        await opening;
+
+        await WaitUntilAsync(() => tabs.WatchedFiles.Count == 0,
+            "a closed tab's file is still being watched");
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 17: closing a diff tab releases its watch, and the same file
+    // can be opened again afterwards.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task ClosingADiffTabReleasesItsWatchAndTheFileOpensAgain()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+
+        await EditAndSaveAsync(host, vm, ProgramPath, EditedProgram);
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+            "the saved file was not listed under Git Changes");
+
+        var row = changes.Unstaged.Single(r => r.Change.Path == "Program.vb");
+        var list = ChangeListsOf(changes).Unstaged;
+        var tabs = host.Window.GitDiffTabsForTests;
+
+        GitDiffTabTesting.Click(list, row);
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+            "clicking the file opened no diff");
+
+        Assert.Contains(tabs.WatchedFiles, path => Path.GetFileName(path) == "Program.vb");
+
+        host.Window.DockFactoryForTests.CloseDockable(GitDiffTabTesting.TabFor(host.Window, row)!);
+
+        await WaitUntilAsync(() => tabs.Documents.Count == 0 && tabs.WatchedFiles.Count == 0,
+            "closing the tab left the file watched");
+
+        GitDiffTabTesting.Click(list, row);
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+            "the file did not open again after its tab was closed");
+
+        Assert.Single(tabs.Documents);
+        Assert.Contains(tabs.WatchedFiles, path => Path.GetFileName(path) == "Program.vb");
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 18: a double-click stages the file and opens no tab. Avalonia
+    // raises Tapped for each click and DoubleTapped after the second.
+    // Reintroduced once (the diff opened by Tapped at once): a tab for the
+    // unstaged side stayed open saying there were no changes.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task DoubleClickingAChangedFileStagesItWithoutOpeningADiffTab()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+
+        await EditAndSaveAsync(host, vm, ProgramPath, EditedProgram);
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+            "the saved file was not listed under Git Changes");
+
+        var row = changes.Unstaged.Single(r => r.Change.Path == "Program.vb");
+        var list = ChangeListsOf(changes).Unstaged;
+
+        list.SelectedItem = row;
+        Dispatcher.UIThread.RunJobs();
+
+        var item = list.ContainerFromItem(row)!;
+
+        item.RaiseEvent(new TappedEventArgs(Control.TappedEvent, null!));
+        item.RaiseEvent(new TappedEventArgs(Control.TappedEvent, null!));
+        list.RaiseEvent(new TappedEventArgs(Control.DoubleTappedEvent, null!));
+
+        await WaitUntilAsync(() => changes.Staged.Any(r => r.Change.Path == "Program.vb"),
+            "the double-click did not stage the file");
+
+        // Longer than any double-click interval.
+        await host.SettleAsync(20);
+
+        Assert.Empty(host.Window.GitDiffTabsForTests.Documents);
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 19: a file git has never seen shows as a new file in its tab.
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task AnUntrackedFileOpensAsAWhollyNewFile()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        File.WriteAllText(Path.Combine(_root, "Fresh.txt"), "first line\nsecond line\n");
+
+        using var host = new TestWindow(project);
+        var vm = await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+
+        await vm.RefreshRepositoryAsync();
+        await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Fresh.txt"),
+            "the new file was not listed under Git Changes");
+
+        var row = changes.Unstaged.Single(r => r.Change.Path == "Fresh.txt");
+        Assert.Equal(FileChangeKind.Untracked, row.Change.Kind);
+
+        GitDiffTabTesting.Click(ChangeListsOf(changes).Unstaged, row);
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+            "clicking the untracked file opened no diff");
+
+        var lines = GitDiffTabTesting.TabFor(host.Window, row)!.View.Lines;
+
+        Assert.Contains(lines, l => l.Kind == DiffLineKind.Added && l.Text == "+first line");
+        Assert.Contains(lines, l => l.Kind == DiffLineKind.Added && l.Text == "+second line");
+        Assert.Contains(lines, l => l.Kind == DiffLineKind.Header && l.Text.StartsWith("new file", StringComparison.Ordinal));
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 20: a staged rename opens as a rename of the old file with only
+    // the edit as changed lines, not as a file that is wholly new.
+    // Reintroduced once (the old path dropped): the tab said "new file".
+    // ------------------------------------------------------------------
+    [AvaloniaFact]
+    public async Task AStagedRenameWithAnEditOpensAsARenameOfTheOldFile()
+    {
+        var project = MakeRepoWithConsoleProject();
+
+        Git("mv", "Program.vb", "Renamed.vb");
+        File.WriteAllText(Path.Combine(_root, "Renamed.vb"), OriginalProgram + "' added after the rename\n");
+        Git("add", "-A");
+
+        using var host = new TestWindow(project);
+        await OpenedRepositoryAsync(host);
+        var changes = await ShowGitChangesAsync(host);
+
+        await WaitUntilAsync(() => changes.Staged.Any(r => r.Change.Path == "Renamed.vb"),
+            "the renamed file was not listed as staged");
+
+        var row = changes.Staged.Single(r => r.Change.Path == "Renamed.vb");
+
+        GitDiffTabTesting.Click(ChangeListsOf(changes).Staged, row);
+        await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+            "clicking the renamed file opened no diff");
+
+        var lines = GitDiffTabTesting.TabFor(host.Window, row)!.View.Lines;
+
+        Assert.Contains(lines, l => l.Text == "rename from Program.vb");
+        Assert.Contains(lines, l => l.Kind == DiffLineKind.Added && l.Text == "+' added after the rename");
+        Assert.DoesNotContain(lines, l => l.Kind == DiffLineKind.Added && l.Text == "+Module Program");
+    }
+
+    // ------------------------------------------------------------------
+    // Journey 21: the diff tabs and the history belong to a repository. When
+    // the solution moves to another repository, or to none, they close.
+    // Reintroduced once (the history reloaded without comparing repositories):
+    // the history kept showing the first repository under the second solution.
+    // ------------------------------------------------------------------
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpeningASolutionOfAnotherRepositoryOrOfNoneClosesTheGitDocuments(bool otherIsARepository)
+    {
+        var project = MakeRepoWithConsoleProject();
+        var other = Directory.CreateTempSubdirectory("basalt-git-other-").FullName;
+
+        try
+        {
+            var otherProject = CreateSolution(other);
+
+            if (otherIsARepository)
+            {
+                Assert.True(await Basalt.Workspace.GitSourceControlService.InitializeAsync(other, "First commit"),
+                    "git could not start the second repository");
+            }
+
+            File.WriteAllText(ProgramPath, EditedProgram);
+
+            using var host = new TestWindow(project);
+            var vm = await OpenedRepositoryAsync(host);
+            var changes = await ShowGitChangesAsync(host);
+
+            await vm.RefreshRepositoryAsync();
+            await WaitUntilAsync(() => changes.Unstaged.Any(r => r.Change.Path == "Program.vb"),
+                "the edited file was not listed under Git Changes");
+
+            var row = changes.Unstaged.Single(r => r.Change.Path == "Program.vb");
+
+            GitDiffTabTesting.Click(ChangeListsOf(changes).Unstaged, row);
+            await WaitUntilAsync(() => GitDiffTabTesting.TabFor(host.Window, row)?.View.Lines.Count > 0,
+                "clicking the file opened no diff");
+
+            InvokeMenu(host.Window, L(StringKeys.MenuGit), L(StringKeys.MenuGitHistory));
+            await WaitUntilAsync(() => host.Window.GitHistoryDocumentForTests?.View.Entries.Count > 0,
+                "the history was not read");
+
+            await vm.OpenSolutionAsync(otherProject);
+
+            await WaitUntilAsync(
+                () => host.Window.GitDiffTabsForTests.Documents.Count == 0
+                    && host.Window.GitHistoryDocumentForTests is null,
+                "the first repository's diff tab or history stayed open under the other solution");
+
+            Assert.Equal(otherIsARepository, vm.Repository is not null);
+        }
+        finally
+        {
+            try { Directory.Delete(other, true); }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 }

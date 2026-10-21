@@ -44,9 +44,7 @@ public sealed class IdeDockFactory : Factory
     public WatchTool Watch { get; } = new();
     public ImmediateTool Immediate { get; } = new();
     public GitChangesTool GitChanges { get; } = new();
-    public GitHistoryTool GitHistory { get; } = new();
     public GitBranchesTool GitBranches { get; } = new();
-    public GitDiffTool GitDiff { get; } = new();
     public TestsTool Tests { get; } = new();
     public AssistantTool Assistant { get; } = new();
 
@@ -210,6 +208,22 @@ public sealed class IdeDockFactory : Factory
 
         SetActiveDockable(pannello);
         SetFocusedDockable(contenitore, pannello);
+    }
+
+    /// <summary>
+    /// Shows a document in the document area, adding it first if it is not
+    /// there, and gives it the focus. A tab already open is brought to the
+    /// front rather than added a second time.
+    /// </summary>
+    public void ShowDocument(IDockable document)
+    {
+        if (DocumentArea is not { } area) return;
+
+        if (area.VisibleDockables?.Contains(document) != true)
+            AddDockable(area, document);
+
+        SetActiveDockable(document);
+        SetFocusedDockable(area, document);
     }
 
     /// <summary>

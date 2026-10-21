@@ -219,8 +219,6 @@
   <data name="Tool_Breakpoints" xml:space="preserve"><value>Breakpoints</value></data>
   <data name="Tool_GitChanges" xml:space="preserve"><value>Changes</value></data>
   <data name="Tool_GitBranches" xml:space="preserve"><value>Branches</value></data>
-  <data name="Tool_GitDiff" xml:space="preserve"><value>Diff</value></data>
-  <data name="Tool_GitHistory" xml:space="preserve"><value>History</value></data>
   <data name="Tool_References" xml:space="preserve"><value>References</value></data>
   <data name="Tool_Terminal" xml:space="preserve"><value>Terminal</value></data>
   <data name="Tool_TerminalNumbered" xml:space="preserve"><value>Terminal {0}</value>
@@ -744,6 +742,25 @@
   <data name="Branch_Create" xml:space="preserve"><value>Create</value></data>
   <data name="Branch_NewName" xml:space="preserve"><value>New branch name</value></data>
   <data name="Git_HistoryEmpty" xml:space="preserve"><value>No commits yet</value></data>
+  <data name="Git_DiffTab_Changes" xml:space="preserve"><value>{0} (changes)</value></data>
+  <data name="Git_DiffTab_Staged" xml:space="preserve"><value>{0} (staged changes)</value></data>
+  <data name="Git_DiffTab_CommitFile" xml:space="preserve"><value>{0} (changes in {1})</value></data>
+  <data name="Git_History_Title" xml:space="preserve"><value>Git History</value></data>
+  <data name="Git_History_Loading" xml:space="preserve"><value>Reading history…</value></data>
+  <data name="Git_History_NoFiles" xml:space="preserve"><value>This commit changed no files</value></data>
+  <data name="Git_History_Parents" xml:space="preserve"><value>Parents: {0}</value></data>
+  <data name="Git_History_NoCommit" xml:space="preserve"><value>Select a commit to see the files it changed</value></data>
+  <data name="Git_History_ReadFailed" xml:space="preserve"><value>Git could not read the history: {0}</value></data>
+  <data name="Git_Diff_Failed" xml:space="preserve"><value>Git could not show this diff: {0}</value></data>
+  <data name="Git_Diff_NotWatched" xml:space="preserve"><value>This diff will not refresh by itself, because the file could not be watched ({0}). Staging or committing still updates it.</value></data>
+  <data name="Git_CommandFailed" xml:space="preserve"><value>The git command failed.</value></data>
+  <data name="Git_Relative_Now" xml:space="preserve"><value>just now</value></data>
+  <data name="Git_Relative_Minutes" xml:space="preserve"><value>{0}m ago</value></data>
+  <data name="Git_Relative_Hours" xml:space="preserve"><value>{0}h ago</value></data>
+  <data name="Git_Relative_Days" xml:space="preserve"><value>{0}d ago</value></data>
+  <data name="Git_Relative_Weeks" xml:space="preserve"><value>{0}w ago</value></data>
+  <data name="Git_Relative_Months" xml:space="preserve"><value>{0}mo ago</value></data>
+  <data name="Git_Relative_Years" xml:space="preserve"><value>{0}y ago</value></data>
   <data name="Git_StageSomething" xml:space="preserve"><value>Stage something to commit</value></data>
   <data name="Git_WriteMessageFirst" xml:space="preserve"><value>Write a message first</value></data>
   <data name="Git_UpToDate" xml:space="preserve"><value>up to date</value></data>
