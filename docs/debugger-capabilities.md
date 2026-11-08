@@ -12,7 +12,7 @@ Run from the repository root, with .NET 10 and netcoredbg installed and
 `BASALT_NETCOREDBG` set if the adapter is not in a location found by Basalt:
 
 ```sh
-dotnet test tests/Basalt.Tests --filter 'FullyQualifiedName~DebuggerCapabilityProbeTests'
+dotnet test tests/Basalt.Tests --filter 'FullyQualifiedName~DebuggerCapability'
 ```
 
 ## Observations
@@ -21,28 +21,40 @@ On 2026-11-08, macOS 27.0 arm64, .NET SDK 10.0.401 / runtime
 10.0.12 and netcoredbg `3.2.0-1 (9744e1f, Release)`, the watch probe
 passed at repository revision `acff6a2` with the new probe in the working
 tree. The adapter was discovered at Basalt's local debugger location. The
-existing handled-exception journey also passed in the same environment:
+existing handled-exception journey also passed in the same environment. A
+second target kept a worker thread alive while stopped on the main thread; the
+stable test checks enumeration and mutates a local through direct DAP requests.
+The opt-in report prints raw adapter responses and additional VB results:
 
 ```sh
-dotnet test tests/Basalt.Tests --no-build --no-restore --filter 'FullyQualifiedName~DebuggerCapabilityProbeTests'
+dotnet test tests/Basalt.Tests --no-build --no-restore --filter 'FullyQualifiedName~DebuggerCapability'
+BASALT_DEBUGGER_CAPABILITY_REPORT=1 dotnet test tests/Basalt.Tests --no-build --no-restore --filter 'FullyQualifiedName~ReportsAdapterRequestsAndVisualBasicExpressions' --logger 'console;verbosity=detailed'
 dotnet test tests/Basalt.Tests --no-build --no-restore --filter 'FullyQualifiedName~WithBreakWhenThrownOnAHandledExceptionStopsAtTheThrowAndSaysWhatWasThrown'
 ```
 
-Build the test project first when using `--no-build`. The watch probe passed
-one test without skips; the exception journey passed one test without skips.
+Build the test project first when using `--no-build`. The deterministic run
+passed two tests; it skipped the opt-in report. The separately enabled report
+and the exception journey each passed one test. A passing report means the
+probe completed; its printed values and refusals are observations, not all
+asserted capabilities.
 
 | Area | Evidence and limits |
 | --- | --- |
 | VB watch expressions | The probe returned the expected values for a local, `Mod`, `<>`, array indexing, `Not`, `AndAlso`, string concatenation, `CStr` and string `Length`. |
-| Value editing and Immediate statements | Basalt currently refuses statements in a paused Immediate session; direct adapter mutation is unprobed. This is not evidence of an adapter limitation. |
+| Additional VB expressions | `missing Is Nothing` returned `True`, `DirectCast(boxed, String)` returned `"hello"`, the default property `holder(1)` returned `41`, and escaped identifier `[Class]` returned `9`. `TypeOf boxed Is String` returned unavailable through the combined Basalt path; this does not establish whether the translator or adapter is responsible. |
+| Value editing and Immediate statements | Direct DAP `setVariable` changed an integer local from 6 to 17, and `setExpression` then changed it to 23; separate `evaluate` requests read both changes back. This is one ordinary local in a stopped frame, not proof for other values, frames or runtimes. Basalt currently refuses statements in a paused Immediate session and does not expose this mutation in the IDE. |
 | Exceptions | Enabling break-on-thrown stopped at a handled `InvalidOperationException` and reported its type and message in the existing UI journey. Per-exception rules and other filter behavior remain unprobed. Basalt exposes broad thrown and user-unhandled settings. |
-| Threads and source loading | Unprobed beyond stopping and reading the frame at a local source breakpoint. Thread switching, source retrieval and external symbols are unverified. |
+| Threads and source loading | `threads` returned three entries, including the stopped main thread and the named worker, while the worker was waiting. Thread switching, source retrieval and external symbols are unverified. |
 | Runtime, architecture and OS | Only combinations explicitly recorded above are measured. Windows, Linux, other macOS architectures and other runtimes/adapters are unverified. |
 | Edit and Continue | Debugger Edit and Continue is unprobed; normal-run Hot Reload is a separate feature. |
 
-The expression corpus does not establish VB language equivalence. In particular,
-`Nothing`, casts, `TypeOf`, default properties, LINQ, `Option Compare`, late
-binding, escaped identifiers, asynchronous frames, iterators and closures need
-separate real-program probes. A future capability study should exercise direct
-adapter mutation, exception filters and multiple threads, and record adapter,
-runtime, OS and architecture for every result.
+The expression corpus does not establish VB language equivalence. Other
+`Nothing` comparisons, casts and default properties, as well as LINQ, `Option
+Compare`, late binding, asynchronous frames, iterators and closures need
+separate real-program probes. Exception filters, mutation of other value kinds
+and thread switching also need measurements across runtime, OS and architecture.
+
+The measured adapter can mutate this ordinary local, so guarded IDE integration
+and stale-frame handling are the next feasibility work before choosing an
+alternative backend for value editing. VB semantic coverage remains partial;
+this result does not select an evaluator strategy for the unsupported forms.

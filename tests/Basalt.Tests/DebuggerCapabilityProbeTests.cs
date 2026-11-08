@@ -19,13 +19,13 @@ public sealed class DebuggerCapabilityProbeTests
         End Module
         """;
 
-    private static async Task<(string Source, string Assembly)> BuildTargetAsync(string root)
+    internal static async Task<(string Source, string Assembly)> BuildTargetAsync(string root, string program = Program)
     {
         Directory.CreateDirectory(root);
         var project = Path.Combine(root, "Probe.vbproj");
         var source = Path.Combine(root, "Program.vb");
         await File.WriteAllTextAsync(project, NetCoreDebugTargets.ExeProject);
-        await File.WriteAllTextAsync(source, Program);
+        await File.WriteAllTextAsync(source, program);
 
         using var build = Process.Start(new ProcessStartInfo("dotnet")
         {
