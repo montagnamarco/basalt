@@ -736,7 +736,7 @@ public sealed class SettingsWindow : Window
             var current = _commands ?? IdeCommands.CreateRegistry(CurrentScheme);
 
             foreach (var command in current.Search(search.Text ?? ""))
-                rows.Children.Add(ShortcutRow(current, command));
+                rows.Children.Add(new KeyboardShortcutRow(current, command, _settings, Apply));
         }
 
         search.TextChanged += (_, _) => Fill();
@@ -775,74 +775,6 @@ public sealed class SettingsWindow : Window
             resetAll,
             search,
             new ScrollViewer { Content = rows, Height = 320 });
-    }
-
-    /// <summary>One command, its shortcut, and what to do about it.</summary>
-    private Control ShortcutRow(CommandRegistry registry, IdeCommand command)
-    {
-        var recorder = new ShortcutRecorder
-        {
-            Gesture = registry.GestureFor(command.Id) ?? "",
-            Width = 160
-        };
-
-        var conflict = new TextBlock
-        {
-            FontSize = 11,
-            Foreground = Brushes.OrangeRed,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        recorder.Recorded += (_, gesture) =>
-        {
-            // A shortcut already taken is not refused — the user may well mean
-            // it — but they are told what it will displace.
-            var taken = registry.Conflicts(gesture, command.Id);
-
-            conflict.Text = taken.Count == 0
-                ? ""
-                : $"also {string.Join(", ", taken.Select(c => c.Title))}";
-
-            Apply(() =>
-            {
-                registry.Assign(command.Id, gesture);
-                _settings.Keyboard.Shortcuts[command.Id] = gesture;
-            });
-        };
-
-        var reset = new Button
-        {
-            Content = "↺",
-            FontSize = 11,
-            IsEnabled = registry.IsCustomised(command.Id)
-        };
-
-        reset.Click += (_, _) => Apply(() =>
-        {
-            registry.ResetToDefault(command.Id);
-            _settings.Keyboard.Shortcuts.Remove(command.Id);
-
-            recorder.Gesture = registry.GestureFor(command.Id) ?? "";
-            conflict.Text = "";
-            reset.IsEnabled = false;
-        });
-
-        var name = new StackPanel { Spacing = 1, Width = 260 };
-
-        name.Children.Add(new TextBlock { Text = command.Title, FontSize = 12 });
-        name.Children.Add(new TextBlock
-        {
-            Text = command.Category.ToString(),
-            FontSize = 10,
-            Opacity = 0.6
-        });
-
-        return new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { name, recorder, reset, conflict }
-        };
     }
 
     /// <summary>The scheme currently chosen, or the default when unreadable.</summary>

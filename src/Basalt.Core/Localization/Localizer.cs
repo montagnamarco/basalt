@@ -1299,6 +1299,13 @@ public static class StringKeys
     // Status bar
     public const string LineEndingMixed = "LineEnding_Mixed";
     public const string ShortcutRecorderPlaceholder = "ShortcutRecorder_Placeholder";
+    public const string ShortcutRecorderPending = "ShortcutRecorder_Pending";
+    public const string ShortcutRecorderNavigationHint = "ShortcutRecorder_NavigationHint";
+    public const string ShortcutRowTwoKeys = "ShortcutRow_TwoKeys";
+    public const string ShortcutRowTwoKeysFor = "ShortcutRow_TwoKeysFor";
+    public const string ShortcutRowRecordFor = "ShortcutRow_RecordFor";
+    public const string ShortcutRowResetFor = "ShortcutRow_ResetFor";
+    public const string ShortcutRowConflicts = "ShortcutRow_Conflicts";
     // Designer problems
     public const string DesignerCannotShowAt = "Designer_CannotShowAt";
     public const string DesignerCannotShowMessage = "Designer_CannotShowMessage";

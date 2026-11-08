@@ -1238,6 +1238,26 @@
   <data name="Dock_Root" xml:space="preserve"><value>Root</value></data>
   <!-- Status bar -->
   <data name="LineEnding_Mixed" xml:space="preserve"><value>Mixed</value></data>
+  <data name="ShortcutRecorder_NavigationHint" xml:space="preserve"><value>Press Escape, then Tab or Shift+Tab to move focus. Otherwise Tab is recorded as a shortcut.</value></data>
+  <data name="ShortcutRecorder_Pending" xml:space="preserve"><value>{0}, …</value></data>
+  <data name="ShortcutRow_TwoKeys" xml:space="preserve"><value>Two keys</value></data>
+  <data name="ShortcutRow_TwoKeysFor" xml:space="preserve"><value>Record two keys for {0}</value></data>
+  <data name="ShortcutRow_RecordFor" xml:space="preserve"><value>Shortcut for {0}</value></data>
+  <data name="ShortcutRow_ResetFor" xml:space="preserve"><value>Reset shortcut for {0}</value></data>
+  <data name="ShortcutRow_Conflicts" xml:space="preserve"><value>Also assigned to {0}</value></data>
+  <data name="ShortcutRow_Category_File" xml:space="preserve"><value>File</value></data>
+  <data name="ShortcutRow_Category_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="ShortcutRow_Category_View" xml:space="preserve"><value>View</value></data>
+  <data name="ShortcutRow_Category_Navigate" xml:space="preserve"><value>Navigate</value></data>
+  <data name="ShortcutRow_Category_Refactor" xml:space="preserve"><value>Refactor</value></data>
+  <data name="ShortcutRow_Category_Build" xml:space="preserve"><value>Build</value></data>
+  <data name="ShortcutRow_Category_Debug" xml:space="preserve"><value>Debug</value></data>
+  <data name="ShortcutRow_Category_Test" xml:space="preserve"><value>Test</value></data>
+  <data name="ShortcutRow_Category_Git" xml:space="preserve"><value>Git</value></data>
+  <data name="ShortcutRow_Category_Designer" xml:space="preserve"><value>Designer</value></data>
+  <data name="ShortcutRow_Category_Tools" xml:space="preserve"><value>Tools</value></data>
+  <data name="ShortcutRow_Category_Window" xml:space="preserve"><value>Window</value></data>
+  <data name="ShortcutRow_Category_Help" xml:space="preserve"><value>Help</value></data>
   <data name="ShortcutRecorder_Placeholder" xml:space="preserve"><value>Press a shortcut</value></data>
   <!-- Designer problems -->
   <data name="Designer_CannotShowAt" xml:space="preserve"><value>This file cannot be shown in the designer: {0} (line {1}, column {2})</value></data>

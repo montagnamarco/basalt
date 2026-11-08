@@ -33,6 +33,70 @@ public class ShortcutRecorderTests
         Assert.Equal("Shift+F5", reported);
     }
 
+    [AvaloniaFact]
+    public void FirstKeyOfAnExistingChordDoesNotReplaceTheCommittedGesture()
+    {
+        var recorder = new ShortcutRecorder { Gesture = "Ctrl+K, Ctrl+D" };
+        var recordedCount = 0;
+        recorder.Recorded += (_, _) => recordedCount++;
+
+        recorder.RecordForTests(Key.K, KeyModifiers.Control);
+
+        Assert.Equal("Ctrl+K, Ctrl+D", recorder.Gesture);
+        Assert.Equal(0, recordedCount);
+    }
+
+    [AvaloniaFact]
+    public void TwoKeysPublishOnceAfterTheSecondStrokeIncludingPunctuation()
+    {
+        var recorder = new ShortcutRecorder { Gesture = "Ctrl+S", TwoKeyMode = true };
+        var recordings = new List<string>();
+        recorder.Recorded += (_, gesture) => recordings.Add(gesture);
+
+        recorder.RecordForTests(Key.OemComma, KeyModifiers.Meta);
+        Assert.Equal("Ctrl+S", recorder.Gesture);
+        Assert.Empty(recordings);
+        recorder.RecordForTests(Key.OemPlus, KeyModifiers.Control | KeyModifiers.Shift);
+
+        Assert.Equal("Ctrl+,, Ctrl+Shift++", recorder.Gesture);
+        Assert.Equal(["Ctrl+,, Ctrl+Shift++"], recordings);
+    }
+
+    [AvaloniaFact]
+    public void EscapeFocusLossAndModeChangeCancelThePendingStroke()
+    {
+        var recorder = new ShortcutRecorder { Gesture = "Ctrl+K, Ctrl+D" };
+        var recordedCount = 0;
+        recorder.Recorded += (_, _) => recordedCount++;
+
+        recorder.RecordForTests(Key.A, KeyModifiers.Control);
+        recorder.RecordForTests(Key.Escape, KeyModifiers.None);
+        Assert.Equal("Ctrl+K, Ctrl+D", recorder.Text);
+        recorder.RecordForTests(Key.B, KeyModifiers.Control);
+        recorder.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
+        Assert.Equal("Ctrl+K, Ctrl+D", recorder.Text);
+        recorder.RecordForTests(Key.C, KeyModifiers.Control);
+        recorder.TwoKeyMode = false;
+        Assert.Equal("Ctrl+K, Ctrl+D", recorder.Text);
+        Assert.Equal("Ctrl+K, Ctrl+D", recorder.Gesture);
+        Assert.Equal(0, recordedCount);
+    }
+
+    [AvaloniaFact]
+    public void ClearCancelsPendingAndPublishesTheEmptyGesture()
+    {
+        var recorder = new ShortcutRecorder { Gesture = "Ctrl+K, Ctrl+D" };
+        string? recorded = null;
+        recorder.Recorded += (_, gesture) => recorded = gesture;
+
+        recorder.RecordForTests(Key.A, KeyModifiers.Control);
+        recorder.RecordForTests(Key.Back, KeyModifiers.None);
+
+        Assert.Equal("", recorder.Gesture);
+        Assert.Equal("", recorded);
+        Assert.True(recorder.TwoKeyMode);
+    }
+
     [Theory]
     [InlineData(Key.S, KeyModifiers.Control, "Ctrl+S")]
     [InlineData(Key.S, KeyModifiers.Control | KeyModifiers.Shift, "Ctrl+Shift+S")]

@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Basalt.Core.Localization;
@@ -13,24 +14,58 @@ namespace Basalt.Shell.Controls;
 /// </summary>
 public sealed class ShortcutRecorder : TextBox
 {
+    private string _gesture = "";
+    private string? _pendingStroke;
+    private bool _twoKeyMode;
+    private bool _navigationArmed;
+
     public ShortcutRecorder()
     {
         IsReadOnly = true;
         PlaceholderText = Localizer.Get(StringKeys.ShortcutRecorderPlaceholder);
+        var navigationHint = Localizer.Get(StringKeys.ShortcutRecorderNavigationHint);
+        ToolTip.SetTip(this, navigationHint);
+        AutomationProperties.SetHelpText(this, navigationHint);
 
         // The key has to be seen before the editor turns it into text, and
         // before any parent acts on it as a shortcut of its own.
         AddHandler(KeyDownEvent, OnRecordingKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        LostFocus += (_, _) =>
+        {
+            _navigationArmed = false;
+            CancelPending();
+        };
     }
 
     /// <summary>Raised when a combination has been pressed.</summary>
     public event EventHandler<string>? Recorded;
 
-    /// <summary>The combination as the registry spells it.</summary>
+    /// <summary>The last completed combination as the registry spells it.</summary>
     public string Gesture
     {
-        get => Text ?? "";
-        set => Text = value;
+        get => _gesture;
+        set
+        {
+            _gesture = value ?? "";
+            _twoKeyMode = ShortcutChords.Split(_gesture) is not null;
+            _navigationArmed = false;
+            CancelPending();
+        }
+    }
+
+    /// <summary>Whether recording waits for two key presses.</summary>
+    public bool TwoKeyMode
+    {
+        get => _twoKeyMode;
+        set
+        {
+            if (_twoKeyMode == value)
+                return;
+
+            _twoKeyMode = value;
+            _navigationArmed = false;
+            CancelPending();
+        }
     }
 
     internal void RecordForTests(Key key, KeyModifiers modifiers) =>
@@ -38,38 +73,62 @@ public sealed class ShortcutRecorder : TextBox
 
     private void OnRecordingKey(object? sender, KeyEventArgs e)
     {
-        // Escape gives up without recording; Backspace clears the shortcut.
-        if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            return;
-        }
-
-        if (e.Key is Key.Back or Key.Delete && e.KeyModifiers == KeyModifiers.None)
-        {
-            Text = "";
-            Recorded?.Invoke(this, "");
-            e.Handled = true;
-            return;
-        }
-
-        if (IsModifier(e.Key))
-        {
-            // Holding Ctrl on the way to a key is not itself a shortcut.
-            e.Handled = true;
-            return;
-        }
-
-        Record(e.Key, e.KeyModifiers);
-        e.Handled = true;
+        e.Handled = Record(e.Key, e.KeyModifiers);
     }
 
-    private void Record(Key key, KeyModifiers modifiers)
+    private bool Record(Key key, KeyModifiers modifiers)
     {
-        var gesture = Describe(key, modifiers);
+        if (key == Key.Escape)
+        {
+            CancelPending();
+            _navigationArmed = true;
+            return true;
+        }
 
-        Text = gesture;
+        if (IsModifier(key))
+            return true;
+
+        var navigate = _navigationArmed && key == Key.Tab
+            && (modifiers == KeyModifiers.None || modifiers == KeyModifiers.Shift);
+        _navigationArmed = false;
+        if (navigate)
+            return false;
+
+        if (key is Key.Back or Key.Delete && modifiers == KeyModifiers.None)
+        {
+            Commit("");
+            return true;
+        }
+
+        var stroke = Describe(key, modifiers);
+        if (!TwoKeyMode)
+        {
+            Commit(stroke);
+            return true;
+        }
+
+        if (_pendingStroke is null)
+        {
+            _pendingStroke = stroke;
+            Text = Localizer.Get(StringKeys.ShortcutRecorderPending, stroke);
+            return true;
+        }
+
+        Commit($"{_pendingStroke}, {stroke}");
+        return true;
+    }
+
+    private void Commit(string gesture)
+    {
+        _gesture = gesture;
+        CancelPending();
         Recorded?.Invoke(this, gesture);
+    }
+
+    private void CancelPending()
+    {
+        _pendingStroke = null;
+        Text = _gesture;
     }
 
     private static bool IsModifier(Key key) => key
