@@ -98,6 +98,10 @@ the completion keys (Ctrl+Space, Ctrl+J, Ctrl+Shift+Space), which use Control (s
   File (Ctrl+Shift+O), Go to Symbol in Solution (Ctrl+T), Go to Symbol in File,
   Go to Line (Ctrl+G), Navigate Backward and Forward. The Outline and
   References panels list symbols and results.
+- **Framework and package definitions**: F12 opens read-only Visual Basic
+  declarations when a symbol has no source file. The selected overload is
+  highlighted; these are metadata signatures, without method implementations.
+  Generated reference tabs are excluded from recent files and saved sessions.
 - **Find and Replace** in the open file (Ctrl+F, Ctrl+H, F3 and Shift+F3 for the
   next and previous match) and **Find in Files** (Ctrl+Shift+F) with a Search
   panel.
@@ -162,6 +166,11 @@ Visual Basic projects.
   stays open and shows `[process exited with code N]`. A program with a window,
   and web projects, keep the redirected run, whose output goes to the **Output**
   panel. **Run > Stop** ends either kind.
+- **Hot Reload without the debugger** applies supported Visual Basic
+  method-body edits when saved during a Debug run. Changes to declarations,
+  documents, references or unsupported methods require a restart, with the
+  reason shown in Output. This is separate from debugger Edit and Continue,
+  which is not available.
 - **Launch settings.** For a Visual Basic project the file is
   `My Project/launchSettings.json`, the project's `AppDesignerFolder`, because
   that is where `dotnet run` reads it. A file an older Basalt wrote to
@@ -574,10 +583,11 @@ Tests, Extract Constant, Change Signature, Make executable, Object Browser,
 Format Selection.
 
 Two-step shortcuts such as Ctrl+K, Ctrl+D (Format Document), Ctrl+K, Ctrl+I
-(Quick Info) and Ctrl+M, Ctrl+M (fold) are listed in the keyboard settings, but
-the key handler matches single key presses only, so they do not fire from the
-keyboard. Use Edit > Format Document or the palette. In the VS Code scheme
-Format Document is Ctrl+Shift+I and works.
+(Quick Info) and Ctrl+M, Ctrl+M (fold) work while the code editor has focus.
+The status bar shows the first key while waiting. Escape, a pointer press or
+moving focus elsewhere cancels the sequence. Custom gesture spellings accept
+either case and optional spaces around the comma. In the VS Code scheme,
+Format Document is Ctrl+Shift+I.
 
 ---
 
@@ -603,10 +613,13 @@ Format Document is Ctrl+Shift+I and works.
 
 ## Known limitations of the IDE
 
+The [VB.NET capability contract](docs/vbnet-capabilities.md) names the target
+workloads, runnable evidence and outstanding parity work. The
+[debugger measurements](docs/debugger-capabilities.md) distinguish measured
+adapter behaviour from unverified capabilities and platforms.
+
 - **Visual Basic only.** C# has no language service in Basalt: `.cs` files get
   colour and nothing else. `.csproj` and `.sln` / `.slnx` files do open.
-- **Two-step (chord) shortcuts** do not fire; see
-  [Keyboard shortcuts](#keyboard-shortcuts).
 - **Terminal** shows text only: no colours, no full-screen programs. The Windows
   terminal is built on ConPTY.
 - **Immediate window** does not run statements while debugging.

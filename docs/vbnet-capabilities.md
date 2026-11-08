@@ -1,0 +1,61 @@
+# VB.NET capability contract
+
+The implementation target is Visual Studio 2026 Community on Windows, using
+modern .NET 10 VB console applications, class libraries and WinForms projects.
+This contract measures editing, navigation, design, build, debugging, testing
+and local packaging. It does not imply equality with every Visual Studio
+workload or an Enterprise edition feature set.
+
+.NET Framework 4.8.1, non-SDK projects, native Windows controls and COM/ActiveX
+form a separate compatibility track. Their execution on Windows and migration
+to portable .NET must be evaluated separately. macOS and Linux portability is
+an additional Basalt target, with explicit limits for native Windows APIs.
+
+## Evidence rules
+
+Supported means the named journey has passing evidence on a recorded platform.
+Partial means a working subset with listed limits. Unverified means evidence
+has not been recorded; an API or a menu entry alone does not change that state.
+Skipped tests do not establish support. Results below are local macOS results
+unless a CI artifact identifies another environment.
+
+| Workflow | State and runnable evidence | Remaining acceptance work |
+| --- | --- | --- |
+| VB completion, signatures and diagnostics | Existing Roslyn implementation; `RoslynProviderTests`, editor completion and semantic-context tests. | Expand the agreed language corpus and record latency under solution reload and large-solution typing. |
+| Chord shortcuts | Existing editor journeys plus `EditorShortcutSchemeTests`; custom case/spacing and comma keys are included. | Record native desktop keyboard/layout checks on Windows and Linux. |
+| Source F12 | Existing `RoslynProviderTests.FindsWhereASymbolIsDeclared` and Razor navigation journeys. | Source Link and external source retrieval remain separate work. |
+| Metadata F12 | Read-only VB declarations, with `MetadataNavigationTests` and `MetadataNavigationJourneyTests` resolving actual positions. | No decompilation or original method implementation is claimed; document API edge cases and reference-version changes. |
+| Refactorings and cleanup | Existing preview, transaction and code cleanup tests. | Expand multi-project, linked-file and undo journeys using actual solution changes. |
+| SDK project build and test discovery | Existing build, project-context and `TestExplorerRefreshFixTests` journeys. | Full matrix of target frameworks, conditional imports and configurations. |
+| Basic managed debugging | Real netcoredbg watch and handled-exception probes; see [measurements](debugger-capabilities.md). | Broader VB semantics, mutation, threads, external sources and per-exception rules. |
+| Normal-run Hot Reload | Existing `HotReloadRunTests` and `HotReloadSessionTests`; supported method-body updates only. | Separate debugger Edit and Continue work with active statement and PDB evidence. |
+| WinForms design and portable runtime | Existing designer save/round-trip tests, behavioural and pixel regression tests. | Full native Windows conformance corpus and third-party control compatibility. |
+| Windows conformance oracle | Dedicated `conformance.yml` records references on Windows and requires them on Windows, macOS and Linux. Missing references must fail. | The workflow's successful Windows recording and actual cross-platform comparisons must be established from CI artifacts. |
+| NuGet references | Package search, version selection and reference editing are present. | Configured/private sources, pagination, solution updates/consolidation, central versions and audit UI. |
+| Settings and resources | Compatibility tests cover generated VB settings, resources and application framework scenarios. | A complete Settings/Data Sources/typed DataSet designer workflow is not established. |
+| Distribution and diagnostics | Existing executable publishing and local package/archive generation. | Installers, signing, updates, profiling, dump analysis and target-specific deployment profiles. |
+
+## Required conformance artifacts
+
+The Windows recording job produces Forms behaviour, Forms visual and Drawing
+references, together with the commit, runner image, Windows version, .NET
+details, theme and Microsoft Sans Serif font identity. Its reference DPI is 96.
+The comparison jobs require both `BASALT_REQUIRE_FORMS_GOLDENS=1` and
+`BASALT_REQUIRE_DRAWING_GOLDENS=1`; they retain TRX results and image evidence.
+
+See the [Forms recorder](../tests/Basalt.Forms.Goldens/README.md) and
+[Drawing recorder](../tests/Basalt.Drawing.Goldens/README.md) for reproduction.
+The ordinary suite can still run without external references. Its passing
+smoke tests must not be described as a passing native conformance comparison.
+
+## Completion criteria
+
+Every added capability needs a reproducible failing witness before its fix,
+an affected regression run, review evidence and a recorded commit/platform.
+Rendering claims require raster comparisons; navigation claims require the
+reported position to resolve the intended symbol. Debugger claims require a
+real adapter and program, with bounded waits and exact observed values.
+
+Large-solution responsiveness needs a fixed corpus and machine specification
+before a latency budget is selected. Do not infer cross-platform results from
+this Mac or summarize overall parity as an unsupported percentage.
