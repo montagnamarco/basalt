@@ -118,7 +118,18 @@ public sealed class CommandRegistry
 
         return [.. All
             .Where(c => c.Id != exceptCommandId)
-            .Where(c => Normalise(GestureFor(c.Id)) == wanted)];
+            .Where(c => GesturesConflict(Normalise(GestureFor(c.Id)), wanted))];
+    }
+
+    private static bool GesturesConflict(string existing, string proposed)
+    {
+        if (existing.Length == 0) return false;
+
+        // A chord consumes its first key before ordinary shortcuts can run.
+        // Assigning that single key hides a command just as an exact duplicate does.
+        return existing == proposed
+            || existing.StartsWith(proposed + ",", StringComparison.Ordinal)
+            || proposed.StartsWith(existing + ",", StringComparison.Ordinal);
     }
 
     /// <summary>Commands whose name or category matches what was typed.</summary>

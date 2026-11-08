@@ -142,6 +142,28 @@ public class CommandRegistryTests
             c => c.Id == IdeCommands.EditUndo);
     }
 
+    [Theory]
+    [InlineData("Ctrl+K", "Ctrl+K, Ctrl+D")]
+    [InlineData("Ctrl+K,Ctrl+D", "ctrl + k")]
+    [InlineData("Ctrl+,", "Ctrl+,, Ctrl+D")]
+    public void ReportsSingleKeysThatShadowOrAreShadowedByAChord(string existingGesture, string proposedGesture)
+    {
+        var registry = Registry();
+        registry.Assign(IdeCommands.EditUndo, existingGesture);
+
+        Assert.Contains(registry.Conflicts(proposedGesture, IdeCommands.FileSave),
+            command => command.Id == IdeCommands.EditUndo);
+    }
+
+    [Fact]
+    public void DifferentChordsCanShareTheirFirstKey()
+    {
+        var registry = Registry();
+        registry.Assign(IdeCommands.EditUndo, "Ctrl+K, Ctrl+D");
+
+        Assert.Empty(registry.Conflicts("Ctrl+K, Ctrl+F", IdeCommands.FileSave));
+    }
+
     [Fact]
     public void ComesWithNoConflictsOfItsOwn()
     {
