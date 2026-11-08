@@ -19,10 +19,26 @@ public static partial class VisualScenarios
         Create<LinkLabel>("linklabel-with-text", LabelSize, linkLabel => linkLabel.Text = "Link", FullArea(LabelSize)),
 
         Create<GroupBox>("groupbox-no-text", new Size(140, 80), _ => { }),
+        Create<GroupBox>("groupbox-no-text-custom-backcolor", new Size(140, 80), groupBox => groupBox.BackColor = Color.FromArgb(64, 128, 192)),
+        Create<GroupBox>("groupbox-no-text-black-backcolor", new Size(140, 80), groupBox => groupBox.BackColor = Color.Black),
+        Create<GroupBox>("groupbox-no-text-gray-backcolor", new Size(140, 80), groupBox => groupBox.BackColor = Color.FromArgb(128, 128, 128)),
         Create<GroupBox>("groupbox-with-text", new Size(140, 80), groupBox => groupBox.Text = "Group", FullArea(new Size(140, 80))),
+
+        Create<PictureBox>("picturebox-stretched-blue", new Size(60, 40), ConfigureStretchedBluePicture),
 
         Create<Panel>("panel-borderstyle-none", new Size(100, 60), _ => { }),
         Create<Panel>("panel-borderstyle-fixedsingle", new Size(100, 60), panel => panel.BorderStyle = BorderStyle.FixedSingle),
         Create<Panel>("panel-borderstyle-fixed3d", new Size(100, 60), panel => panel.BorderStyle = BorderStyle.Fixed3D),
     ];
+    private static void ConfigureStretchedBluePicture(PictureBox pictureBox)
+    {
+        var image = new Bitmap(10, 10);
+        using (var graphics = Graphics.FromImage(image)) graphics.Clear(Color.Blue);
+
+        pictureBox.BackColor = Color.White;
+        pictureBox.Image = image;
+        pictureBox.SizeMode = PictureBoxSizeMode.StretchImage;
+        pictureBox.Disposed += (_, _) => image.Dispose();
+    }
+
 }

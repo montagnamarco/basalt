@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -349,6 +349,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             RunnableProjects = catalog.Runnable;
             StartupProject = catalog.Startup;
 
+            await ReportLegacyWindowsFormsProjectsAsync(path).ConfigureAwait(true);
+
             // Also makes this the solution Windows desktop projects are
             // retargeted for (see Compatibility).
             await _languageService.OpenSolutionAsync(path).ConfigureAwait(true);
@@ -612,68 +614,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public void ActivateFromTabSelection(EditorDocumentViewModel document) =>
         ActivateDocument(document);
 
-    [RelayCommand]
-    private async Task SaveAsync()
-    {
-        var document = ActiveDocument;
-        if (document is null) return;
-
-        await SaveDocumentAsync(document).ConfigureAwait(true);
-        StatusMessage = Localizer.Get(StringKeys.StatusSaved, document.FileName);
-    }
-
-    /// <summary>
-    /// Writes one document to disk, with every step a save needs: designer
-    /// write-back, format-on-save and keeping the language service in sync.
-    /// </summary>
-    /// <remarks>
-    /// Shared by <see cref="SaveAsync"/> and <see cref="SaveAllAsync"/> so
-    /// Save All cannot drift from what a single Save does to the active
-    /// document — it used to call <see cref="EditorDocumentViewModel.SaveAsync"/>
-    /// directly, which only writes the file: every other document saved this
-    /// way kept its unformatted text, a stale Roslyn copy, and (for a WinForms
-    /// designer tab that was not the active one) markup drawn but never
-    /// written back from its session.
-    /// </remarks>
-    private async Task SaveDocumentAsync(EditorDocumentViewModel document)
-    {
-        // In the designer the source of truth is the XAML document, not the
-        // tab's text: it must be realigned before writing to disk. Through the
-        // same path as an edit, because this is the one that reaches the file.
-        //
-        // Looked up per document, not through ActiveDesigner: that only
-        // describes whichever document is active, and Save All walks every
-        // modified document, active or not.
-        //
-        // Only while the session still describes the text: the same tab can be
-        // switched to its text view and edited by hand, and the session does
-        // not follow that. Writing it back then would overwrite what was typed
-        // with the markup from before; the text is what gets saved, and the
-        // designer is rebuilt from it next time it is shown.
-        if (_designerSessions.TryGetValue(document, out var session))
-        {
-            if (_designerSessionText.TryGetValue(document, out var produced) && produced == document.Text)
-            {
-                document.Text = session.Document.ToXaml();
-                _designerSessionText[document] = document.Text;
-            }
-            else
-            {
-                ForgetDesignerSession(document);
-            }
-        }
-
-        if (FormatOnSave && !document.OpenInDesigner)
-            await FormatDocumentAsync(document).ConfigureAwait(true);
-
-        if (!document.OpenInDesigner)
-            await ApplySaveRulesAsync(document).ConfigureAwait(true);
-
-        await document.SaveAsync().ConfigureAwait(true);
-        await _languageService.UpdateDocumentAsync(document.FilePath, document.Text).ConfigureAwait(true);
-        await SaveWinFormsCompanionAsync(document).ConfigureAwait(true);
-    }
-
     /// <summary>
     /// Tidies a run of text rather than the whole file.
     ///
@@ -686,34 +626,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var result = await ActiveFormatting.FormatRangeAsync(text, language, start, length).ConfigureAwait(true);
         if (FormattingGateForTests is { } gate) await gate().ConfigureAwait(true);
         return result;
-    }
-
-    /// <summary>
-    /// Saves every document that has unsaved changes.
-    ///
-    /// The command existed in the registry and did nothing when chosen from
-    /// the palette.
-    /// </summary>
-    public async Task SaveAllAsync()
-    {
-        var pending = OpenDocuments.Where(d => d.IsModified).ToList();
-
-        foreach (var document in pending)
-        {
-            // A form's companion files are saved together with whichever of them comes first;
-            // saving one again here would write it twice.
-            if (!document.IsModified) continue;
-
-            await SaveDocumentAsync(document).ConfigureAwait(true);
-        }
-
-        StatusMessage = pending.Count switch
-        {
-            0 => Localizer.Get(StringKeys.StatusNothingToSave),
-            1 => Localizer.Get(StringKeys.StatusSaved, pending[0].FileName),
-            _ => Localizer.Get(StringKeys.StatusSavedMany, pending.Count)
-        };
-
     }
 
     /// <summary>

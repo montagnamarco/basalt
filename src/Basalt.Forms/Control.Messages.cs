@@ -37,6 +37,8 @@ public partial class Control
     {
         if (GetStyle(ControlStyles.EnableNotifyMessage)) OnNotifyMessage(m);
 
+        if (ProcessUiCueMessage(ref m)) return;
+
         if (WindowMessages.IsKeyDown(m.Msg) || WindowMessages.IsChar(m.Msg) || m.Msg is WindowMessages.KeyUp or WindowMessages.SystemKeyUp)
         {
             if (ProcessKeyMessage(ref m)) return;

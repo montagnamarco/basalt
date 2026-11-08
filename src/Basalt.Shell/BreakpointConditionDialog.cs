@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Basalt.Core.Services;
 using Basalt.Core.Localization;
+using Basalt.Shell.Controls;
 
 namespace Basalt.Shell;
 
@@ -18,6 +19,7 @@ public sealed class BreakpointConditionDialog : Window
     private readonly TextBox _condition;
     private readonly TextBox _hitCount;
     private readonly TextBlock _preview;
+    private readonly TextBlock _validation;
 
     /// <summary>The breakpoint as the user left it, or null if they cancelled.</summary>
     public Breakpoint? Result { get; private set; }
@@ -30,7 +32,7 @@ public sealed class BreakpointConditionDialog : Window
 
         Title = Localizer.Get(StringKeys.BreakpointConditionTitle, Path.GetFileName(breakpoint.FilePath), breakpoint.Line);
         Width = 480;
-        Height = 300;
+        SizeToContent = SizeToContent.Height;
 
         // A floor, so resizing cannot hide what matters.
         MinWidth = 380; MinHeight = 240;
@@ -40,7 +42,7 @@ public sealed class BreakpointConditionDialog : Window
         _condition = new TextBox
         {
             Text = breakpoint.Condition ?? "",
-            PlaceholderText = "i = 4"
+            PlaceholderText = Localizer.Get(StringKeys.BreakpointConditionExample)
         };
 
         _preview = new TextBlock
@@ -58,6 +60,9 @@ public sealed class BreakpointConditionDialog : Window
             Text = breakpoint.HitCount?.ToString() ?? "",
             PlaceholderText = Localizer.Get(StringKeys.BreakpointConditionEveryTime)
         };
+        _validation = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap };
+        _validation.Themed(TextBlock.ForegroundProperty, "ErrorForegroundBrush");
+        _hitCount.TextChanged += (_, _) => ClearHitCountValidation();
 
         UpdatePreview(breakpoint.FilePath);
 
@@ -83,6 +88,8 @@ public sealed class BreakpointConditionDialog : Window
             Localizer.Get(StringKeys.BreakpointConditionHitCount),
             _hitCount,
             Localizer.Get(StringKeys.BreakpointConditionHitCountHelp)));
+
+        layout.Children.Add(_validation);
 
         layout.Children.Add(buttons);
 
@@ -112,7 +119,11 @@ public sealed class BreakpointConditionDialog : Window
     internal string HitCountText
     {
         get => _hitCount.Text ?? "";
-        set => _hitCount.Text = value;
+        set
+        {
+            _hitCount.Text = value;
+            ClearHitCountValidation();
+        }
     }
 
     internal string PreviewText => _preview.Text ?? "";
@@ -155,11 +166,15 @@ public sealed class BreakpointConditionDialog : Window
     {
         var condition = (_condition.Text ?? "").Trim();
 
-        // A hit count that is not a number is treated as none rather than
-        // refused: the user meant "every time" and typed something odd.
-        var hits = int.TryParse((_hitCount.Text ?? "").Trim(), out var parsed) && parsed > 0
-            ? parsed
-            : (int?)null;
+        if (!TryReadHitCount(out var hits))
+        {
+            var message = Localizer.Get(StringKeys.BreakpointHitCountInvalid);
+            _validation.Text = message;
+            _validation.IsVisible = true;
+            DataValidationErrors.SetErrors(_hitCount, [message]);
+            _hitCount.Focus();
+            return;
+        }
 
         Result = breakpoint with
         {
@@ -168,6 +183,27 @@ public sealed class BreakpointConditionDialog : Window
         };
 
         Close();
+    }
+
+    private void ClearHitCountValidation()
+    {
+        // TextChanged can still be queued when Accept reports the error.
+        // Clear it only when the current value is valid, not on a delayed notification.
+        if (!TryReadHitCount(out _)) return;
+
+        _validation.IsVisible = false;
+        DataValidationErrors.SetErrors(_hitCount, []);
+    }
+
+    private bool TryReadHitCount(out int? hits)
+    {
+        hits = null;
+        var text = (_hitCount.Text ?? "").Trim();
+        if (text.Length == 0) return true;
+        if (!int.TryParse(text, out var parsed) || parsed <= 0) return false;
+
+        hits = parsed;
+        return true;
     }
 
     private static Control Labelled(string label, Control editor, string hint)

@@ -918,7 +918,7 @@ public abstract partial class TextBoxBase : Control
             graphics.Restore(state);
         }
 
-        if (Focused && CaretBlinker.Visible && Enabled)
+        if (!IsDrawingToBitmap && Focused && CaretBlinker.Visible && Enabled)
         {
             var caret = _view.PositionOf(_editor.Caret);
             var line = _view.Lines[_view.LineOf(_editor.Caret)];

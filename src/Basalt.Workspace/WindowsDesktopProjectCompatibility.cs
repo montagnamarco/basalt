@@ -26,10 +26,8 @@ namespace Basalt.Workspace;
 /// --no-build</c> looks in <c>bin/basalt</c>) and Roslyn's design-time load.
 /// On Windows nothing is returned: the real WinForms is used.
 ///
-/// Known gap: whether a project needs the retargeting is judged on the project
-/// XML (and the projects it references) alone. <c>UseWindowsForms</c> or a
-/// <c>-windows</c> framework that comes only from a Directory.Build.props or
-/// another import is not seen.
+/// Detection reads project XML, the nearest Directory.Build.props and resolvable
+/// file imports. Arbitrary MSBuild property expressions are not evaluated.
 /// </summary>
 public static partial class WindowsDesktopProjectCompatibility
 {
@@ -49,7 +47,7 @@ public static partial class WindowsDesktopProjectCompatibility
     /// retargeting is needed but cannot be done because the Basalt.Forms
     /// sources are missing. Reads the solution and project files and walks the
     /// disk: call it off the interface thread (see
-    /// <see cref="WindowsDesktopCompatibilitySession"/>, which does and caches).
+    /// <see cref="WindowsDesktopCompatibilitySession"/>, which does).
     /// </summary>
     public static WindowsDesktopRetargeting Resolve(string path) =>
         Resolve(path, OperatingSystem.IsWindows(), BasaltSourceRoot.TryFind(), BasaltWinFormsPackages.TryFind());
@@ -76,11 +74,13 @@ public static partial class WindowsDesktopProjectCompatibility
 
         if (isWindows) return new WindowsDesktopRetargeting(properties, SourcesMissing: false);
 
+        var legacyProjects = FindLegacyWindowsFormsProjects(path);
+
         var props = Path.Combine(FilesDirectory, "Basalt.WindowsDesktop.props");
         var retarget = Path.Combine(FilesDirectory, "Basalt.WindowsDesktop.Retarget.targets");
         var targets = Path.Combine(FilesDirectory, "Basalt.WindowsDesktop.targets");
         if (!File.Exists(props) || !File.Exists(retarget) || !File.Exists(targets))
-            return new WindowsDesktopRetargeting(properties, SourcesMissing: false);
+            return new WindowsDesktopRetargeting(properties, SourcesMissing: false) { LegacyWindowsFormsProjects = legacyProjects };
 
         // The sources win (development); the shipped packages are the way out
         // for an installed IDE.
@@ -89,11 +89,11 @@ public static partial class WindowsDesktopProjectCompatibility
         {
             // Nothing to retarget onto, but the user still has to be told why
             // the build will fail.
-            return new WindowsDesktopRetargeting(properties, NeedsRetargeting(path, sourceRoot: null));
+            return new WindowsDesktopRetargeting(properties, NeedsRetargeting(path, sourceRoot: null)) { LegacyWindowsFormsProjects = legacyProjects };
         }
 
         if (!NeedsRetargeting(path, reference.SourceRoot))
-            return new WindowsDesktopRetargeting(properties, SourcesMissing: false);
+            return new WindowsDesktopRetargeting(properties, SourcesMissing: false) { LegacyWindowsFormsProjects = legacyProjects };
 
         properties["DirectoryBuildPropsPath"] = props;
         properties["BeforeMicrosoftNETSdkTargets"] = retarget;
@@ -108,7 +108,7 @@ public static partial class WindowsDesktopProjectCompatibility
             properties["BasaltWinFormsVersion"] = reference.Packages!.Version;
             properties["RestoreAdditionalProjectSources"] = reference.Packages.Source;
         }
-        return new WindowsDesktopRetargeting(properties, SourcesMissing: false);
+        return new WindowsDesktopRetargeting(properties, SourcesMissing: false) { LegacyWindowsFormsProjects = legacyProjects };
     }
 
     /// <summary>
@@ -146,7 +146,7 @@ public static partial class WindowsDesktopProjectCompatibility
 
     /// <summary>
     /// True when the solution or project at <paramref name="path"/> has a project
-    /// that needs the retargeting, judged on the project XML alone (so the
+    /// that needs the retargeting, judged on project and imported XML (so the
     /// answer does not depend on the operating system).
     /// </summary>
     public static bool NeedsRetargeting(string path) => NeedsRetargeting(path, sourceRoot: null);
@@ -224,21 +224,7 @@ public static partial class WindowsDesktopProjectCompatibility
         var root = project.Root;
         if (root is null) return false;
 
-        if (((string?)root.Attribute("Sdk"))?.Contains("WindowsDesktop", StringComparison.OrdinalIgnoreCase) == true)
-            return true;
-
-        foreach (var element in root.Descendants())
-        {
-            var name = element.Name.LocalName;
-            var value = element.Value;
-            if (name == "Sdk" && ((string?)element.Attribute("Name"))?.Contains("WindowsDesktop", StringComparison.OrdinalIgnoreCase) == true)
-                return true;
-            if (name == "UseWindowsForms" && value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (name is "TargetFramework" or "TargetFrameworks"
-                && value.Contains("-windows", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
+        if (HasWindowsDesktopSettings(root) || HasWindowsDesktopImports(projectPath, root)) return true;
 
         // A console project that uses a -windows library needs the retargeting
         // too: the library is built as net10.0 and the references must agree.
@@ -290,6 +276,9 @@ public sealed record WindowsDesktopRetargeting(
 {
     public static WindowsDesktopRetargeting None { get; } =
         new(new Dictionary<string, string>(), SourcesMissing: false);
+
+    /// <summary>Legacy Windows Forms projects requiring migration to SDK-style .NET.</summary>
+    public IReadOnlyList<string> LegacyWindowsFormsProjects { get; init; } = [];
 
     /// <summary>The properties as dotnet CLI arguments.</summary>
     public IReadOnlyList<string> Arguments => WindowsDesktopProjectCompatibility.ToArguments(Properties);

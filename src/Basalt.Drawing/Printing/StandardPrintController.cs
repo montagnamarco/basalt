@@ -48,7 +48,19 @@ public class StandardPrintController : PrintController
         string outputPath;
         if (settings.PrintToFile)
         {
-            if (string.IsNullOrEmpty(settings.PrintFileName)) throw new InvalidPrinterException(settings);
+            if (string.IsNullOrEmpty(settings.PrintFileName))
+            {
+                if (settings.PrintFileNameProvider is not { } selectFileName) throw new InvalidPrinterException(settings);
+
+                var selectedFileName = selectFileName();
+                if (string.IsNullOrEmpty(selectedFileName))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                settings.PrintFileName = selectedFileName;
+            }
             outputPath = settings.PrintFileName;
         }
         else

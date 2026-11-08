@@ -186,6 +186,9 @@ public sealed class ReferencesDialogTests : IDisposable
               <PropertyGroup>
                 <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
               </PropertyGroup>
+              <ItemGroup>
+                <PackageVersion Include="Humanizer" Version="3.0.0" />
+              </ItemGroup>
             </Project>
             """);
 
@@ -215,6 +218,9 @@ public sealed class ReferencesDialogTests : IDisposable
               <PropertyGroup>
                 <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
               </PropertyGroup>
+              <ItemGroup>
+                <PackageVersion Include="Humanizer" Version="3.0.0" />
+              </ItemGroup>
             </Project>
             """);
 
@@ -243,6 +249,9 @@ public sealed class ReferencesDialogTests : IDisposable
         File.WriteAllText(mainProject, withCentrallyManagedPackage);
         File.WriteAllText(Path.Combine(_root, "Directory.Packages.props"), """
             <Project>
+              <PropertyGroup>
+                <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+              </PropertyGroup>
               <ItemGroup>
                 <PackageVersion Include="Newtonsoft.Json" Version="13.0.1" />
               </ItemGroup>

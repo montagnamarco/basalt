@@ -19,10 +19,24 @@ public class AutoScrollTests
     }
 
     [Fact]
-    public void Children_beyond_the_client_area_bring_a_scroll_bar_that_takes_room()
+    public void Children_beyond_the_client_area_show_a_scroll_bar_before_handle_creation()
     {
         var panel = ScrollingPanel(out _);
 
+        Assert.False(panel.IsHandleCreated);
+        Assert.True(panel.VerticalScroll.Visible);
+        Assert.False(panel.HorizontalScroll.Visible);
+        Assert.Equal(new Size(100, 100), panel.ClientSize);
+    }
+
+    [Fact]
+    public void Creating_the_handle_reduces_AutoScroll_ClientSize_by_the_system_scrollbar_width()
+    {
+        var panel = ScrollingPanel(out _);
+
+        panel.CreateControl();
+
+        Assert.True(panel.IsHandleCreated);
         Assert.True(panel.VerticalScroll.Visible);
         Assert.False(panel.HorizontalScroll.Visible);
         Assert.Equal(new Size(100 - SystemInformation.VerticalScrollBarWidth, 100), panel.ClientSize);

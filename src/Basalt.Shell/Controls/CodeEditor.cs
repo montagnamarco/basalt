@@ -77,6 +77,8 @@ public sealed partial class CodeEditor : UserControl
         _snippets = new VisualBasicSnippetInput(_editor, ApplyTypingEdit);
 
         ApplySyntaxHighlighting();
+        InstallSemanticHighlighting();
+        InstallThemeTracking();
 
         InstallFolding();
 
@@ -346,6 +348,12 @@ public sealed partial class CodeEditor : UserControl
     private void OnDocumentPropertyChanged(
         object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(EditorDocumentViewModel.FilePath))
+        {
+            RefreshFileHighlighting();
+            return;
+        }
+
         if (e.PropertyName != nameof(EditorDocumentViewModel.Text)) return;
 
         // The editor is what changed the document a moment ago: taking the
@@ -1062,14 +1070,6 @@ public sealed partial class CodeEditor : UserControl
     /// Called on every change rather than only when a file is opened, so a
     /// setting takes effect where the user can see it.
     /// </summary>
-    /// <summary>
-    /// The theme the syntax colours follow.
-    ///
-    /// Kept because highlighting is installed once per document and has to be
-    /// told when the theme changes afterwards.
-    /// </summary>
-    private AppTheme _theme = AppTheme.Light;
-
     public void ApplySettings(IdeSettings settings)
     {
         var editor = settings.Editor;
@@ -1080,19 +1080,7 @@ public sealed partial class CodeEditor : UserControl
 
         // Syntax colours follow the interface theme: Solarized panels around
         // Dark+ colours read as two themes at once.
-        var theme = settings.Appearance.Theme == AppTheme.System
-            ? SystemTheme()
-            : settings.Appearance.Theme;
-
-        if (theme != _theme)
-        {
-            _theme = theme;
-
-            // TextMate can be re-themed in place. A built-in definition cannot,
-            // so it is chosen again for the new theme.
-            if (_textMate is not null) _textMate.SetTheme(theme);
-            else ApplySyntaxHighlighting();
-        }
+        ApplySyntaxTheme(settings.Appearance.Theme);
 
         _editor.FontFamily = new FontFamily(editor.FontFamily);
         _editor.FontSize = editor.FontSize;

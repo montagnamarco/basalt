@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Xml.Linq;
 using Basalt.Core.Model;
 using Basalt.Core.Platform;
@@ -227,11 +228,10 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
     {
         // A copy left in the global cache by an earlier pack or restore would
         // be used without ever asking the package source, and would hide a
-        // restore source that is not passed. The user's cache is never
-        // touched: the build gets a private one that links every package
-        // already there except Basalt's own, so Avalonia and the rest are not
-        // downloaded again but the two Basalt packages must come from the
-        // source the IDE ships.
+        // restore source that is not passed. The build gets a private cache
+        // that excludes Basalt's packages and links the other existing packages
+        // to avoid downloading them again. Those links share dependency cache
+        // entries, but the two Basalt packages must come from the shipped source.
         var previousCache = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
         var privateCache = PrivateCacheWithoutBasalt(previousCache);
         Environment.SetEnvironmentVariable("NUGET_PACKAGES", privateCache);
@@ -309,6 +309,159 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         var assets = Path.Combine(Path.GetDirectoryName(generated.ProjectPath)!, "obj", "project.assets.json");
         Assert.Contains("Basalt.WinForms/" + packages.Version, await File.ReadAllTextAsync(assets), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task PackageConsumerRunsVisualBasicGeneratedSettings()
+    {
+        var packages = RequireShippedPackages();
+        // Keep the nonce within ConfigurationManager's truncated company name.
+        var company = "BSP_" + Guid.NewGuid().ToString("N")[..16];
+        var settingsDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), company);
+        Assert.False(Directory.Exists(settingsDirectory));
+
+        var project = WriteProject("SettingsConsumer", $"""
+            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Company>{company}</Company></PropertyGroup>
+            <ItemGroup><PackageReference Include="Basalt.WinForms" Version="{packages.Version}" /></ItemGroup>
+            """);
+        var source = Path.Combine(Path.GetDirectoryName(project)!, "Program.vb");
+        await File.WriteAllTextAsync(source, SettingsConsumerSource);
+        var originalProject = await File.ReadAllBytesAsync(project);
+        var originalSource = await File.ReadAllBytesAsync(source);
+
+        await BuildAsync(project, packages, OperatingSystem.IsWindows());
+        try
+        {
+            var output = await RunConsumerAsync(project);
+
+            Assert.Contains("Default=Guest", output, StringComparison.Ordinal);
+            Assert.Contains("Updated=Ada", output, StringComparison.Ordinal);
+            Assert.Contains("Persisted=Ada", output, StringComparison.Ordinal);
+            Assert.Equal(originalProject, await File.ReadAllBytesAsync(project));
+            Assert.Equal(originalSource, await File.ReadAllBytesAsync(source));
+        }
+        finally
+        {
+            // A forced child-process termination cannot execute its own cleanup.
+            if (Directory.Exists(settingsDirectory))
+                Directory.Delete(settingsDirectory, recursive: true);
+        }
+    }
+
+    private static async Task<string> RunConsumerAsync(string project)
+    {
+        var startInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = Path.GetDirectoryName(project)!,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        startInfo.ArgumentList.Add("run");
+        startInfo.ArgumentList.Add("--no-build");
+        startInfo.ArgumentList.Add("--project");
+        startInfo.ArgumentList.Add(project);
+
+        using var process = Process.Start(startInfo)!;
+        var standardOutput = process.StandardOutput.ReadToEndAsync();
+        var standardError = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await Task.WhenAll(process.WaitForExitAsync(), standardOutput, standardError)
+                .WaitAsync(TimeSpan.FromMinutes(1));
+            var output = await standardOutput;
+            var error = await standardError;
+            Assert.True(process.ExitCode == 0, output + error);
+            return output;
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+            }
+        }
+    }
+
+    private const string SettingsConsumerSource = """
+        Namespace My
+            <Global.System.Runtime.CompilerServices.CompilerGeneratedAttribute(), _
+             Global.System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.VisualStudio.Editors.SettingsDesigner.SettingsSingleFileGenerator", "17.0.0.0")> _
+            Partial Friend NotInheritable Class MySettings
+                Inherits Global.System.Configuration.ApplicationSettingsBase
+
+                Private Shared defaultInstance As MySettings = CType(Global.System.Configuration.ApplicationSettingsBase.Synchronized(New MySettings()), MySettings)
+
+                Public Shared ReadOnly Property [Default]() As MySettings
+                    Get
+                        Return defaultInstance
+                    End Get
+                End Property
+
+                <Global.System.Configuration.UserScopedSettingAttribute(), _
+                 Global.System.Diagnostics.DebuggerNonUserCodeAttribute(), _
+                 Global.System.Configuration.DefaultSettingValueAttribute("Guest")> _
+                Public Property UserName() As String
+                    Get
+                        Return CType(Me("UserName"), String)
+                    End Get
+                    Set
+                        Me("UserName") = value
+                    End Set
+                End Property
+            End Class
+
+            <Global.Microsoft.VisualBasic.HideModuleNameAttribute(), _
+             Global.System.Diagnostics.DebuggerNonUserCodeAttribute(), _
+             Global.System.Runtime.CompilerServices.CompilerGeneratedAttribute()> _
+            Friend Module MySettingsProperty
+                ReadOnly Property Settings() As Global.SettingsConsumer.My.MySettings
+                    Get
+                        Return Global.SettingsConsumer.My.MySettings.Default
+                    End Get
+                End Property
+            End Module
+        End Namespace
+
+        Public Module Program
+            Public Sub Main()
+                Dim company = Global.System.Reflection.Assembly.GetExecutingAssembly().GetCustomAttributes(
+                    GetType(Global.System.Reflection.AssemblyCompanyAttribute), False)
+                Dim companyName = DirectCast(company(0), Global.System.Reflection.AssemblyCompanyAttribute).Company
+                Dim companyRoot = Global.System.IO.Path.GetFullPath(Global.System.IO.Path.Combine(
+                    Global.System.Environment.GetFolderPath(Global.System.Environment.SpecialFolder.LocalApplicationData), companyName))
+                Dim configurationPath = Global.System.IO.Path.GetFullPath(
+                    Global.System.Configuration.ConfigurationManager.OpenExeConfiguration(
+                        Global.System.Configuration.ConfigurationUserLevel.PerUserRoamingAndLocal).FilePath)
+                Dim pathComparison = If(Global.System.OperatingSystem.IsWindows(),
+                    Global.System.StringComparison.OrdinalIgnoreCase, Global.System.StringComparison.Ordinal)
+                If Not configurationPath.StartsWith(companyRoot & Global.System.IO.Path.DirectorySeparatorChar, pathComparison) Then
+                    Throw New Global.System.InvalidOperationException("Settings path is outside the fresh company directory: " & configurationPath)
+                End If
+                If Global.System.IO.Directory.Exists(companyRoot) Then
+                    Throw New Global.System.InvalidOperationException("Settings company directory already exists: " & companyRoot)
+                End If
+
+                Try
+                    Global.System.Console.WriteLine("Default=" & My.Settings.UserName)
+                    My.Settings.UserName = "Ada"
+                    Global.System.Console.WriteLine("Updated=" & My.Settings.UserName)
+                    My.Settings.Save()
+                    If Not Global.System.IO.File.Exists(configurationPath) Then
+                        Throw New Global.System.InvalidOperationException("Save did not create the expected user configuration file.")
+                    End If
+                    My.Settings.UserName = "Unsaved"
+                    My.Settings.Reload()
+                    Global.System.Console.WriteLine("Persisted=" & My.Settings.UserName)
+                Finally
+                    If Global.System.IO.Directory.Exists(companyRoot) Then
+                        Global.System.IO.Directory.Delete(companyRoot, True)
+                    End If
+                End Try
+            End Sub
+        End Module
+        """;
 
     [Fact]
     public async Task VisualStudioProjectIsRetargetedOntoTheShippedPackages()

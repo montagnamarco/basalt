@@ -1,0 +1,12 @@
+<Project>
+  <!-- Keep the actual license beside the SPDX expression in every package. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE"
+          Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+  <Target Name="RequirePackageDocumentation" BeforeTargets="GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true'">
+    <Error Condition="'$(PackageReadmeFile)' == ''"
+           Text="Packable projects must declare PackageReadmeFile and include that file in the package." />
+  </Target>
+</Project>

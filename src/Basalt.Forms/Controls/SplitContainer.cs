@@ -487,29 +487,15 @@ public partial class SplitContainer : ContainerControl, ISupportInitialize
         using var face = new SolidBrush(SystemColors.Control);
         e.Graphics.FillRectangle(face, _splitterBounds);
 
-        if (!Focused) return;
+        if (!Focused || !ShowFocusCues) return;
 
         var focus = Rectangle.Inflate(_splitterBounds, -1, -1);
         if (focus.Width > 0 && focus.Height > 0) DrawFocusDots(e.Graphics, focus);
     }
 
     /// <summary>The dotted focus rectangle over the splitter bar: every other pixel, as Win32 DrawFocusRect.</summary>
-    private static void DrawFocusDots(Graphics graphics, Rectangle bounds)
-    {
-        using var brush = new SolidBrush(SystemColors.ControlText);
-
-        for (var x = bounds.Left; x < bounds.Right; x += 2)
-        {
-            graphics.FillRectangle(brush, x, bounds.Top, 1, 1);
-            graphics.FillRectangle(brush, x, bounds.Bottom - 1, 1, 1);
-        }
-
-        for (var y = bounds.Top; y < bounds.Bottom; y += 2)
-        {
-            graphics.FillRectangle(brush, bounds.Left, y, 1, 1);
-            graphics.FillRectangle(brush, bounds.Right - 1, y, 1, 1);
-        }
-    }
+    private static void DrawFocusDots(Graphics graphics, Rectangle bounds) =>
+        Internal.Rendering.ClassicFocusPainter.Draw(graphics, bounds);
 
     protected override void OnGotFocus(EventArgs e)
     {

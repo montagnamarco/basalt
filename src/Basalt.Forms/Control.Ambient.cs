@@ -424,7 +424,7 @@ public partial class Control
 
         foreach (var child in ChildrenSnapshot())
         {
-            if (child.DesiredVisibility) child.OnParentVisibleChanged(e);
+            if (child.Visible) child.OnParentVisibleChanged(e);
         }
     }
 

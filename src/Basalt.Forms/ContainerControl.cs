@@ -182,7 +182,7 @@ public partial class ContainerControl : ScrollableControl, IContainerControl
     {
         var correctParent = true;
 
-        if (Parent?.GetContainerControl() is { } container)
+        if (GetContainerControl() is { } container)
         {
             container.ActiveControl = this;
             correctParent = container.ActiveControl == this;

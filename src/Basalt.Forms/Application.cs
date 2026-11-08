@@ -16,7 +16,6 @@ public sealed partial class Application
 {
     private static readonly FormCollection s_openForms = new();
     private static CancellationTokenSource? s_loop;
-    private static UnhandledExceptionMode s_exceptionMode = UnhandledExceptionMode.Automatic;
     private static bool s_exiting;
 
     private Application()
@@ -129,32 +128,6 @@ public sealed partial class Application
     public static event EventHandler? ApplicationExit;
 
     public static event EventHandler? ThreadExit;
-
-    /// <summary>Exceptions thrown by event handlers in the message loop; without a handler, the default dialog.</summary>
-    public static event ThreadExceptionEventHandler? ThreadException;
-
-    /// <summary>Whether an exception in a handler goes to ThreadException instead of ending the process.</summary>
-    internal static bool HandlesThreadExceptions => s_exceptionMode != UnhandledExceptionMode.ThrowException;
-
-    public static void SetUnhandledExceptionMode(UnhandledExceptionMode mode) => SetUnhandledExceptionMode(mode, true);
-
-    public static void SetUnhandledExceptionMode(UnhandledExceptionMode mode, bool threadScope) => s_exceptionMode = mode;
-
-    /// <summary>
-    /// Reports an exception from the message loop: to the ThreadException
-    /// handlers if there are any, otherwise to standard error, and the
-    /// application goes on, as after the default dialog's Continue.
-    /// </summary>
-    public static void OnThreadException(Exception t)
-    {
-        if (ThreadException is { } handler)
-        {
-            handler(Thread.CurrentThread, new ThreadExceptionEventArgs(t));
-            return;
-        }
-
-        Console.Error.WriteLine($"Unhandled exception in a Windows Forms event handler: {t}");
-    }
 
     /// <summary>Enables portable managed visual styles for controls created by the application.</summary>
     public static void EnableVisualStyles() => PortableVisualStylesRequested = true;

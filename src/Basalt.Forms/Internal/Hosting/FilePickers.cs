@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Resources;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 
@@ -19,6 +21,13 @@ internal sealed record FilePickerRequest(
 /// <summary>What FolderBrowserDialog asks the platform for.</summary>
 internal sealed record FolderPickerRequest(string Title, string? InitialDirectory, bool AllowMultiple);
 
+internal enum FileDialogValidationError
+{
+    FileNotFound,
+    DirectoryNotFound,
+    WriteAccessDenied,
+}
+
 /// <summary>
 /// What a FileDialog or FolderBrowserDialog needs from the platform: open,
 /// save and folder pickers that return local paths, or an empty result when
@@ -32,6 +41,12 @@ internal interface IFilePickerService
     string? PickSaveFile(HostWindow? owner, FilePickerRequest request);
 
     string[] PickFolders(HostWindow? owner, FolderPickerRequest request);
+
+    void ShowValidationError(HostWindow? owner, string path, FileDialogValidationError error)
+    {
+    }
+
+    bool ConfirmCreateFile(HostWindow? owner, string path) => true;
 }
 
 /// <summary>
@@ -42,6 +57,8 @@ internal interface IFilePickerService
 /// </summary>
 internal sealed class FilePickers : IFilePickerService
 {
+    private static readonly ResourceManager s_resources = new("System.Windows.Forms.FileDialog", typeof(FilePickers).Assembly);
+
     /// <summary>The service dialogs use; tests substitute a fake here and must restore this field afterwards.</summary>
     public static IFilePickerService Current { get; set; } = new FilePickers();
 
@@ -101,6 +118,53 @@ internal sealed class FilePickers : IFilePickerService
         var folders = SynchronousWait.For(provider.OpenFolderPickerAsync(options));
 
         return [.. folders.Select(StorageProviderExtensions.TryGetLocalPath).OfType<string>()];
+    }
+
+    public void ShowValidationError(HostWindow? owner, string path, FileDialogValidationError error)
+    {
+        var resourceName = error switch
+        {
+            FileDialogValidationError.FileNotFound => "FileNotFound",
+            FileDialogValidationError.DirectoryNotFound => "DirectoryNotFound",
+            FileDialogValidationError.WriteAccessDenied => "WriteAccessDenied",
+            _ => throw new ArgumentOutOfRangeException(nameof(error), error, null),
+        };
+        var format = s_resources.GetString(resourceName, CultureInfo.CurrentUICulture) ?? string.Empty;
+        var message = string.Format(CultureInfo.CurrentUICulture, format, path);
+
+        ShowMessage(owner, message, MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    public bool ConfirmCreateFile(HostWindow? owner, string path)
+    {
+        var format = s_resources.GetString("ConfirmCreateFile", CultureInfo.CurrentUICulture) ?? string.Empty;
+        var message = string.Format(CultureInfo.CurrentUICulture, format, path);
+        var result = ShowMessage(owner, message, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+        return result == DialogResult.Yes;
+    }
+
+    private static DialogResult ShowMessage(
+        HostWindow? owner,
+        string message,
+        MessageBoxButtons buttons,
+        MessageBoxIcon icon)
+    {
+        var caption = s_resources.GetString("Caption", CultureInfo.CurrentUICulture) ?? string.Empty;
+        var ownerForm = ResolveOwnerForm(owner);
+        if (ownerForm is not null)
+        {
+            return MessageBox.Show(ownerForm, message, caption, buttons, icon);
+        }
+
+        return MessageBox.Show(message, caption, buttons, icon);
+    }
+
+    private static Form? ResolveOwnerForm(HostWindow? owner)
+    {
+        if (owner is null) return null;
+
+        return Application.OpenForms.Snapshot().FirstOrDefault(form => ReferenceEquals(form.Host, owner));
     }
 
     private static IReadOnlyList<FilePickerFileType>? ToFileTypes(IReadOnlyList<FilePickerFilter> filters)

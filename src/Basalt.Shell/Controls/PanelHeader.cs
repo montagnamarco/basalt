@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 
@@ -19,6 +20,7 @@ public sealed class PanelHeader : UserControl
     public PanelHeader(string title, Control content, Control? tools = null)
     {
         Title = title;
+        AutomationProperties.SetName(this, title);
         Panel = content;
         Tools = tools;
 

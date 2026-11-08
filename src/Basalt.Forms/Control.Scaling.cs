@@ -49,10 +49,18 @@ public partial class Control
         if (!minimum.IsEmpty) _layout.MinimumSize = ScaleSize(minimum, factor);
         if (!maximum.IsEmpty) _layout.MaximumSize = ScaleSize(maximum, factor);
 
+        ScaleAdditionalMetrics(factor);
+
         var scaled = GetScaledBounds(Bounds, factor, specified);
         if (scaled != Bounds) SetBoundsCore(scaled.X, scaled.Y, scaled.Width, scaled.Height, BoundsSpecified.All);
 
         _requiredScaling = BoundsSpecified.None;
+    }
+
+    // Both scaling entry points reach this hook without adding protected API
+    // members that do not exist on the corresponding Windows Forms control.
+    internal virtual void ScaleAdditionalMetrics(SizeF factor)
+    {
     }
 
     /// <summary>Obsolete scaling entry point of .NET 1.x; kept for controls that override it.</summary>

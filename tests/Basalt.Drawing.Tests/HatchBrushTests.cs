@@ -9,15 +9,9 @@ public class HatchBrushTests
     private static readonly Color Fore = Color.FromArgb(255, 200, 30, 40);
     private static readonly Color Back = Color.FromArgb(255, 10, 20, 250);
 
-    /// <summary>
-    /// HatchStyle.Horizontal's line sits on row 3 of every 8-pixel tile: every
-    /// other row of the tile is background, and the pattern repeats from
-    /// (0, 0). Reintroducing the defect (using row 0 instead of row 3 in
-    /// HatchPatterns.Rows) was confirmed to fail this assertion before being
-    /// fixed back.
-    /// </summary>
+    // Windows GDI+ anchors the first horizontal line at the tile origin.
     [Fact]
-    public void Horizontal_fills_row_3_of_every_8_pixel_tile_and_leaves_the_rest_background()
+    public void Horizontal_fills_row_0_of_every_8_pixel_tile_and_leaves_the_rest_background()
     {
         using var bitmap = new Bitmap(8, 16);
         using (var graphics = Graphics.FromImage(bitmap))
@@ -28,13 +22,13 @@ public class HatchBrushTests
 
         for (var y = 0; y < 16; y++)
         {
-            var expected = y % 8 == 3 ? Fore : Back;
+            var expected = y % 8 == 0 ? Fore : Back;
             Assert.Equal(expected.ToArgb(), bitmap.GetPixel(0, y).ToArgb());
         }
     }
 
     [Fact]
-    public void Vertical_fills_column_3_of_every_8_pixel_tile()
+    public void Vertical_fills_column_0_of_every_8_pixel_tile()
     {
         using var bitmap = new Bitmap(16, 8);
         using (var graphics = Graphics.FromImage(bitmap))
@@ -45,7 +39,7 @@ public class HatchBrushTests
 
         for (var x = 0; x < 16; x++)
         {
-            var expected = x % 8 == 3 ? Fore : Back;
+            var expected = x % 8 == 0 ? Fore : Back;
             Assert.Equal(expected.ToArgb(), bitmap.GetPixel(x, 0).ToArgb());
         }
     }
@@ -81,14 +75,13 @@ public class HatchBrushTests
             graphics.FillRectangle(brush, 0, 0, 8, 8);
         }
 
-        // Row 3 is entirely foreground (the horizontal bar of the cross).
-        for (var x = 0; x < 8; x++) Assert.Equal(Fore.ToArgb(), bitmap.GetPixel(x, 3).ToArgb());
+        for (var x = 0; x < 8; x++)
+            Assert.Equal(Fore.ToArgb(), bitmap.GetPixel(x, 0).ToArgb());
 
-        // Column 3 is entirely foreground (the vertical bar), elsewhere on that row.
-        for (var y = 0; y < 8; y++) Assert.Equal(Fore.ToArgb(), bitmap.GetPixel(3, y).ToArgb());
+        for (var y = 0; y < 8; y++)
+            Assert.Equal(Fore.ToArgb(), bitmap.GetPixel(0, y).ToArgb());
 
-        // A corner belongs to neither bar.
-        Assert.Equal(Back.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+        Assert.Equal(Back.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
     }
 
     /// <summary>A dashed row is the left half of the plain row, not the whole row.</summary>
@@ -102,9 +95,27 @@ public class HatchBrushTests
             graphics.FillRectangle(brush, 0, 0, 8, 8);
         }
 
-        var black = Enumerable.Range(0, 8).Count(x => bitmap.GetPixel(x, 3).R == 0);
+        var black = Enumerable.Range(0, 8).Count(x => bitmap.GetPixel(x, 0).R == 0);
         Assert.Equal(4, black);
-        Assert.Equal(0, bitmap.GetPixel(0, 3).R);
-        Assert.Equal(255, bitmap.GetPixel(7, 3).R);
+        Assert.Equal(0, bitmap.GetPixel(0, 0).R);
+        Assert.Equal(255, bitmap.GetPixel(7, 0).R);
+    }
+
+    [Fact]
+    public void ForwardDiagonal_matches_native_coverage_and_repeats_across_tiles()
+    {
+        using var bitmap = new Bitmap(16, 8);
+        using (var graphics = Graphics.FromImage(bitmap))
+        using (var brush = new HatchBrush(HatchStyle.ForwardDiagonal, Color.Black, Color.White))
+        {
+            graphics.FillRectangle(brush, 0, 0, 16, 8);
+        }
+
+        Assert.Equal(21, bitmap.GetPixel(0, 0).R);
+        Assert.Equal(191, bitmap.GetPixel(1, 0).R);
+        Assert.Equal(255, bitmap.GetPixel(2, 0).R);
+        Assert.Equal(191, bitmap.GetPixel(7, 0).R);
+        Assert.Equal(21, bitmap.GetPixel(8, 0).R);
+        Assert.Equal(21, bitmap.GetPixel(1, 1).R);
     }
 }

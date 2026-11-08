@@ -7,6 +7,7 @@ namespace System.Windows.Forms;
 public class CurrencyManager : BindingManagerBase
 {
     private IList _list;
+    private ListChangedEventHandler? _listChangedHandler;
 
     // Not public in Microsoft's CurrencyManager either: BindingContext is the only place
     // that creates one, keyed by data source and path so controls on the same container share it.
@@ -175,7 +176,11 @@ public class CurrencyManager : BindingManagerBase
 
     private void WireList()
     {
-        if (_list is IBindingList bindingList) bindingList.ListChanged += OnListChanged;
+        if (_list is not IBindingList bindingList) return;
+
+        var subscription = new WeakListSubscription(this);
+        _listChangedHandler = subscription.OnListChanged;
+        bindingList.ListChanged += _listChangedHandler;
     }
 
     /// <summary>
@@ -188,7 +193,10 @@ public class CurrencyManager : BindingManagerBase
         // Resolved first, so a data source that cannot become a list leaves this manager untouched.
         var newList = ToList(dataSource);
 
-        if (_list is IBindingList oldBindingList) oldBindingList.ListChanged -= OnListChanged;
+        if (_list is IBindingList oldBindingList && _listChangedHandler is not null)
+            oldBindingList.ListChanged -= _listChangedHandler;
+
+        _listChangedHandler = null;
 
         _list = newList;
         var oldType = finalType;
@@ -231,6 +239,22 @@ public class CurrencyManager : BindingManagerBase
                 AfterListChange(position, e.NewIndex);
                 break;
             }
+        }
+    }
+
+    private sealed class WeakListSubscription(CurrencyManager manager)
+    {
+        private readonly WeakReference<CurrencyManager> _manager = new(manager);
+
+        internal void OnListChanged(object? sender, ListChangedEventArgs e)
+        {
+            if (_manager.TryGetTarget(out var manager))
+            {
+                manager.OnListChanged(sender, e);
+                return;
+            }
+
+            if (sender is IBindingList list) list.ListChanged -= OnListChanged;
         }
     }
 

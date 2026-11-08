@@ -22,23 +22,25 @@ jobs:
         with:
           global-json-file: global.json
 
-      # netcoredbg, so the debugger tests run instead of being skipped.
-      # Optional: a runner without it skips those tests, which say why,
-      # rather than failing the build.
+      # A failed debugger installation must fail CI, rather than silently
+      # skipping the real debugger tests on one of the supported platforms.
       - name: Tools (Windows)
         if: runner.os == 'Windows'
-        continue-on-error: true
         shell: pwsh
         run: |
           build/setup-dev.ps1
 
       - name: Tools (macOS/Linux)
         if: runner.os != 'Windows'
-        continue-on-error: true
         run: bash build/setup-dev.sh
 
+      # Audit transitive dependencies too, and fail if advisories cannot be
+      # fetched so a network failure cannot masquerade as a clean audit.
+      - name: Restore and audit dependencies
+        run: dotnet restore Basalt.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror:NU1900,NU1901,NU1902,NU1903,NU1904
+
       - name: Build
-        run: dotnet build Basalt.slnx -c Debug --nologo
+        run: dotnet build Basalt.slnx -c Debug --no-restore --nologo
 
       # The browser the end-to-end tests drive, on the runner only; locally
       # they use the Edge already installed on Windows.

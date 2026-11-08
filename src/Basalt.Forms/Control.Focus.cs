@@ -19,6 +19,8 @@ public partial class Control
     /// <summary>For a top-level control: which control in its window has the keyboard focus.</summary>
     private Control? _windowFocus;
 
+    internal event EventHandler? AccessibilityFocusChanged;
+
     /// <summary>For a top-level control: the control that last received Enter, so the next change knows what to leave.</summary>
     private Control? _enteredControl;
 
@@ -146,6 +148,7 @@ public partial class Control
 
         DefaultGotFocus();
         OnGotFocus(EventArgs.Empty);
+        if (window._windowFocus == this) window.AccessibilityFocusChanged?.Invoke(window, EventArgs.Empty);
     }
 
     /// <summary>Selects the control, as the Tab key does: its container activates it, then it takes the focus.</summary>

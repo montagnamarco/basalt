@@ -29,6 +29,16 @@ public partial class DataGridView
         manager.MetaDataChanged -= OnManagerMetaDataChanged;
     }
 
+    internal void UpdateColumnBoundState(DataGridViewColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+
+        var descriptor = string.IsNullOrEmpty(column.DataPropertyName)
+            ? null
+            : _itemProperties?.Find(column.DataPropertyName, ignoreCase: true);
+        column.IsDataBoundCore = _currencyManager is not null && descriptor is not null;
+    }
+
     /// <summary>The list itself changed: mirrored into Rows without ever rebuilding Columns from here.</summary>
     private void OnManagerListChanged(object? sender, ListChangedEventArgs e)
     {

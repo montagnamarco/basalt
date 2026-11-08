@@ -75,7 +75,17 @@ public sealed partial class MsBuildBuildService : IBuildService
         var stopwatch = Stopwatch.StartNew();
         var output = new List<string>();
 
-        var startInfo = DotnetProcess.CreateStartInfo(Path.GetDirectoryName(Path.GetFullPath(projectPath)));
+        // The kernel resolves a linked working directory. Keeping a different
+        // spelling in the CLI target gives MSBuild two identities for a referenced
+        // project, whose parallel builds then contend for the same deps file.
+        var requestedDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        var physicalDirectory = await Task.Run(() => PathIdentity.Canonical(requestedDirectory), ct).ConfigureAwait(false);
+        // A link to the project file itself keeps its SDK project name and
+        // source directory; only directory aliases need normalizing here.
+        var physicalTargetPath = Path.Combine(physicalDirectory, Path.GetFileName(projectPath));
+        arguments[1] = physicalTargetPath;
+
+        var startInfo = DotnetProcess.CreateStartInfo(Path.GetDirectoryName(physicalTargetPath));
         LastStartInfo = startInfo;
         foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
 
@@ -115,8 +125,34 @@ public sealed partial class MsBuildBuildService : IBuildService
         return new BuildResult(
             Succeeded: process.ExitCode == 0,
             Diagnostics: ParseDiagnostics(combined),
-            OutputAssemblyPath: process.ExitCode == 0 ? FindOutputAssembly(combined) : null,
+            OutputAssemblyPath: process.ExitCode == 0
+                ? PreserveRequestedDirectory(FindOutputAssembly(combined), projectPath, physicalTargetPath)
+                : null,
             Duration: stopwatch.Elapsed);
+    }
+
+    private static string? PreserveRequestedDirectory(string? outputPath, string requestedTarget, string physicalTarget)
+    {
+        if (outputPath is null)
+        {
+            return null;
+        }
+
+        var physicalDirectory = Path.GetDirectoryName(physicalTarget)!;
+        var prefix = Path.EndsInDirectorySeparator(physicalDirectory)
+            ? physicalDirectory
+            : physicalDirectory + Path.DirectorySeparatorChar;
+        if (!outputPath.StartsWith(prefix, PathIdentity.Comparison))
+        {
+            return outputPath;
+        }
+
+        // Roslyn and the open project retain the user's directory spelling.
+        // Restore that spelling only if it still identifies the actual output.
+        var requestedDirectory = Path.GetDirectoryName(Path.GetFullPath(requestedTarget))!;
+        var requestedOutput = Path.Combine(requestedDirectory, outputPath[prefix.Length..]);
+
+        return PathIdentity.Same(requestedOutput, outputPath) ? requestedOutput : outputPath;
     }
 
     /// <summary>

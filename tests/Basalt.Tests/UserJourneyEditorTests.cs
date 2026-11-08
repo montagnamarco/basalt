@@ -168,6 +168,20 @@ public sealed class UserJourneyEditorTests : IDisposable
         Assert.True(await WaitUntilAsync(host, () => vm.ActiveDocument?.FilePath == ProgramPath),
             "Double-clicking a reference row did not open its file.");
 
+        // Activation precedes view realization and deferred caret placement.
+        // Wait for the navigation result, not only the active document model.
+        Assert.True(await WaitUntilAsync(host, () =>
+        {
+            var navigatedEditor = w.CodeEditorForTests(ProgramPath)?
+                .GetVisualDescendants()
+                .OfType<TextEditor>()
+                .SingleOrDefault();
+
+            return vm.ActiveDocument?.FilePath == ProgramPath
+                && navigatedEditor is not null
+                && navigatedEditor.Document.GetLineByOffset(navigatedEditor.CaretOffset).LineNumber == 3;
+        }), "Reference navigation did not place the caret on the referenced line.");
+
         var opened = TextEditorFor(w, ProgramPath);
         var line = opened.Document.GetLineByOffset(opened.CaretOffset);
         Assert.Equal(3, line.LineNumber);

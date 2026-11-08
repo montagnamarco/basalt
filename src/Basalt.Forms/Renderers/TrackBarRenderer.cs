@@ -89,30 +89,51 @@ public static class TrackBarRenderer
         ControlPaint.DrawButton(g, bounds, ToButtonState(state));
     }
 
-    /// <summary>
-    /// The classic thumb is a raised block with its pointing edge marked by a
-    /// thin dark line, since the real tapered arrowhead needs a theme's
-    /// nine-grid bitmap Basalt does not have.
-    /// </summary>
-    private static void DrawPointedThumb(Graphics g, Rectangle bounds, TrackBarThumbState state, PointingTo pointingTo)
+    private static void DrawPointedThumb(Graphics graphics, Rectangle bounds, TrackBarThumbState state, PointingTo pointingTo)
     {
-        ArgumentNullException.ThrowIfNull(g);
+        ArgumentNullException.ThrowIfNull(graphics);
 
-        ControlPaint.DrawBorder3D(g, bounds, Border3DStyle.Raised);
-
-        var faceColor = state == TrackBarThumbState.Disabled ? SystemColors.ControlLight : SystemColors.Control;
-        using var face = new SolidBrush(faceColor);
-        g.FillRectangle(face, Rectangle.Inflate(bounds, -2, -2));
-
-        var accentColor = state == TrackBarThumbState.Disabled ? SystemColors.ControlDark : SystemColors.ControlDarkDark;
-        using var pen = new Pen(accentColor);
-        switch (pointingTo)
+        var horizontal = pointingTo is PointingTo.Top or PointingTo.Bottom;
+        var width = horizontal ? bounds.Width : bounds.Height;
+        var height = horizontal ? bounds.Height : bounds.Width;
+        var pointsTowardStart = pointingTo is PointingTo.Top or PointingTo.Left;
+        if (width != 11 || height != 22)
         {
-            case PointingTo.Top: g.DrawLine(pen, bounds.Left + 2, bounds.Top + 2, bounds.Right - 3, bounds.Top + 2); break;
-            case PointingTo.Bottom: g.DrawLine(pen, bounds.Left + 2, bounds.Bottom - 3, bounds.Right - 3, bounds.Bottom - 3); break;
-            case PointingTo.Left: g.DrawLine(pen, bounds.Left + 2, bounds.Top + 2, bounds.Left + 2, bounds.Bottom - 3); break;
-            case PointingTo.Right: g.DrawLine(pen, bounds.Right - 3, bounds.Top + 2, bounds.Right - 3, bounds.Bottom - 3); break;
+            ControlPaint.DrawButton(graphics, bounds, ToButtonState(state));
+            return;
         }
+
+        for (var row = 0; row < height; row++)
+        {
+            var distanceFromPoint = pointsTowardStart ? row : height - 1 - row;
+            var inset = Math.Max(0, 5 - distanceFromPoint);
+            for (var column = inset; column < width - inset; column++)
+            {
+                var color = PointedThumbPixel(column, row, inset, height, pointsTowardStart);
+                var x = horizontal ? bounds.Left + column : bounds.Left + row;
+                var y = horizontal ? bounds.Top + row : bounds.Top + column;
+                // The native disabled thumb leaves the first tapered row unstippled.
+                if (state == TrackBarThumbState.Disabled && color == SystemColors.Control
+                    && distanceFromPoint != 4 && row > 1 && row < height - 2 && (x + y) % 2 != 0)
+                {
+                    color = SystemColors.ControlLightLight;
+                }
+                using var pixel = new SolidBrush(color);
+                graphics.FillRectangle(pixel, x, y, 1, 1);
+            }
+        }
+    }
+
+    private static Color PointedThumbPixel(int column, int row, int inset, int height, bool pointsTowardStart)
+    {
+        if (pointsTowardStart && row == height - 1) return SystemColors.ControlDarkDark;
+        if (!pointsTowardStart && row == 0)
+            return column == 10 ? SystemColors.ControlDarkDark : SystemColors.ControlLightLight;
+        if (column == 10 - inset) return SystemColors.ControlDarkDark;
+        if (column == inset) return SystemColors.ControlLightLight;
+        if (column == 9 - inset || pointsTowardStart && row == height - 2) return SystemColors.ControlDark;
+        if (column == inset + 1 || !pointsTowardStart && row == 1) return SystemColors.ControlLight;
+        return SystemColors.Control;
     }
 
     private static ButtonState ToButtonState(TrackBarThumbState state) => state switch

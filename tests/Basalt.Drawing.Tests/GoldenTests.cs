@@ -10,12 +10,16 @@ namespace Basalt.Drawing.Tests;
 /// pixel.
 /// </summary>
 /// <remarks>
-/// Until the images from Windows are in the Goldens folder, each scenario is
-/// still drawn, so that none of them throws, and the comparison is skipped.
+/// Until the images from Windows are available, each scenario is still drawn,
+/// so that none of them throws, and the comparison is skipped unless a
+/// conformance run requires the oracle.
 /// </remarks>
 public class GoldenTests
 {
-    private static readonly string Folder = Path.Combine(AppContext.BaseDirectory, "Goldens");
+    private static readonly string Folder = Environment.GetEnvironmentVariable("BASALT_DRAWING_GOLDENS_DIRECTORY")
+        ?? Path.Combine(AppContext.BaseDirectory, "Goldens");
+
+    private const string RequiredOracleEnvironmentVariable = "BASALT_REQUIRE_DRAWING_GOLDENS";
 
     public static TheoryData<string> Names() => [.. Scenarios.All.Select(scenario => scenario.Name)];
 
@@ -32,13 +36,29 @@ public class GoldenTests
         }
 
         var reference = Path.Combine(Folder, name + ".png");
-        if (!File.Exists(reference)) Assert.Skip("No reference image from Windows yet: see tests/Basalt.Drawing.Goldens/README.md.");
+        if (!File.Exists(reference))
+        {
+            var message = $"No reference image from Windows yet at '{reference}': see tests/Basalt.Drawing.Goldens/README.md.";
+            if (string.Equals(Environment.GetEnvironmentVariable(RequiredOracleEnvironmentVariable), "1", StringComparison.Ordinal))
+            {
+                Assert.Fail($"Required Drawing oracle is missing. {message}");
+            }
+
+            Assert.Skip(message);
+        }
 
         using var windows = new Bitmap(reference);
         Assert.Equal(windows.Size, ours.Size);
 
         var (differing, worst) = Compare(windows, ours);
         var share = (double)differing / (ours.Width * ours.Height);
+        var evidenceDirectory = Environment.GetEnvironmentVariable("BASALT_DRAWING_DIFF_DIRECTORY");
+        if (share > 0.02 && !string.IsNullOrWhiteSpace(evidenceDirectory))
+        {
+            Directory.CreateDirectory(evidenceDirectory);
+            ours.Save(Path.Combine(evidenceDirectory, name + ".ours.png"));
+            windows.Save(Path.Combine(evidenceDirectory, name + ".expected.png"));
+        }
 
         Assert.True(
             share <= 0.02,

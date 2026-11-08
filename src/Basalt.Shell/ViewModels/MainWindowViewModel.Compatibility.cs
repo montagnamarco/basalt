@@ -52,6 +52,20 @@ public sealed partial class MainWindowViewModel
         if (retargeting.SourcesMissing) AppendOutput(MissingWindowsDesktopSourcesMessage);
     }
 
+    private async Task ReportLegacyWindowsFormsProjectsAsync(string path)
+    {
+        var retargeting = await Compatibility.ResolveAsync(path).ConfigureAwait(true);
+        ReportLegacyWindowsFormsProjects(retargeting);
+    }
+
+    private void ReportLegacyWindowsFormsProjects(WindowsDesktopRetargeting retargeting)
+    {
+        foreach (var project in retargeting.LegacyWindowsFormsProjects)
+        {
+            AppendOutput(Localizer.Get(StringKeys.BuildLegacyWindowsFormsProject, project));
+        }
+    }
+
     private static string MissingWindowsDesktopSourcesMessage =>
         Localizer.Get(StringKeys.BuildWindowsDesktopSourcesMissing, BasaltSourceRoot.EnvironmentVariable);
 }

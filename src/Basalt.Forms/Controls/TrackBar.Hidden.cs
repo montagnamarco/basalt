@@ -36,6 +36,9 @@ public partial class TrackBar
     protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
     {
         const int thickness = 45;
+        if ((specified & BoundsSpecified.Width) != 0) _requestedHorizontalLength = width;
+        if ((specified & BoundsSpecified.Height) != 0) _requestedVerticalLength = height;
+
         if (_orientation == Orientation.Horizontal) height = thickness;
         else width = thickness;
 

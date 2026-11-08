@@ -109,6 +109,12 @@ public sealed class WinFormsToolStripDropDownInlineTests
             await WaitUntilAsync(() =>
                 propertyGrid.Properties.Any(property => property.Name == "Text" && property.CurrentValue == "Open"));
 
+            // An owner refresh can finish after its nested item's refresh. It must
+            // preserve the properties of the item selected in the drop-down panel.
+            await view.ShowToolStripItemPropertiesAsync("ToolStrip1", owner.Name);
+            Assert.Contains(propertyGrid.Properties,
+                property => property.Name == "Text" && property.CurrentValue == "Open");
+
             // The arrow next to the panel's own "Type Here" offers a separator too.
             Click(Find<ToggleButton>(panelHost, "ToolStripDropDownTypeArrow"));
             window.UpdateLayout();

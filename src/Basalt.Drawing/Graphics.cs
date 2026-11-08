@@ -94,7 +94,27 @@ public sealed partial class Graphics : MarshalByRefObject, IDeviceContext, IDisp
 
         using var paint = Stroke(pen);
         using var aligned = AlignToPixels();
+        if (NeedsHalfOffsetCornerClip(pen, x, y, width, height))
+        {
+            // GDI+ leaves this corner outside the aliased outline; Skia's
+            // miter fills it even after applying the measured pixel bias.
+            _canvas.ClipRect(new SKRect(x - 1, y - 1, x, y), SKClipOperation.Difference);
+        }
+
         _canvas.DrawRect(x, y, width, height, paint);
+    }
+
+    private bool NeedsHalfOffsetCornerClip(Pen pen, float x, float y, float width, float height)
+    {
+        return PixelOffsetMode == PixelOffsetMode.Half
+            && !IsSmooth
+            && pen.Width == 1
+            && pen.DashStyle == DashStyle.Solid
+            && pen.LineJoin == LineJoin.Miter
+            && width > 0 && height > 0
+            && x == MathF.Truncate(x) && y == MathF.Truncate(y)
+            && width == MathF.Truncate(width) && height == MathF.Truncate(height)
+            && WorldToDevice() == Matrix3x2.Identity;
     }
 
     public void FillRectangle(Brush brush, Rectangle rect) => FillRectangle(brush, (float)rect.X, rect.Y, rect.Width, rect.Height);
@@ -162,9 +182,12 @@ public sealed partial class Graphics : MarshalByRefObject, IDeviceContext, IDisp
     /// </remarks>
     private PixelAlignment AlignToPixels()
     {
-        var shift = PixelOffsetMode is PixelOffsetMode.Half or PixelOffsetMode.HighQuality ? 0f
-            : IsSmooth ? 0.5f
-            : 0.5f - TieBreak;
+        var halfPixelOffset = PixelOffsetMode is PixelOffsetMode.Half or PixelOffsetMode.HighQuality;
+        var shift = halfPixelOffset ? 0f : 0.5f;
+
+        // With aliased drawing, GDI+ assigns boundary pixels to the top and
+        // left. The Windows Half-mode rectangle oracle also needs this bias.
+        if (!IsSmooth) shift -= TieBreak;
 
         _canvas.Save();
 

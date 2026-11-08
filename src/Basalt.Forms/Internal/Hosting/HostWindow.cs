@@ -49,6 +49,9 @@ internal sealed class HostWindow : Avalonia.Controls.Window
 
     public FormsCanvas Canvas { get; }
 
+    protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() =>
+        new FormsWindowAutomationPeer(this);
+
     /// <summary>Sizes the window's client area to the form's.</summary>
     public void SetClientSize(Drawing.Size size)
     {

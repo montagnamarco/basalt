@@ -1,72 +1,67 @@
 # Basalt.Razor.Vb
 
-Razor views written in Visual Basic, for ASP.NET Core.
+The Visual Basic template compiler for `.vbhtml` MVC views and Razor Pages,
+`.vbrazor` Blazor components, and `.vbpage` pages. It includes the source
+generator, runtime support and MSBuild integration. Basalt IDE is not required.
 
-ASP.NET Core's own Razor compiler emits C# and only C#, so a `.vbhtml` view has
-no way to be compiled — the file type exists in ASP.NET (the framework
-before Core) but was never carried over. This package fills that gap: a source
-generator reads `.vbhtml` templates and emits Visual Basic, which the VB
-compiler then builds like any other source file.
+## Choose a package
 
-## Using it
+| Application | Package to reference |
+| --- | --- |
+| ASP.NET Core MVC or Razor Pages | `Basalt.Razor.Vb.AspNetCore` (includes this compiler) |
+| Blazor components | `Basalt.Razor.Vb` |
+| Classic ASP-style pages with development-time recompilation | `Basalt.Razor.Vb.Hosting` |
 
-Reference the package. Nothing else is needed:
+For a new web application, install `Basalt.Templates` and create a VB project:
 
-```xml
-<PackageReference Include="Basalt.Razor.Vb" Version="1.0.0" />
+```sh
+dotnet new install Basalt.Templates::1.0.0
+dotnet new mvc -lang VB -o MySite
 ```
 
-Every `.vbhtml` file in the project is compiled. Write one as you would a
-`.cshtml`, with Visual Basic in place of C#:
+## Add the compiler directly
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Basalt.Razor.Vb" Version="1.0.0" />
+</ItemGroup>
+```
+
+The package collects template files as compiler inputs; there is no separate
+code-generation command. For ASP.NET Core views, also use the MVC integration
+package and register `builder.Services.AddVbViews()`.
 
 ```vbhtml
-@ModelType Customer
-
-<h1>@Model.Name</h1>
-
-@Code
-    Dim total = Model.Orders.Count
-End Code
-
-<p>Orders: @total</p>
-
-@If total > 0 Then
-    <ul>
-        @For Each order In Model.Orders
-            <li>@order.Reference</li>
-        Next
-    </ul>
+@ModelType String
+<h1>Hello @Model</h1>
+@If Model.Length > 0 Then
+    <p>A Visual Basic view compiled with the application.</p>
 End If
 ```
 
-Each view becomes a class inheriting `VbHtmlView(Of TModel)`, named after the
-file and placed in a namespace following its folder. Render it by calling
-`Render()`.
+Under ASP.NET Core, views inherit `RazorPage(Of TModel)` and carry
+`RazorCompiledItem` metadata. Blazor components derive from `ComponentBase`.
+The generated classes live in the consuming assembly; ASP.NET Core and Blazor
+use their normal runtime discovery. `.vbpage` compilation from disk in
+Development is provided separately by `Basalt.Razor.Vb.Hosting`.
 
-## What is supported
+## Diagnostics and requirements
 
-- `@ModelType` to declare the model
-- `@expression` for values, HTML-encoded
-- `@Code ... End Code` blocks
-- `@If`, `@For`, `@For Each`, `@While`, `@Select Case` around markup
-- `@@` for a literal at sign
-- Comments with `@* ... *@`
+Use the .NET 10 SDK. The generator itself targets `netstandard2.0` so that it
+can load in the compiler host; that is not a promise that every template
+runtime supports `netstandard2.0` applications. Diagnostics and source mappings
+point back to the template file, rather than requiring edits to generated VB.
 
-## Diagnostics
-
-Problems in a view are reported against the view itself, with the line and
-column of the template rather than of the generated code. That distinction
-matters: an error reported against generated Visual Basic tells the user
-nothing about the file they wrote.
-
-## Turning off the empty-project warning
-
-A project that references this package but contains no views produces a
-warning, since that usually means the views are in the wrong place. If the
-arrangement is deliberate:
+A reference with no template inputs produces a warning. To suppress that
+warning deliberately:
 
 ```xml
 <PropertyGroup>
   <BasaltRazorVbWarnOnEmpty>false</BasaltRazorVbWarnOnEmpty>
 </PropertyGroup>
 ```
+
+## License and support
+
+MIT; the complete license is included as `LICENSE`. Dependencies retain their
+own licenses. Source and issues: https://github.com/montagnamarco/basalt.

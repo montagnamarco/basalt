@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Drawing;
+using System.Windows.Forms.Internal;
 using System.Windows.Forms.Layout;
 
 namespace System.Windows.Forms;
@@ -191,9 +192,25 @@ public partial class Control
 
     protected virtual Size SizeFromClientSize(Size clientSize)
     {
-        var frame = NonClient;
+        var frame = ClientSizeFrame;
 
         return new Size(clientSize.Width + frame.Horizontal, clientSize.Height + frame.Vertical);
+    }
+
+    /// <summary>The frame used to infer this control's client size from its outer bounds.</summary>
+    /// <remarks>Before handle creation, Windows' AdjustWindowRectEx calculation excludes scroll bar styles.</remarks>
+    private NonClientArea ClientSizeFrame
+    {
+        get
+        {
+            var parameters = CreateParams;
+            if (!IsHandleCreated)
+            {
+                parameters.Style &= ~(WindowStyles.VerticalScroll | WindowStyles.HorizontalScroll);
+            }
+
+            return NonClientArea.FromStyles(parameters.Style, parameters.ExStyle);
+        }
     }
 
     /// <summary>Reads the bounds again: without a window to ask, they are the ones recorded.</summary>
@@ -202,7 +219,7 @@ public partial class Control
     /// <summary>Records new bounds, working out the client area from the frame of the control's styles.</summary>
     protected void UpdateBounds(int x, int y, int width, int height)
     {
-        var frame = NonClient;
+        var frame = ClientSizeFrame;
         var clientWidth = Math.Max(width - frame.Horizontal, 0);
         var clientHeight = Math.Max(height - frame.Vertical, 0);
 

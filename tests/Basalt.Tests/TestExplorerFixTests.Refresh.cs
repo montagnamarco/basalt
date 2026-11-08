@@ -93,11 +93,20 @@ public class TestExplorerRefreshFixTests : IDisposable
 
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(project)!, "More.vb"), SecondTestCode);
 
+        var successfulBuildObserved = false;
+        using var successfulBuildSubscription = vm.SubscribeToSuccessfulBuilds(
+            (_, _, _) => successfulBuildObserved = true);
+
         // A real build of the test project, which is what makes discovery run again.
         await vm.BuildCommand.ExecuteAsync(null);
 
+        Assert.True(successfulBuildObserved,
+            $"The build did not report success. {vm.StatusMessage}\n"
+            + string.Join(Environment.NewLine, vm.BuildOutput));
+
         Assert.True(await WaitUntilAsync(host, () => panel.AllTests.Count == 2, TimeSpan.FromMinutes(3)),
-            "A build of the test project did not discover its tests again.");
+            $"A build of the test project did not discover its tests again. {vm.StatusMessage}\n"
+            + string.Join(Environment.NewLine, vm.BuildOutput));
     }
 
     private string WriteMSTestProject(string name)

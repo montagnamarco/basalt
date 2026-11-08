@@ -20,6 +20,14 @@ namespace Basalt.Workspace;
 public sealed class RoslynFormattingService : IFormattingService, IDisposable
 {
     private readonly AdhocWorkspace _workspace = new();
+    private readonly Solution _scratchSolution;
+
+    public RoslynFormattingService()
+    {
+        _scratchSolution = _workspace.CurrentSolution;
+    }
+
+    internal Action? ScratchProjectCreatedForTests { get; set; }
 
     /// <summary>
     /// The user's code style from Settings: the indentation the formatter lays out with when no
@@ -39,7 +47,7 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
         var style = EffectiveCodeStyle.Resolve(filePath, CodeStyleDefaults);
         var name = language.ToRoslynName();
 
-        var options = _workspace.Options
+        var options = _scratchSolution.Options
             .WithChangedOption(FormattingOptions.IndentationSize, name, style.IndentSize)
             .WithChangedOption(FormattingOptions.TabSize, name, style.TabSize)
             .WithChangedOption(FormattingOptions.UseTabs, name, style.UseTabs);
@@ -102,19 +110,21 @@ public sealed class RoslynFormattingService : IFormattingService, IDisposable
     }
 
     /// <summary>
-    /// Builds a one-document project just to run the formatter.
-    ///
-    /// Each call uses a fresh project id: reusing one would accumulate
-    /// documents in the workspace for the lifetime of the IDE.
+    /// Builds a detached document from an immutable solution. Adding every
+    /// scratch project to the live workspace retains them indefinitely, and
+    /// disposal between AddProject and AddDocument invalidates the project id.
     /// </summary>
     private Document CreateScratchDocument(string text, SourceLanguage language)
     {
         var extension = language == SourceLanguage.VisualBasic ? "vb" : "cs";
+        var name = $"Formatting_{Guid.NewGuid():N}";
+        var projectId = ProjectId.CreateNewId();
+        var project = _scratchSolution
+            .AddProject(projectId, name, name, language.ToRoslynName())
+            .GetProject(projectId)!;
 
-        var project = _workspace.AddProject(
-            $"Formatting_{Guid.NewGuid():N}", language.ToRoslynName());
-
-        return _workspace.AddDocument(project.Id, $"Document.{extension}", SourceText.From(text));
+        ScratchProjectCreatedForTests?.Invoke();
+        return project.AddDocument($"Document.{extension}", SourceText.From(text));
     }
 
     /// <summary>

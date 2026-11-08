@@ -67,6 +67,30 @@ public sealed class NetCoreDebugLaunchProfileTests : IDisposable
     }
 
     [Fact]
+    public void ACommentedProfileKeepsItsLaunchOptions()
+    {
+        var project = WriteProject("""
+            {
+              // Shared by dotnet run and the debugger.
+              "profiles": {
+                "App": {
+                  "commandName": "Project",
+                  "commandLineArgs": "alpha \"beta gamma\"",
+                  "workingDirectory": "work",
+                  "environmentVariables": { "BASALT_PROBE": "xyz", },
+                },
+              },
+            }
+            """);
+
+        var options = DebugLaunchProfile.For(project, _root);
+
+        Assert.Equal(["alpha", "beta gamma"], options.Arguments);
+        Assert.Equal(Path.Combine(_root, "work"), options.WorkingDirectory);
+        Assert.Equal("xyz", options.Environment["BASALT_PROBE"]);
+    }
+
+    [Fact]
     public void AProfileWithoutAWorkingDirectoryStartsInTheDefaultOne()
     {
         var project = WriteProject("""{ "profiles": { "App": { "commandName": "Project" } } }""");

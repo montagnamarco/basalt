@@ -131,6 +131,9 @@ public partial class PrinterSettings : ICloneable
         set => _printFileName = value ?? throw new ArgumentNullException(nameof(value));
     }
 
+    // The Forms dialog supplies the UI at print time without Drawing depending on Forms.
+    internal Func<string?>? PrintFileNameProvider { get; set; }
+
     public PrintRange PrintRange
     {
         get => _printRange;
@@ -219,6 +222,7 @@ public partial class PrinterSettings : ICloneable
         {
             PrinterName = PrinterName,
             PrintFileName = PrintFileName,
+            PrintFileNameProvider = PrintFileNameProvider,
             PrintToFile = PrintToFile,
             Collate = Collate,
             Copies = Copies,

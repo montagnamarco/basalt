@@ -17,12 +17,16 @@ namespace Basalt.Shell;
 /// </summary>
 internal static class DialogButtons
 {
-    public static StackPanel Row(params Button[] buttonsLeftToRight)
+    public static WrapPanel Row(params Button[] buttonsLeftToRight)
     {
-        var row = new StackPanel
+        // Translations and larger text must not push Cancel outside the dialog.
+        // Each wrapped line retains the original order and ends at the right edge.
+        var row = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            ItemSpacing = 8,
+            LineSpacing = 8,
+            ItemsAlignment = WrapPanelItemsAlignment.End,
             HorizontalAlignment = HorizontalAlignment.Right
         };
 

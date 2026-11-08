@@ -1,4 +1,5 @@
 using Basalt.Workspace;
+using Microsoft.CodeAnalysis.VisualBasic;
 
 namespace Basalt.Tests;
 
@@ -10,17 +11,26 @@ public sealed class VisualBasicBlockCompleterTests
     [InlineData("Dim factory = Function() As Integer", "End Function")]
     [InlineData("Dim action = Async Sub()", "End Sub")]
     [InlineData("Dim factory = Async Function()", "End Function")]
-    [InlineData("Consume(Function()", "End Function")]
+    [InlineData("Consume(Function()", "End Function)")]
+    [InlineData("Consume(Transform(Function()", "End Function))")]
     public async Task ClosesAMultilineLambda(string opening, string closing)
     {
         var text = $"Module Program\n    Sub Main()\n        {opening}";
 
-        Assert.Equal(closing, await VisualBasicBlockCompleter.GetClosingFor(text, 2));
+        var actualClosing = await VisualBasicBlockCompleter.GetClosingFor(text, 2);
+        Assert.Equal(closing, actualClosing);
+
+        // Closing the lambda must also leave its containing calls balanced.
+        // Syntax diagnostics catch missing or duplicated argument parentheses.
+        var completedText = $"{text}\n        {actualClosing}\n    End Sub\nEnd Module";
+        Assert.Empty(VisualBasicSyntaxTree.ParseText(completedText).GetDiagnostics());
     }
 
     [Theory]
     [InlineData("Dim action = Sub()", "End Sub")]
     [InlineData("Dim factory = Function()", "End Function")]
+    [InlineData("Consume(Function()", "End Function)")]
+    [InlineData("Consume(Transform(Function()", "End Function))")]
     public async Task DoesNotDuplicateALambdaTerminator(string opening, string closing)
     {
         var text = $"Module Program\n    Sub Main()\n        {opening}\n        {closing}\n    End Sub\nEnd Module";

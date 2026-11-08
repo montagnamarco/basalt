@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 
 namespace System.Windows.Forms;
 
@@ -9,6 +8,8 @@ namespace System.Windows.Forms;
 [DefaultBindingProperty("Value")]
 public partial class ProgressBar : Control
 {
+    private static readonly Color s_defaultForeColor = SystemColors.Highlight;
+
     private int _minimum;
     private int _maximum = 100;
     private int _value;
@@ -18,8 +19,7 @@ public partial class ProgressBar : Control
     private Timer? _marqueeTimer;
     private int _marqueeOffset;
 
-    /// <summary>The width of one segment of the classic Blocks style, and the pixel gap after it.</summary>
-    private const int BlockWidth = 8;
+    /// <summary>The pixel gap between segments in the classic Blocks style.</summary>
     private const int BlockGap = 2;
 
     /// <summary>The sliding block of the Marquee style is this fraction of the bar's width.</summary>
@@ -35,6 +35,7 @@ public partial class ProgressBar : Control
         SetStyle(ControlStyles.UserPaint, false);
         SetStyle(ControlStyles.Selectable, false);
         TabStop = false;
+        ForeColor = s_defaultForeColor;
     }
 
     protected override Size DefaultSize => new(100, 23);
@@ -53,6 +54,8 @@ public partial class ProgressBar : Control
 
             if (_value < _minimum) SetValueCore(_minimum);
             else if (_value > _maximum) SetValueCore(_maximum);
+
+            Invalidate();
         }
     }
 
@@ -69,6 +72,8 @@ public partial class ProgressBar : Control
             if (_minimum > _maximum) _minimum = _maximum;
 
             if (_value > _maximum) SetValueCore(_maximum);
+
+            Invalidate();
         }
     }
 
@@ -131,7 +136,7 @@ public partial class ProgressBar : Control
     /// <summary>Advances Value by an arbitrary amount, clamped to stay within Minimum and Maximum.</summary>
     public void Increment(int value)
     {
-        var target = Math.Clamp(_value + value, _minimum, _maximum);
+        var target = (int)Math.Clamp((long)_value + value, _minimum, _maximum);
         SetValueCore(target);
     }
 
@@ -204,13 +209,7 @@ public partial class ProgressBar : Control
 
         var graphics = e.Graphics;
         var bounds = ClientRectangle;
-
-        using (var face = new SolidBrush(SystemColors.Control))
-        {
-            graphics.FillRectangle(face, bounds);
-        }
-
-        ControlPaint.DrawBorder3D(graphics, bounds, Border3DStyle.Sunken);
+        PaintFrame(graphics, bounds);
 
         var interior = Rectangle.Inflate(bounds, -2, -2);
 
@@ -230,28 +229,51 @@ public partial class ProgressBar : Control
         }
     }
 
+    private static void PaintFrame(Graphics graphics, Rectangle bounds)
+    {
+        using var face = new SolidBrush(SystemColors.Control);
+        graphics.FillRectangle(face, bounds);
+
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+
+        using var shadow = new SolidBrush(SystemColors.ControlDark);
+        using var highlight = new SolidBrush(SystemColors.ControlLightLight);
+
+        // The native classic control has one dark top and left pixel, then one light right and bottom pixel.
+        graphics.FillRectangle(shadow, bounds.Left, bounds.Top, bounds.Width, 1);
+        graphics.FillRectangle(shadow, bounds.Left, bounds.Top, 1, bounds.Height);
+        graphics.FillRectangle(highlight, bounds.Right - 1, bounds.Top, 1, bounds.Height);
+        graphics.FillRectangle(highlight, bounds.Left, bounds.Bottom - 1, bounds.Width, 1);
+    }
+
     private void PaintContinuous(Graphics graphics, Rectangle interior)
     {
         var width = (int)(interior.Width * Fraction());
         if (width <= 0) return;
 
-        using var brush = new SolidBrush(SystemColors.Highlight);
+        using var brush = new SolidBrush(ForeColor);
         graphics.FillRectangle(brush, interior.Left, interior.Top, width, interior.Height);
     }
 
     private void PaintBlocks(Graphics graphics, Rectangle interior)
     {
-        var filledWidth = (int)(interior.Width * Fraction());
+        var fillBounds = new Rectangle(interior.Left, interior.Top, Math.Max(interior.Width - 1, 0), interior.Height);
+        if (fillBounds.Width <= 0 || fillBounds.Height <= 0) return;
+
+        var filledWidth = (int)(fillBounds.Width * Fraction());
         if (filledWidth <= 0) return;
 
-        using var brush = new SolidBrush(SystemColors.Highlight);
+        var chunkWidth = Math.Max(interior.Height * 2 / 3, 1);
+        var chunkStep = chunkWidth + BlockGap;
+        using var brush = new SolidBrush(ForeColor);
 
-        var x = interior.Left;
-        while (x < interior.Left + filledWidth && x < interior.Right)
+        var x = fillBounds.Left;
+        var fillEnd = fillBounds.Left + filledWidth;
+        while (x < fillEnd && x < fillBounds.Right)
         {
-            var blockWidth = Math.Min(BlockWidth, interior.Right - x);
-            graphics.FillRectangle(brush, x, interior.Top, blockWidth, interior.Height);
-            x += BlockWidth + BlockGap;
+            var blockWidth = Math.Min(chunkWidth, fillBounds.Right - x);
+            graphics.FillRectangle(brush, x, fillBounds.Top, blockWidth, fillBounds.Height);
+            x += chunkStep;
         }
     }
 
@@ -263,7 +285,7 @@ public partial class ProgressBar : Control
         var travel = interior.Width + blockWidth;
         var x = interior.Left - blockWidth + _marqueeOffset % travel;
 
-        using var brush = new SolidBrush(SystemColors.Highlight);
+        using var brush = new SolidBrush(ForeColor);
         var clipped = Rectangle.Intersect(interior, new Rectangle(x, interior.Top, blockWidth, interior.Height));
         if (!clipped.IsEmpty) graphics.FillRectangle(brush, clipped);
     }

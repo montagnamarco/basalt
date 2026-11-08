@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Security;
 using System.Windows.Forms.Internal.Hosting;
 
 namespace System.Windows.Forms;
@@ -49,6 +50,50 @@ public sealed class SaveFileDialog : FileDialog
     }
 
     private protected override bool ShowOverwritePromptCore => OverwritePrompt;
+
+    private protected override bool CheckWriteAccessForPath(string path) =>
+        !CheckWriteAccess || CanWritePath(path);
+
+    private static bool CanWritePath(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                using var existingFile = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                return true;
+            }
+
+            using var newFileProbe = new FileStream(
+                path,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 1,
+                FileOptions.DeleteOnClose);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
+        catch (SecurityException)
+        {
+            return false;
+        }
+    }
 
     private protected override string[] RunFileDialog(HostWindow? owner, FilePickerRequest request)
     {

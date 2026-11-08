@@ -29,6 +29,9 @@ public partial class MonthCalendar : Control
     private readonly List<DateTime> _boldedDates = [];
     private readonly List<DateTime> _annuallyBoldedDates = [];
     private readonly List<DateTime> _monthlyBoldedDates = [];
+    private DateTime[] _appliedBoldedDates = [];
+    private DateTime[] _appliedAnnuallyBoldedDates = [];
+    private DateTime[] _appliedMonthlyBoldedDates = [];
 
     private DateTime _minDate = AbsoluteMinDate;
     private DateTime _maxDate = AbsoluteMaxDate;
@@ -473,7 +476,7 @@ public partial class MonthCalendar : Control
             _boldedDates.Clear();
             if (value is not null) _boldedDates.AddRange(value.Select(d => d.Date));
 
-            Invalidate();
+            UpdateBoldedDates();
         }
     }
 
@@ -486,7 +489,7 @@ public partial class MonthCalendar : Control
             _annuallyBoldedDates.Clear();
             if (value is not null) _annuallyBoldedDates.AddRange(value.Select(d => d.Date));
 
-            Invalidate();
+            UpdateBoldedDates();
         }
     }
 
@@ -499,7 +502,7 @@ public partial class MonthCalendar : Control
             _monthlyBoldedDates.Clear();
             if (value is not null) _monthlyBoldedDates.AddRange(value.Select(d => d.Date));
 
-            Invalidate();
+            UpdateBoldedDates();
         }
     }
 
@@ -523,23 +526,30 @@ public partial class MonthCalendar : Control
     public void RemoveAllMonthlyBoldedDates() => _monthlyBoldedDates.Clear();
 
     /// <summary>Applies whatever Add/RemoveBoldedDate (and the Annually/Monthly equivalents) queued up, by repainting.</summary>
-    public void UpdateBoldedDates() => Invalidate();
+    public void UpdateBoldedDates()
+    {
+        // Native month calendars retain the applied day-state until explicitly refreshed.
+        _appliedBoldedDates = [.. _boldedDates];
+        _appliedAnnuallyBoldedDates = [.. _annuallyBoldedDates];
+        _appliedMonthlyBoldedDates = [.. _monthlyBoldedDates];
+        Invalidate();
+    }
 
     private bool IsBoldDate(DateTime date)
     {
         var day = date.Date;
 
-        foreach (var bold in _boldedDates)
+        foreach (var bold in _appliedBoldedDates)
         {
             if (bold == day) return true;
         }
 
-        foreach (var bold in _annuallyBoldedDates)
+        foreach (var bold in _appliedAnnuallyBoldedDates)
         {
             if (bold.Month == day.Month && bold.Day == day.Day) return true;
         }
 
-        foreach (var bold in _monthlyBoldedDates)
+        foreach (var bold in _appliedMonthlyBoldedDates)
         {
             if (bold.Day == day.Day) return true;
         }

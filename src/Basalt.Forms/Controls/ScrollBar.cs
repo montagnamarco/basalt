@@ -395,7 +395,19 @@ public abstract partial class ScrollBar : Control
 
         var reachable = ReachableMaximum();
         var span = Math.Max(reachable - _minimum, 0);
-        var offset = span == 0 ? 0 : (_value - _minimum) * (trackLength - thumbLength) / span;
+        var offset = 0;
+        if (span > 0)
+        {
+            if (PortableVisualStylesEnabled)
+            {
+                offset = (_value - _minimum) * (trackLength - thumbLength) / span;
+            }
+            else
+            {
+                var distance = Math.Clamp((double)_value - _minimum, 0, span) * (trackLength - thumbLength);
+                offset = (int)Math.Round(distance / span, MidpointRounding.AwayFromZero);
+            }
+        }
 
         return Direction == Orientation.Horizontal
             ? new Rectangle(track.Left + offset, track.Top, thumbLength, track.Height)
@@ -411,7 +423,8 @@ public abstract partial class ScrollBar : Control
         }
         else
         {
-            ScrollBarPainter.Draw(e.Graphics, Direction, ClientRectangle, ThumbBounds(), _pressedPart, Enabled);
+            var thumb = Enabled ? ThumbBounds() : Rectangle.Empty;
+            ScrollBarPainter.Draw(e.Graphics, Direction, ClientRectangle, thumb, _pressedPart, Enabled);
         }
     }
 

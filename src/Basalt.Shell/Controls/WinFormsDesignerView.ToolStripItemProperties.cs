@@ -18,6 +18,11 @@ internal sealed partial class WinFormsDesignerView
 
     private async void ShowToolStripItemProperties(string stripName, string? itemName)
     {
+        await ShowToolStripItemPropertiesAsync(stripName, itemName);
+    }
+
+    internal async Task ShowToolStripItemPropertiesAsync(string stripName, string? itemName)
+    {
         if (_restoringToolStripItemProperties)
         {
             return;
@@ -259,6 +264,7 @@ internal sealed partial class WinFormsDesignerView
 
     private bool IsSelectedToolStripItem(string strip, string itemName) =>
         _selectedName.Equals(strip, StringComparison.OrdinalIgnoreCase) &&
+        _activeDropDownItemName is null &&
         string.Equals(_activeToolStripItemName, itemName, StringComparison.OrdinalIgnoreCase);
 
     private void RequireSelectedToolStripItem(WinFormsDesignerSession session, WinFormsDesignerDocument original,

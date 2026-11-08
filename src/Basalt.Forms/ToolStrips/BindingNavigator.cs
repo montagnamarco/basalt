@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Drawing;
+using System.Globalization;
+using System.Resources;
 
 namespace System.Windows.Forms;
 
@@ -10,8 +12,9 @@ namespace System.Windows.Forms;
 /// </summary>
 public class BindingNavigator : ToolStrip, ISupportInitialize
 {
+    private static readonly ResourceManager s_resources = new("System.Windows.Forms.BindingNavigator", typeof(BindingNavigator).Assembly);
     private BindingSource? _bindingSource;
-    private string _countItemFormat = "of {0}";
+    private string _countItemFormat = GetText("CountItemFormat");
     private ToolStripItem? _moveFirstItem;
     private ToolStripItem? _movePreviousItem;
     private ToolStripItem? _positionItem;
@@ -20,6 +23,7 @@ public class BindingNavigator : ToolStrip, ISupportInitialize
     private ToolStripItem? _moveLastItem;
     private ToolStripItem? _addNewItem;
     private ToolStripItem? _deleteItem;
+    private readonly List<Bitmap> _standardItemImages = [];
     private int _initializeCount;
 
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -78,6 +82,7 @@ public class BindingNavigator : ToolStrip, ISupportInitialize
         }
     }
 
+    [DefaultValue("of {0}")]
     public string CountItemFormat
     {
         get => _countItemFormat;
@@ -152,14 +157,17 @@ public class BindingNavigator : ToolStrip, ISupportInitialize
     /// <summary>Creates the standard eight items, in Microsoft's order, and wires each to a navigation action.</summary>
     public virtual void AddStandardItems()
     {
-        MoveFirstItem = new ToolStripButton("Move first") { DisplayStyle = ToolStripItemDisplayStyle.Image };
-        MovePreviousItem = new ToolStripButton("Move previous") { DisplayStyle = ToolStripItemDisplayStyle.Image };
-        PositionItem = new ToolStripTextBox { Text = "0", AutoSize = false, Size = new Size(50, 22) };
-        CountItem = new ToolStripLabel { Text = "of 0" };
-        MoveNextItem = new ToolStripButton("Move next") { DisplayStyle = ToolStripItemDisplayStyle.Image };
-        MoveLastItem = new ToolStripButton("Move last") { DisplayStyle = ToolStripItemDisplayStyle.Image };
-        AddNewItem = new ToolStripButton("Add new") { DisplayStyle = ToolStripItemDisplayStyle.Image };
-        DeleteItem = new ToolStripButton("Delete") { DisplayStyle = ToolStripItemDisplayStyle.Image };
+        var images = BindingNavigatorImages.CreateStandardImages();
+        _standardItemImages.AddRange(images);
+
+        MoveFirstItem = new ToolStripButton(GetText("MoveFirstCaption"), images[0]) { DisplayStyle = ToolStripItemDisplayStyle.Image };
+        MovePreviousItem = new ToolStripButton(GetText("MovePreviousCaption"), images[1]) { DisplayStyle = ToolStripItemDisplayStyle.Image };
+        PositionItem = new ToolStripTextBox { Text = GetText("PositionInitialText"), AutoSize = false, Size = new Size(50, 22) };
+        CountItem = new ToolStripLabel { Text = GetText("CountItemInitialText") };
+        MoveNextItem = new ToolStripButton(GetText("MoveNextCaption"), images[2]) { DisplayStyle = ToolStripItemDisplayStyle.Image };
+        MoveLastItem = new ToolStripButton(GetText("MoveLastCaption"), images[3]) { DisplayStyle = ToolStripItemDisplayStyle.Image };
+        AddNewItem = new ToolStripButton(GetText("AddNewCaption"), images[4]) { DisplayStyle = ToolStripItemDisplayStyle.Image };
+        DeleteItem = new ToolStripButton(GetText("DeleteCaption"), images[5]) { DisplayStyle = ToolStripItemDisplayStyle.Image };
 
         Items.Add(_moveFirstItem!);
         Items.Add(_movePreviousItem!);
@@ -186,7 +194,23 @@ public class BindingNavigator : ToolStrip, ISupportInitialize
     {
         if (disposing) DetachBindingSource();
 
-        base.Dispose(disposing);
+        try
+        {
+            // Removing items can trigger layout, which still measures their images.
+            base.Dispose(disposing);
+        }
+        finally
+        {
+            if (disposing)
+            {
+                foreach (var image in _standardItemImages)
+                {
+                    image.Dispose();
+                }
+
+                _standardItemImages.Clear();
+            }
+        }
     }
 
     protected virtual void OnRefreshItems() => RefreshItems?.Invoke(this, EventArgs.Empty);
@@ -218,11 +242,11 @@ public class BindingNavigator : ToolStrip, ISupportInitialize
 
             // Committing only happens on Enter or Leave (see HandlePositionKeyDown/HandlePositionLeave),
             // so writing Text here from the BindingSource's own Position cannot loop back into it.
-            var text = count > 0 ? oneBasedPosition.ToString() : "0";
+            var text = count > 0 ? oneBasedPosition.ToString(CultureInfo.CurrentCulture) : GetText("PositionInitialText");
             if (_positionItem.Text != text) _positionItem.Text = text;
         }
 
-        if (_countItem is not null) _countItem.Text = string.Format(_countItemFormat, count);
+        if (_countItem is not null) _countItem.Text = string.Format(CultureInfo.CurrentCulture, _countItemFormat, count);
 
         OnRefreshItems();
     }
@@ -278,6 +302,8 @@ public class BindingNavigator : ToolStrip, ISupportInitialize
 
     /// <summary>Leaving the box without pressing Enter still commits, the way leaving a bound text box does.</summary>
     private void HandlePositionLeave(object? sender, EventArgs e) => CommitPosition();
+
+    private static string GetText(string key) => s_resources.GetString(key, CultureInfo.CurrentUICulture) ?? string.Empty;
 
     /// <summary>Parses the position box's Text and moves the BindingSource there; text that is not a number puts the current position back.</summary>
     private void CommitPosition()

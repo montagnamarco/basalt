@@ -14,6 +14,7 @@ public class DataGridViewColumn : DataGridViewBand, IComponent
     private string _name = string.Empty;
     private string _headerText = string.Empty;
     private string _dataPropertyName = string.Empty;
+    private bool _isDataBound;
     private string _toolTipText = string.Empty;
     private int _width = 100;
     private int _minimumWidth = 5;
@@ -74,7 +75,12 @@ public class DataGridViewColumn : DataGridViewBand, IComponent
             if (newValue == _dataPropertyName) return;
 
             _dataPropertyName = newValue;
-            DataGridView?.OnColumnDataPropertyNameChangedCore(this);
+            _isDataBound = false;
+            if (DataGridView is { } dataGridView)
+            {
+                dataGridView.UpdateColumnBoundState(this);
+                dataGridView.OnColumnDataPropertyNameChangedCore(this);
+            }
         }
     }
 
@@ -146,7 +152,18 @@ public class DataGridViewColumn : DataGridViewBand, IComponent
 
     public override DataGridViewCellStyle? InheritedStyle => HasDefaultCellStyle ? DefaultCellStyle : DataGridView?.DefaultCellStyle;
 
-    public bool IsDataBound => _dataPropertyName.Length > 0;
+    public bool IsDataBound => DataGridView?.IsDataBound == true && _isDataBound;
+
+    internal bool IsDataBoundCore
+    {
+        get => _isDataBound;
+        set => _isDataBound = value;
+    }
+
+    internal override void OnDataGridViewAssigned()
+    {
+        if (DataGridView is { } dataGridView) dataGridView.UpdateColumnBoundState(this);
+    }
 
     public int MinimumWidth
     {

@@ -535,7 +535,17 @@ public sealed class EditorShortcutTests : IDisposable
 
         var query = Assert.Single(w.DatabaseDocumentsForTests.Select(document => document.View).OfType<QueryView>());
         var queryEditor = query.GetVisualDescendants().OfType<TextEditor>().Single();
-        queryEditor.TextArea.Focus();
+        // The dock model activates before its view is attached and laid out.
+        // Focus once the text area can receive the same click a user would make.
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host, () =>
+            TopLevel.GetTopLevel(queryEditor.TextArea) == w
+            && queryEditor.TextArea.Focusable
+            && queryEditor.TextArea.IsEffectivelyEnabled
+            && queryEditor.TextArea.IsEffectivelyVisible
+            && queryEditor.TextArea.Bounds.Width > 0
+            && queryEditor.TextArea.Bounds.Height > 0, TimeSpan.FromSeconds(30)),
+            "The query editor was not shown and laid out.");
+        Assert.True(queryEditor.TextArea.Focus(), "The visible query editor refused focus.");
         await host.SettleAsync(3);
         Assert.True(queryEditor.TextArea.IsKeyboardFocusWithin, "The query editor did not take the keyboard.");
 

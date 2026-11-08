@@ -51,7 +51,15 @@ function Invoke-Checked {
 }
 
 Write-Host "==> Packing into $out"
-if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+# Preserve IDE archives and staging folders prepared by build/Packages.proj.
+New-Item -ItemType Directory -Force $out | Out-Null
+$checksums = Join-Path $out "SHA256SUMS"
+if (Test-Path $checksums) {
+    Remove-Item $checksums -Force -ErrorAction Stop
+}
+Get-ChildItem $out -File | Where-Object {
+    $_.Extension -in @(".nupkg", ".snupkg")
+} | Remove-Item -Force
 
 foreach ($project in $projects) {
     Invoke-Checked "dotnet pack $project" { dotnet pack (Join-Path $root $project) -c Release -o $out --nologo -v q }

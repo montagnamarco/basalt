@@ -180,34 +180,6 @@ public sealed partial class Graphics
         DrawImage(image, new RectangleF(rect.X, rect.Y, width, height), new RectangleF(0, 0, width, height), GraphicsUnit.Pixel);
     }
 
-    public void DrawIcon(Icon icon, int x, int y)
-    {
-        ArgumentNullException.ThrowIfNull(icon);
-
-        DrawIcon(icon, new Rectangle(x, y, icon.Width, icon.Height));
-    }
-
-    /// <summary>The icon's chosen image, scaled to the rectangle.</summary>
-    public void DrawIcon(Icon icon, Rectangle targetRect)
-    {
-        ArgumentNullException.ThrowIfNull(icon);
-
-        DrawPixels(icon.Pixels, Corners(targetRect), new RectangleF(0, 0, icon.Width, icon.Height), null);
-    }
-
-    /// <summary>The icon at its own size, cut to the rectangle when larger.</summary>
-    public void DrawIconUnstretched(Icon icon, Rectangle targetRect)
-    {
-        ArgumentNullException.ThrowIfNull(icon);
-
-        var width = Math.Min(targetRect.Width, icon.Width);
-        var height = Math.Min(targetRect.Height, icon.Height);
-
-        if (width <= 0 || height <= 0) return;
-
-        DrawPixels(icon.Pixels, Corners(new RectangleF(targetRect.X, targetRect.Y, width, height)), new RectangleF(0, 0, width, height), null);
-    }
-
     public void CopyFromScreen(Point upperLeftSource, Point upperLeftDestination, Size blockRegionSize) =>
         throw new PlatformNotSupportedException(ScreenCapture);
 
@@ -385,21 +357,113 @@ public sealed partial class Graphics
 
         var sampling = SamplingFor(mapping);
 
+        var tiles = TileModes(wrap);
+        var copyWholePixels = tiles is null && IsWholePixelCopy(mapping);
+
         using var aligned = AlignToPixels();
         _canvas.Concat(mapping.ToSkia());
 
         var rect = new SKRect(source.Left, source.Top, source.Right, source.Bottom);
 
-        if (TileModes(wrap) is { } tiles)
+        if (copyWholePixels)
         {
-            // Outside the image the picture repeats or mirrors, so the source
-            // rectangle may reach past its edges.
-            paint.Shader = picture.ToShader(tiles.X, tiles.Y, sampling);
-            _canvas.DrawRect(rect, paint);
+            _canvas.DrawImage(picture, rect, rect, sampling, paint);
             return;
         }
 
-        _canvas.DrawImage(picture, rect, rect, sampling, paint);
+        var tileX = tiles?.X ?? SKShaderTileMode.Decal;
+        var tileY = tiles?.Y ?? SKShaderTileMode.Decal;
+        var shaderMatrix = ImageSamplingMatrix(mapping);
+
+        if (!IsSmooth && _target is not null)
+        {
+            DrawAliasedImage(picture, source, mapping, tileX, tileY, sampling, shaderMatrix, paint);
+            return;
+        }
+
+        using var shader = picture.ToShader(tileX, tileY, sampling, shaderMatrix);
+        paint.Shader = shader;
+        _canvas.DrawRect(rect, paint);
+    }
+
+    private void DrawAliasedImage(SKImage picture, RectangleF source, Matrix3x2 mapping,
+        SKShaderTileMode tileX, SKShaderTileMode tileY, SKSamplingOptions sampling, SKMatrix shaderMatrix, SKPaint paint)
+    {
+        var imageToDevice = MatrixInterop.Combine(mapping, WorldToDevice(), MatrixOrder.Append);
+        var vertices = new[]
+        {
+            Vector2.Transform(new Vector2(source.Left, source.Top), imageToDevice),
+            Vector2.Transform(new Vector2(source.Right, source.Top), imageToDevice),
+            Vector2.Transform(new Vector2(source.Right, source.Bottom), imageToDevice),
+            Vector2.Transform(new Vector2(source.Left, source.Bottom), imageToDevice),
+        };
+
+        var deviceShaderMatrix = shaderMatrix.PostConcat(_canvas.TotalMatrix);
+        using var shader = picture.ToShader(tileX, tileY, sampling, deviceShaderMatrix);
+        paint.Shader = shader;
+        _canvas.SetMatrix(SKMatrix.Identity);
+
+        var clip = _canvas.DeviceClipBounds;
+        var centerOffset = PixelOffsetMode is PixelOffsetMode.Half or PixelOffsetMode.HighQuality ? 0.5 : 0;
+        var firstY = Math.Max(clip.Top, Math.Ceiling(vertices.Min(vertex => vertex.Y) - centerOffset));
+        var lastY = Math.Min(clip.Bottom, Math.Ceiling(vertices.Max(vertex => vertex.Y) - centerOffset));
+
+        if (firstY >= lastY) return;
+
+        for (var y = (int)firstY; y < lastY; y++)
+        {
+            DrawAliasedImageRow(vertices, y, centerOffset, clip, paint);
+        }
+    }
+
+    private void DrawAliasedImageRow(Vector2[] vertices, int y, double centerOffset, SKRectI clip, SKPaint paint)
+    {
+        var sampleY = y + centerOffset;
+        var left = double.PositiveInfinity;
+        var right = double.NegativeInfinity;
+
+        for (var edge = 0; edge < vertices.Length; edge++)
+        {
+            var start = vertices[edge];
+            var end = vertices[(edge + 1) % vertices.Length];
+            var minimumY = Math.Min(start.Y, end.Y);
+            var maximumY = Math.Max(start.Y, end.Y);
+
+            if (sampleY < minimumY || sampleY >= maximumY) continue;
+
+            var intersection = start.X + (sampleY - start.Y) * (end.X - start.X) / (end.Y - start.Y);
+            left = Math.Min(left, intersection);
+            right = Math.Max(right, intersection);
+        }
+
+        var firstX = Math.Max(clip.Left, Math.Ceiling(left - centerOffset));
+        var lastX = Math.Min(clip.Right, Math.Ceiling(right - centerOffset));
+
+        if (firstX >= lastX) return;
+
+        _canvas.DrawRect((float)firstX, y, (float)(lastX - firstX), 1, paint);
+    }
+
+    private SKMatrix ImageSamplingMatrix(Matrix3x2 mapping)
+    {
+        var toDevice = MatrixInterop.Combine(mapping, WorldToDevice(), MatrixOrder.Append);
+        var deviceBias = IsSmooth ? 0f : TieBreak;
+        var sourceBias = Vector2.Zero;
+
+        if (Matrix3x2.Invert(toDevice, out var fromDevice))
+        {
+            sourceBias = Vector2.TransformNormal(new Vector2(deviceBias, deviceBias), fromDevice);
+        }
+
+        // GDI+ samples at integer source coordinates in the default pixel
+        // offset mode; Skia places source pixel centers at the half coordinates.
+        var sourceOffset = PixelOffsetMode is PixelOffsetMode.Half or PixelOffsetMode.HighQuality ? 0f : 0.5f;
+
+        // At a nearest-neighbor midpoint GDI+ selects the higher pixel, while
+        // Skia assigns the tie to the lower one.
+        if (InterpolationMode == InterpolationMode.NearestNeighbor) sourceOffset += 1f / 65536f;
+
+        return SKMatrix.CreateTranslation(sourceBias.X - sourceOffset, sourceBias.Y - sourceOffset);
     }
 
     /// <summary>
@@ -435,12 +499,7 @@ public sealed partial class Graphics
     /// </remarks>
     private SKSamplingOptions SamplingFor(Matrix3x2 mapping)
     {
-        var toDevice = MatrixInterop.Combine(mapping, WorldToDevice(), MatrixOrder.Append);
-
-        var oneToOne = toDevice.M11 == 1 && toDevice.M22 == 1 && toDevice.M12 == 0 && toDevice.M21 == 0;
-        var onWholePixels = toDevice.M31 == MathF.Round(toDevice.M31) && toDevice.M32 == MathF.Round(toDevice.M32);
-
-        if (oneToOne && onWholePixels) return new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None);
+        if (IsWholePixelCopy(mapping)) return new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None);
 
         return InterpolationMode switch
         {
@@ -450,6 +509,17 @@ public sealed partial class Graphics
                 new SKSamplingOptions(SKCubicResampler.CatmullRom),
             _ => new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None),
         };
+    }
+
+    private bool IsWholePixelCopy(Matrix3x2 mapping)
+    {
+        var toDevice = MatrixInterop.Combine(mapping, WorldToDevice(), MatrixOrder.Append);
+
+        var straight = MathF.Abs(toDevice.M11) == 1 && MathF.Abs(toDevice.M22) == 1 && toDevice.M12 == 0 && toDevice.M21 == 0;
+        var quarterTurn = toDevice.M11 == 0 && toDevice.M22 == 0 && MathF.Abs(toDevice.M12) == 1 && MathF.Abs(toDevice.M21) == 1;
+        var onWholePixels = toDevice.M31 == MathF.Round(toDevice.M31) && toDevice.M32 == MathF.Round(toDevice.M32);
+
+        return (straight || quarterTurn) && onWholePixels;
     }
 
     /// <summary>

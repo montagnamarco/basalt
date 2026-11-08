@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Basalt.Core.Localization;
 using Basalt.Shell.Controls;
 using Dock.Model.Core;
 
@@ -8,6 +9,10 @@ public partial class MainWindow
 {
     private readonly ContentControl _designerToolboxDock = new();
     private readonly ContentControl _designerPropertiesDock = new();
+    private readonly EmptyState _toolboxWithoutDesign = new(
+        Localizer.Get(StringKeys.ToolboxNoDesign), IconKind.Toolbox);
+    private readonly EmptyState _propertiesWithoutDesign = new(
+        Localizer.Get(StringKeys.PropertiesNoDesign), IconKind.Properties);
 
     private void InitializeDesignerToolDocks()
     {
@@ -77,8 +82,8 @@ public partial class MainWindow
         // switch, which the screen no longer agreed with.
         if (session is not null) ViewModel.ActiveDesigner = session;
 
-        _designerToolboxDock.Content = session is null ? null : _toolbox;
-        _designerPropertiesDock.Content = session is null ? null : _properties;
+        _designerToolboxDock.Content = session is null ? _toolboxWithoutDesign : _toolbox;
+        _designerPropertiesDock.Content = session is null ? _propertiesWithoutDesign : _properties;
         _properties?.Show(session);
         _events?.Show(session);
         _elementTree?.Show(session);

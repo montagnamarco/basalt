@@ -192,29 +192,143 @@ public class RangeControlsTests
     [Fact]
     public void Blocks_style_paints_segments_in_the_highlight_colour_with_gaps_between_them()
     {
-        var progressBar = new ProgressBar { Size = new Size(100, 20), Minimum = 0, Maximum = 100, Value = 50, Style = ProgressBarStyle.Blocks };
+        var progressBar = new ProgressBar
+        {
+            Size = new Size(100, 20),
+            Minimum = 0,
+            Maximum = 100,
+            Value = 50,
+            Style = ProgressBarStyle.Blocks,
+            VisualStylesOverride = false
+        };
         using var bitmap = Draw(progressBar);
 
-        Assert.Equal(SystemColors.Highlight.ToArgb(), bitmap.GetPixel(5, 10).ToArgb());     // inside the first block
-        Assert.NotEqual(SystemColors.Highlight.ToArgb(), bitmap.GetPixel(11, 10).ToArgb()); // the gap after it
+        Assert.Equal(SystemColors.Highlight, progressBar.ForeColor);
+        Assert.Equal(progressBar.ForeColor.ToArgb(), bitmap.GetPixel(5, 10).ToArgb());       // inside the first block
+        Assert.NotEqual(SystemColors.Highlight.ToArgb(), bitmap.GetPixel(12, 10).ToArgb()); // the gap after it
         Assert.NotEqual(SystemColors.Highlight.ToArgb(), bitmap.GetPixel(90, 10).ToArgb()); // past the filled half
+    }
+
+    [Fact]
+    public void Classic_progress_bar_frame_uses_one_pixel_edges()
+    {
+        var progressBar = new ProgressBar
+        {
+            Size = new Size(120, 23),
+            Value = 0,
+            VisualStylesOverride = false
+        };
+        using var bitmap = Draw(progressBar);
+
+        for (var x = 0; x < progressBar.Width - 1; x++)
+        {
+            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(x, 0).ToArgb());
+        }
+
+        Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(progressBar.Width - 1, 0).ToArgb());
+
+        for (var y = 0; y < progressBar.Height - 1; y++)
+        {
+            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, y).ToArgb());
+            Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(progressBar.Width - 1, y).ToArgb());
+        }
+
+        for (var x = 0; x < progressBar.Width; x++)
+        {
+            Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(x, progressBar.Height - 1).ToArgb());
+        }
+
+        Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
+        Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(progressBar.Width - 2, progressBar.Height - 2).ToArgb());
+    }
+
+    [Fact]
+    public void ForeColor_defaults_and_resets_to_the_highlight_colour()
+    {
+        using var form = new Form { ForeColor = Color.Magenta };
+        var progressBar = new ProgressBar();
+        form.Controls.Add(progressBar);
+        var foregroundChanges = 0;
+        progressBar.ForeColorChanged += (_, _) => foregroundChanges++;
+
+        Assert.Equal(SystemColors.Highlight, progressBar.ForeColor);
+
+        form.ForeColor = Color.LimeGreen;
+        Assert.Equal(SystemColors.Highlight, progressBar.ForeColor);
+        Assert.Equal(0, foregroundChanges);
+
+        progressBar.ForeColor = Color.Magenta;
+        progressBar.ResetForeColor();
+
+        Assert.Equal(SystemColors.Highlight, progressBar.ForeColor);
+    }
+
+    [Fact]
+    public void Empty_foreground_inherits_and_tracks_parent_foreground_changes()
+    {
+        using var form = new Form { ForeColor = Color.Magenta };
+        var progressBar = new ProgressBar();
+        form.Controls.Add(progressBar);
+        progressBar.ForeColor = Color.Empty;
+        var foregroundChanges = 0;
+        progressBar.ForeColorChanged += (_, _) => foregroundChanges++;
+
+        Assert.Equal(Color.Magenta, progressBar.ForeColor);
+
+        form.ForeColor = Color.LimeGreen;
+
+        Assert.Equal(Color.LimeGreen, progressBar.ForeColor);
+        Assert.Equal(1, foregroundChanges);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ProgressBarStyle.Blocks)]
+    [InlineData(ProgressBarStyle.Continuous)]
+    public void Classic_determinate_styles_use_a_custom_foreground_colour(ProgressBarStyle style)
+    {
+        var progressBar = new ProgressBar
+        {
+            Size = new Size(100, 20),
+            Value = 50,
+            Style = style,
+            ForeColor = Color.Magenta,
+            VisualStylesOverride = false
+        };
+        using var bitmap = Draw(progressBar);
+
+        Assert.Equal(Color.Magenta.ToArgb(), bitmap.GetPixel(5, 10).ToArgb());
     }
 
     [Fact]
     public void Continuous_style_paints_one_solid_bar_with_no_gaps()
     {
-        var progressBar = new ProgressBar { Size = new Size(100, 20), Minimum = 0, Maximum = 100, Value = 50, Style = ProgressBarStyle.Continuous };
+        var progressBar = new ProgressBar
+        {
+            Size = new Size(100, 20),
+            Minimum = 0,
+            Maximum = 100,
+            Value = 50,
+            Style = ProgressBarStyle.Continuous,
+            VisualStylesOverride = false
+        };
         using var bitmap = Draw(progressBar);
 
-        Assert.Equal(SystemColors.Highlight.ToArgb(), bitmap.GetPixel(5, 10).ToArgb());
-        Assert.Equal(SystemColors.Highlight.ToArgb(), bitmap.GetPixel(40, 10).ToArgb()); // Blocks would have a gap near here.
+        Assert.Equal(progressBar.ForeColor.ToArgb(), bitmap.GetPixel(5, 10).ToArgb());
+        Assert.Equal(progressBar.ForeColor.ToArgb(), bitmap.GetPixel(40, 10).ToArgb()); // Blocks would have a gap near here.
         Assert.NotEqual(SystemColors.Highlight.ToArgb(), bitmap.GetPixel(90, 10).ToArgb());
     }
 
     [AvaloniaFact]
     public void Marquee_style_animates_its_sliding_block_while_the_bar_is_shown()
     {
-        var progressBar = new ProgressBar { Size = new Size(100, 20), Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 10 };
+        var progressBar = new ProgressBar
+        {
+            Size = new Size(100, 20),
+            Style = ProgressBarStyle.Marquee,
+            ForeColor = Color.Magenta,
+            MarqueeAnimationSpeed = 10,
+            VisualStylesOverride = false
+        };
         var form = ShowWith(progressBar);
         using var before = Draw(progressBar);
 
@@ -232,6 +346,7 @@ public class RangeControlsTests
 
         using var after = Draw(progressBar);
         Assert.NotEqual(before.GetPixel(10, 10).ToArgb(), after.GetPixel(10, 10).ToArgb());
+        Assert.Equal(Color.Magenta.ToArgb(), after.GetPixel(10, 10).ToArgb());
 
         form.Close();
     }
@@ -307,8 +422,10 @@ public class RangeControlsTests
         trackBar.Value = 10;
         using var atMaximum = Draw(trackBar);
 
-        // Sampling near the left edge of the channel: only the thumb at Value 0 covers it.
-        Assert.NotEqual(atMinimum.GetPixel(4, 20).ToArgb(), atMaximum.GetPixel(4, 20).ToArgb());
+        // The native classic thumb starts at x=8; portable thumbs retain their existing geometry.
+        var sampleX = trackBar.PortableVisualStylesEnabled ? 4 : 9;
+        var sampleY = trackBar.PortableVisualStylesEnabled ? 20 : 10;
+        Assert.NotEqual(atMinimum.GetPixel(sampleX, sampleY).ToArgb(), atMaximum.GetPixel(sampleX, sampleY).ToArgb());
     }
 
     // --- PictureBox: SizeMode placement, proved by pixels ---
@@ -325,13 +442,21 @@ public class RangeControlsTests
     }
 
     [Fact]
-    public void SizeMode_StretchImage_fills_the_whole_control()
+    public void SizeMode_StretchImage_preserves_native_edge_blending()
     {
         var image = SolidImage(10, 10, Color.Blue);
-        var pictureBox = new PictureBox { Size = new Size(60, 40), Image = image, SizeMode = PictureBoxSizeMode.StretchImage };
+        var pictureBox = new PictureBox
+        {
+            Size = new Size(60, 40),
+            Image = image,
+            BackColor = Color.White,
+            SizeMode = PictureBoxSizeMode.StretchImage
+        };
         using var bitmap = Draw(pictureBox);
 
-        Assert.Equal(Color.Blue.ToArgb(), bitmap.GetPixel(55, 35).ToArgb());
+        Assert.Equal(Color.Blue.ToArgb(), bitmap.GetPixel(30, 20).ToArgb());
+        Assert.Equal(Color.Blue.ToArgb(), bitmap.GetPixel(50, 30).ToArgb());
+        Assert.Equal(Color.FromArgb(244, 244, 255).ToArgb(), bitmap.GetPixel(59, 39).ToArgb());
     }
 
     [Fact]

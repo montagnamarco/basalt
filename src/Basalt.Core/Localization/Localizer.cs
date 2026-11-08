@@ -454,6 +454,23 @@ public static class StringKeys
     public const string VariablesEmpty = "Variables_Empty";
     public const string BreakpointsEmpty = "Breakpoints_Empty";
 
+    public const string AiActionReview = "Ai_ActionReview";
+    public const string CodeCleanupUnavailable = "CodeCleanup_Unavailable";
+    public const string CodeCleanupUnchanged = "CodeCleanup_Unchanged";
+    public const string CodeCleanupNoSolution = "CodeCleanup_NoSolution";
+    public const string CodeCleanupFileUnavailable = "CodeCleanup_FileUnavailable";
+    public const string CodeCleanupTitle = "CodeCleanup_Title";
+    public const string ReferencesPackageCentralSettingsUncertain = "References_PackageCentralSettingsUncertain";
+    public const string ReferencesPackageMissingCentralVersion = "References_PackageMissingCentralVersion";
+    public const string ReferencesPackageSearch = "References_PackageSearch";
+    public const string ReferencesPackageIncludePrerelease = "References_PackageIncludePrerelease";
+    public const string ReferencesPackageBrowse = "References_PackageBrowse";
+    public const string ReferencesPackageSearchPrompt = "References_PackageSearchPrompt";
+    public const string ReferencesPackageNoResults = "References_PackageNoResults";
+    public const string ReferencesPackageSearchFailed = "References_PackageSearchFailed";
+    public const string ReferencesPackageVersionSelect = "References_PackageVersionSelect";
+    public const string PropertiesNoDesign = "Properties_NoDesign";
+    public const string ToolboxNoDesign = "Toolbox_NoDesign";
     public const string PropertiesNoSelection = "Properties_NoSelection";
     public const string PropertiesUnknownType = "Properties_UnknownType";
     public const string PropertiesCategoryCommon = "Properties_Category_Common";
@@ -596,6 +613,7 @@ public static class StringKeys
     public const string EditorSmartTagsNone = "Editor_SmartTagsNone";
     public const string EditorSmartTagsChanged = "Editor_SmartTagsChanged";
     public const string EditorSmartTagsFailed = "Editor_SmartTagsFailed";
+    public const string EditorSmartTagAddImport = "Editor_SmartTagAddImport";
     public const string EditorSmartTagRename = "Editor_SmartTagRename";
     public const string EditorSmartTagExtractVariable = "Editor_SmartTagExtractVariable";
     public const string EditorSmartTagExtractMethod = "Editor_SmartTagExtractMethod";
@@ -715,6 +733,7 @@ public static class StringKeys
 
     // Visual Studio Windows desktop projects retargeted onto Basalt.Forms.
     public const string BuildWindowsDesktopSourcesMissing = "Build_WindowsDesktopSourcesMissing";
+    public const string BuildLegacyWindowsFormsProject = "Build_LegacyWindowsFormsProject";
 
     // Problems, Output and Search panels: toolbars, filters and the search literals.
     public const string ProblemsErrors = "Problems_Errors";
@@ -754,6 +773,9 @@ public static class StringKeys
     public const string ElementTreeEmpty = "ElementTree_Empty";
     public const string DatabaseNoTables = "Database_NoTables";
     public const string WatchAddExpression = "Watch_AddExpression";
+    public const string WatchValueUnavailable = "Watch_ValueUnavailable";
+    public const string BreakpointHitCountInvalid = "BreakpointCondition_HitCountInvalid";
+    public const string BreakpointConditionExample = "BreakpointCondition_Example";
     public const string BreakpointWhen = "Breakpoint_When";
     public const string BreakpointRemove = "Breakpoint_Remove";
     public const string BreakpointGoTo = "Breakpoint_GoTo";

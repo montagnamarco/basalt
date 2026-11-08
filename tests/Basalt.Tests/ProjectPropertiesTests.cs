@@ -294,6 +294,43 @@ public sealed class LaunchSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task SavingACommentedProfilePreservesOtherProfilesAndSettings()
+    {
+        var project = CreateProject();
+        var profileDirectory = Path.Combine(_root, "My Project");
+        Directory.CreateDirectory(profileDirectory);
+        var profilePath = Path.Combine(profileDirectory, "launchSettings.json");
+        await File.WriteAllTextAsync(profilePath, """
+            {
+              /* Settings shared with external tools. */
+              "customSetting": "keep",
+              "profiles": {
+                "IIS Express": { "commandName": "IISExpress", },
+                "Development": {
+                  "commandName": "Project",
+                  "applicationUrl": "http://localhost:7000",
+                  "environmentVariables": { "KEEP": "value", },
+                },
+              },
+            }
+            """);
+
+        var settings = LaunchSettings.Load(project);
+        settings.CommandLineArguments = "--verbose";
+        await settings.SaveAsync();
+
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(profilePath))!;
+        var reloaded = LaunchSettings.Load(project);
+
+        Assert.Equal("Development", reloaded.ProfileName);
+        Assert.Equal("--verbose", reloaded.CommandLineArguments);
+        Assert.Equal("http://localhost:7000", reloaded.ApplicationUrl);
+        Assert.Equal("value", reloaded.EnvironmentVariables["KEEP"]);
+        Assert.Equal("keep", saved["customSetting"]!.GetValue<string>());
+        Assert.Equal("IISExpress", saved["profiles"]!["IIS Express"]!["commandName"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task KeepsTheExistingProfileName()
     {
         var project = CreateProject();

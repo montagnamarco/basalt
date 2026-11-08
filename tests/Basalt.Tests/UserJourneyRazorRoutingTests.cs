@@ -178,6 +178,27 @@ public sealed class UserJourneyRazorRoutingTests : IDisposable
         await host.SettleAsync(10);
         var w = host.Window;
         var vm = (MainWindowViewModel)w.DataContext!;
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+                () => vm.StartupProject is not null && !vm.IsBusy, TimeSpan.FromSeconds(60)),
+            "The solution never finished loading.");
+
+        var languageService = (Basalt.Workspace.RoslynLanguageService)typeof(MainWindowViewModel)
+            .GetField("_languageService", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(vm)!;
+        var solution = languageService.CurrentSolution;
+        Assert.NotNull(solution);
+        var modelAvailable = await Task.Run(async () =>
+        {
+            foreach (var project in solution!.Projects)
+            {
+                var compilation = await project.GetCompilationAsync();
+                if (compilation?.GetTypeByMetadataName("Journey.IndexModel") is not null)
+                    return true;
+            }
+
+            return false;
+        });
+        Assert.True(modelAvailable, "The loaded solution does not contain the view's model.");
 
         await vm.OpenFileAsync(viewPath);
         await host.SettleAsync(5);

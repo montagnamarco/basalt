@@ -19,6 +19,8 @@ public partial class TrackBar : Control, ISupportInitialize
     private TickStyle _tickStyle = TickStyle.BottomRight;
     private Orientation _orientation;
     private bool _dragging;
+    private int? _requestedHorizontalLength;
+    private int? _requestedVerticalLength;
 
     /// <summary>The thumb's length along the axis it travels.</summary>
     private const int ThumbLength = 10;
@@ -61,6 +63,13 @@ public partial class TrackBar : Control, ISupportInitialize
             if (_orientation == value) return;
 
             _orientation = value;
+            var requestedLength = value == Orientation.Horizontal ? _requestedHorizontalLength : _requestedVerticalLength;
+            if (requestedLength.HasValue)
+            {
+                Size = value == Orientation.Horizontal
+                    ? new Size(requestedLength.Value, Height)
+                    : new Size(Width, requestedLength.Value);
+            }
             AdjustSize();
             Invalidate();
         }
@@ -304,6 +313,15 @@ public partial class TrackBar : Control, ISupportInitialize
     private Rectangle ChannelBounds()
     {
         var area = TrackArea();
+        if (!PortableVisualStylesEnabled)
+        {
+            var axisLength = _orientation == Orientation.Horizontal ? Width : Height;
+            var start = Math.Min(13, Math.Max(axisLength / 2, 0));
+            var end = Math.Max(start, axisLength - 14);
+            return _orientation == Orientation.Horizontal
+                ? Rectangle.FromLTRB(start, area.Top, end, area.Bottom)
+                : Rectangle.FromLTRB(area.Left, start, area.Right, end);
+        }
         if (!UsePortableRoundThumb)
         {
             return _orientation == Orientation.Horizontal
@@ -326,8 +344,8 @@ public partial class TrackBar : Control, ISupportInitialize
 
     private double FractionOf(int value)
     {
-        var range = _maximum - _minimum;
-        var fraction = range <= 0 ? 0 : (value - _minimum) / (double)range;
+        var range = (long)_maximum - _minimum;
+        var fraction = range <= 0 ? 0 : ((long)value - _minimum) / (double)range;
 
         // A vertical track bar reads like a volume slider: up is more, as Windows draws it.
         return _orientation == Orientation.Vertical ? 1 - fraction : fraction;
@@ -338,6 +356,18 @@ public partial class TrackBar : Control, ISupportInitialize
         var area = TrackArea();
         var channel = ChannelBounds();
         var fraction = FractionOf(_value);
+
+        if (!PortableVisualStylesEnabled)
+        {
+            var axisPosition = (_orientation == Orientation.Horizontal ? channel.Left : channel.Top)
+                + (int)Math.Floor(fraction * (_orientation == Orientation.Horizontal ? channel.Width : channel.Height) + 0.5);
+            var crossPosition = ClassicCrossPosition();
+            if (_orientation == Orientation.Vertical && _tickStyle == TickStyle.Both) crossPosition--;
+
+            return _orientation == Orientation.Horizontal
+                ? new Rectangle(axisPosition - 5, crossPosition, 11, 22)
+                : new Rectangle(crossPosition, axisPosition - 5, 22, 11);
+        }
 
         if (UsePortableRoundThumb)
         {
@@ -391,12 +421,137 @@ public partial class TrackBar : Control, ISupportInitialize
     internal override void DefaultPaint(PaintEventArgs e)
     {
         var graphics = e.Graphics;
+        if (!PortableVisualStylesEnabled)
+        {
+            DrawClassicTrackBar(graphics);
+            return;
+        }
+
         var area = TrackArea();
         var channel = ChannelBounds();
 
         DrawGroove(graphics, channel);
         DrawTicks(graphics, area, channel);
         DrawThumb(graphics, ThumbBounds());
+    }
+
+    private int ClassicCrossPosition()
+    {
+        var crossLength = _orientation == Orientation.Horizontal ? Height : Width;
+        if (_tickStyle == TickStyle.Both) return (crossLength - 22) / 2;
+        return _tickStyle == TickStyle.TopLeft ? 10 : 2;
+    }
+
+    private void DrawClassicTrackBar(Graphics graphics)
+    {
+        using var background = new SolidBrush(BackColor);
+        graphics.FillRectangle(background, ClientRectangle);
+
+        var channel = ChannelBounds();
+        var crossPosition = ClassicCrossPosition();
+        var axisLength = _orientation == Orientation.Horizontal ? Width : Height;
+        var grooveLength = Math.Max(0, axisLength - 16);
+        var groove = _orientation == Orientation.Horizontal
+            ? new Rectangle(8, crossPosition + (_tickStyle == TickStyle.TopLeft ? 10 : 8), grooveLength, 4)
+            : new Rectangle(crossPosition + 8, 8, 4, grooveLength);
+        ControlPaint.DrawBorder3D(graphics, groove, Border3DStyle.Sunken);
+
+        DrawClassicTicks(graphics, channel, crossPosition);
+        var thumb = ThumbBounds();
+        var state = Enabled ? VisualStyles.TrackBarThumbState.Normal : VisualStyles.TrackBarThumbState.Disabled;
+        if (_tickStyle == TickStyle.Both)
+        {
+            if (_orientation == Orientation.Horizontal) TrackBarRenderer.DrawHorizontalThumb(graphics, thumb, state);
+            else TrackBarRenderer.DrawVerticalThumb(graphics, thumb, state);
+        }
+        else if (_orientation == Orientation.Horizontal)
+        {
+            if (_tickStyle == TickStyle.TopLeft) TrackBarRenderer.DrawTopPointingThumb(graphics, thumb, state);
+            else TrackBarRenderer.DrawBottomPointingThumb(graphics, thumb, state);
+        }
+        else
+        {
+            if (_tickStyle == TickStyle.TopLeft) TrackBarRenderer.DrawLeftPointingThumb(graphics, thumb, state);
+            else TrackBarRenderer.DrawRightPointingThumb(graphics, thumb, state);
+        }
+
+        if (Focused && ShowFocusCues)
+        {
+            var focusColor = Color.FromArgb(255 - BackColor.R, 255 - BackColor.G, 255 - BackColor.B);
+            using var focus = new SolidBrush(focusColor);
+            for (var x = 0; x < Width; x++)
+            {
+                if (x % 2 != 0) graphics.FillRectangle(focus, x, 0, 1, 1);
+                if ((x + Height - 1) % 2 != 0) graphics.FillRectangle(focus, x, Height - 1, 1, 1);
+            }
+            for (var y = 0; y < Height; y++)
+            {
+                if (y % 2 != 0) graphics.FillRectangle(focus, 0, y, 1, 1);
+                if ((Width - 1 + y) % 2 != 0) graphics.FillRectangle(focus, Width - 1, y, 1, 1);
+            }
+        }
+    }
+
+    private void DrawClassicTicks(Graphics graphics, Rectangle channel, int crossPosition)
+    {
+        if (_tickStyle == TickStyle.None || _tickFrequency <= 0 || _maximum <= _minimum) return;
+
+        using var tick = new SolidBrush(Color.Black);
+        var axisStart = _orientation == Orientation.Horizontal ? channel.Left : channel.Top;
+        var axisLength = _orientation == Orientation.Horizontal ? channel.Width : channel.Height;
+        var reversed = _orientation == Orientation.Vertical;
+
+        foreach (var (offset, isEndpoint) in ClassicTickPositions(_minimum, _maximum, _tickFrequency, axisLength, reversed))
+        {
+            var axisPosition = axisStart + offset;
+            var tickLength = isEndpoint ? 4 : 3;
+            if (_tickStyle is TickStyle.TopLeft or TickStyle.Both)
+            {
+                var leading = crossPosition - (_orientation == Orientation.Horizontal ? 1 : 2) - tickLength;
+                if (_orientation == Orientation.Horizontal) graphics.FillRectangle(tick, axisPosition, leading, 1, tickLength);
+                else graphics.FillRectangle(tick, leading, axisPosition, tickLength, 1);
+            }
+            if (_tickStyle is TickStyle.BottomRight or TickStyle.Both)
+            {
+                var trailing = crossPosition + (_orientation == Orientation.Horizontal ? 23 : 22);
+                if (_orientation == Orientation.Horizontal) graphics.FillRectangle(tick, axisPosition, trailing, 1, tickLength);
+                else graphics.FillRectangle(tick, trailing, axisPosition, tickLength, 1);
+            }
+        }
+    }
+
+    internal static IEnumerable<(int Offset, bool IsEndpoint)> ClassicTickPositions(
+        int minimum, int maximum, int frequency, int axisLength, bool reversed)
+    {
+        if (maximum <= minimum || frequency <= 0 || axisLength < 0) yield break;
+
+        var range = (long)maximum - minimum;
+        var lastTickIndex = range / frequency;
+        if (axisLength == 0)
+        {
+            yield return (0, true);
+            yield break;
+        }
+
+        // At most one candidate per visible pixel is needed even for the full Int32 range.
+        for (long pixel = 0; pixel <= axisLength; pixel++)
+        {
+            var offset = (int)pixel;
+            var fraction = reversed ? 1 - offset / (double)axisLength : offset / (double)axisLength;
+            var tickIndex = (long)Math.Floor(fraction * range / frequency + 0.5);
+            tickIndex = Math.Clamp(tickIndex, 0, lastTickIndex);
+            var tickValueOffset = tickIndex * frequency;
+            var tickFraction = tickValueOffset / (double)range;
+            if (reversed) tickFraction = 1 - tickFraction;
+
+            var tickOffset = (int)Math.Floor(tickFraction * axisLength + 0.5);
+            if (tickOffset != offset) continue;
+
+            var isEndpoint = tickIndex == 0 || tickValueOffset == range;
+            if (offset == (reversed ? axisLength : 0)) isEndpoint = true;
+            if (range % frequency == 0 && offset == (reversed ? 0 : axisLength)) isEndpoint = true;
+            yield return (offset, isEndpoint);
+        }
     }
 
     private void DrawGroove(Graphics graphics, Rectangle channel)

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Basalt.Extensibility;
 using Basalt.Workspace;
 using Basalt.Workspace.Languages;
@@ -48,8 +49,10 @@ public sealed class SignatureThreadingTests
             Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
             var reference = MetadataReference.CreateFromImage(image.ToArray(), documentation: documentation);
             var solution = service.CurrentSolution!;
-            Assert.True(solution.Workspace.TryApplyChanges(
-                solution.AddMetadataReference(solution.ProjectIds.Single(), reference)));
+            // The active snapshot includes an in-memory code-style overlay that
+            // MSBuildWorkspace cannot apply. Seed this fixture before requests
+            // start, preserving the real documentation provider and warm caches.
+            EditedSolution(service) = solution.AddMetadataReference(solution.ProjectIds.Single(), reference);
 
             var position = code.IndexOf(", 2", StringComparison.Ordinal) + 2;
             // Keep the existing workspace text so its warmed syntax and semantic
@@ -87,6 +90,9 @@ public sealed class SignatureThreadingTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_edited")]
+    private static extern ref Solution? EditedSolution(RoslynLanguageService service);
 
     private sealed class ThreadRecordingDocumentationProvider : DocumentationProvider
     {

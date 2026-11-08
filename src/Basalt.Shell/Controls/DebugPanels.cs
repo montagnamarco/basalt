@@ -70,6 +70,8 @@ public sealed class CallStackPanel : UserControl
 
         if (frames.Count == 0)
         {
+            _list.SelectedIndex = -1;
+            _list.ItemsSource = null;
             Content = _empty;
             return;
         }
@@ -92,6 +94,7 @@ public sealed class VariableNode
 {
     private readonly Func<VariableNode, Task<IReadOnlyList<VariableNode>>>? _expand;
     private bool _loaded;
+    private Task<IReadOnlyList<VariableNode>>? _loadingTask;
     private readonly List<VariableNode> _children = [];
 
     public VariableNode(
@@ -136,15 +139,32 @@ public sealed class VariableNode
     {
         if (_loaded || _expand is null) return Children;
 
-        // Marked loaded only once the children arrived: a fetch that failed
-        // leaves the placeholder, and opening the node again retries it.
-        var children = await _expand(this).ConfigureAwait(true);
-        if (_loaded) return Children;
+        // Expansion events can overlap while the adapter is answering. Share
+        // that request so reopening an object does not fetch its fields twice.
+        var loadingTask = _loadingTask ??= FetchChildrenAsync();
+
+        try
+        {
+            return await loadingTask.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadingTask, loadingTask))
+                _loadingTask = null;
+        }
+    }
+
+    private async Task<IReadOnlyList<VariableNode>> FetchChildrenAsync()
+    {
+        // A failed request leaves the placeholder and allows a later retry.
+        var children = await _expand!(this).ConfigureAwait(true);
+        _children.AddRange(children);
         _loaded = true;
 
-        _children.AddRange(children);
         Shown.Clear();
-        foreach (var child in _children) Shown.Add(child);
+        foreach (var child in _children)
+            Shown.Add(child);
+
         return Children;
     }
 }
@@ -191,6 +211,7 @@ public sealed class VariablesPanel : UserControl
 
         if (nodes.Count == 0)
         {
+            _tree.ItemsSource = null;
             Content = _empty;
             return;
         }
@@ -328,6 +349,7 @@ public sealed class BreakpointsPanel : UserControl
 
         if (_breakpoints.Count == 0)
         {
+            _list.ItemsSource = null;
             Content = _empty;
             return;
         }

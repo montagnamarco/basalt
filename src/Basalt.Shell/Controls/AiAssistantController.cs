@@ -167,7 +167,8 @@ internal sealed class AiAssistantController
             var context = new AiPromptContext(projectContext, GatherContext(settings, host?.RootDirectory));
 
             // Medium for conversation; high where the answer is an edit.
-            var effort = request.Action is AiAction.FixError or AiAction.GenerateTests or AiAction.Document
+            var effort = request.Action is AiAction.FixError or AiAction.GenerateTests
+                or AiAction.Document or AiAction.Review
                 ? AiEffort.High
                 : AiEffort.Medium;
 
@@ -296,6 +297,7 @@ internal sealed class AiAssistantController
         AiAction.FixError => StringKeys.AiActionFix,
         AiAction.GenerateTests => StringKeys.AiActionTests,
         AiAction.Document => StringKeys.AiActionDocument,
+        AiAction.Review => StringKeys.AiActionReview,
         _ => StringKeys.AiActionAsk
     });
 
@@ -305,6 +307,7 @@ internal sealed class AiAssistantController
         AiAction.FixError => "Fix the error",
         AiAction.GenerateTests => "Generate tests",
         AiAction.Document => "Document",
+        AiAction.Review => "Review code",
         _ => "Ask"
     };
 

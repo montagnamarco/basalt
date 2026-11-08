@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="AddNewCaption" xml:space="preserve"><value>Add new</value></data>
+  <data name="CountItemFormat" xml:space="preserve"><value>of {0}</value></data>
+  <data name="CountItemInitialText" xml:space="preserve"><value>of 0</value></data>
+  <data name="DeleteCaption" xml:space="preserve"><value>Delete</value></data>
+  <data name="MoveFirstCaption" xml:space="preserve"><value>Move first</value></data>
+  <data name="MoveLastCaption" xml:space="preserve"><value>Move last</value></data>
+  <data name="MoveNextCaption" xml:space="preserve"><value>Move next</value></data>
+  <data name="MovePreviousCaption" xml:space="preserve"><value>Move previous</value></data>
+  <data name="PositionInitialText" xml:space="preserve"><value>0</value></data>
+</root>

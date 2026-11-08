@@ -362,7 +362,9 @@ public partial class Control
     /// origin is the control's top-left corner. Children are drawn from the
     /// back of the z-order to the front, clipped to this control's client area.
     /// </summary>
-    internal void Compose(SKCanvas canvas, bool includeFrame)
+    internal void Compose(SKCanvas canvas, bool includeFrame) => Compose(canvas, includeFrame, printing: false);
+
+    private void Compose(SKCanvas canvas, bool includeFrame, bool printing)
     {
         canvas.Save();
 
@@ -376,7 +378,8 @@ public partial class Control
         canvas.Translate(frame.Left, frame.Top);
         canvas.ClipRect(new SKRect(0, 0, _clientWidth, _clientHeight));
 
-        if (_clientPicture is not null) canvas.DrawPicture(_clientPicture);
+        if (printing) PaintBitmapClient(canvas);
+        else if (_clientPicture is not null) canvas.DrawPicture(_clientPicture);
 
         var children = ChildrenSnapshot();
         for (var i = children.Length - 1; i >= 0; i--)
@@ -387,7 +390,7 @@ public partial class Control
             canvas.Save();
             canvas.Translate(child.Left, child.Top);
             canvas.ClipRect(new SKRect(0, 0, child.Width, child.Height));
-            child.Compose(canvas, includeFrame: true);
+            child.Compose(canvas, includeFrame: true, printing);
             canvas.Restore();
         }
 
@@ -424,13 +427,19 @@ public partial class Control
         }
 
         CreateControl(ignoreVisible: true);
-        RecordInvalidTree();
-
-        using var canvas = new SKCanvas(bitmap.Pixels);
-        canvas.Translate(targetBounds.X, targetBounds.Y);
-        canvas.ClipRect(new SKRect(0, 0, targetBounds.Width, targetBounds.Height));
-        Compose(canvas, includeFrame: !GetTopLevel());
-        canvas.Flush();
+        t_bitmapDrawingDepth++;
+        try
+        {
+            using var canvas = new SKCanvas(bitmap.Pixels);
+            canvas.Translate(targetBounds.X, targetBounds.Y);
+            canvas.ClipRect(new SKRect(0, 0, targetBounds.Width, targetBounds.Height));
+            Compose(canvas, includeFrame: !GetTopLevel(), printing: true);
+            canvas.Flush();
+        }
+        finally
+        {
+            t_bitmapDrawingDepth--;
+        }
     }
 
     private static SKRect ToSkia(Rectangle rectangle) => new(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);

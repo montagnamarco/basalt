@@ -257,11 +257,52 @@ Open a form's `.vb` / `.Designer.vb` pair from Solution Explorer. The tab has a
 - the component tray, user controls, localizable forms and a `.resx` resource
   editor with image pickers.
 
-The controls are drawn by Basalt.Forms (Avalonia and SkiaSharp), so a form
-looks and runs the same on macOS, Windows and Linux. Visual Studio WinForms
-projects (`net6.0-windows` and later with `UseWindowsForms`) are retargeted at
-build time off Windows without touching your project files. The limits of the
-package are in [Known limitations of the IDE](#known-limitations-of-the-ide).
+The controls are drawn by Basalt.Forms (Avalonia and SkiaSharp). SDK-style
+Visual Studio WinForms projects (`net6.0-windows` and later with
+`UseWindowsForms`) are retargeted at build time off Windows without editing
+the project, designer or resource files. Compatibility depends on the APIs
+and dependencies the application uses; the limits are in
+[Known limitations of the IDE](#known-limitations-of-the-ide).
+
+#### Opening a Windows WinForms project on macOS
+
+1. Copy the complete source folder, including the solution/project files,
+   `.vb`, `.Designer.vb`, `.resx` and `My Project` files. An existing Windows
+   executable alone is not a portable source project.
+2. Install the .NET 10 SDK and open the `.sln`, `.slnx` or `.vbproj` in Basalt.
+   Choose the startup project and build, then run without debugging. Debugging
+   additionally requires netcoredbg.
+3. Keep the original `net*-windows`, `UseWindowsForms`, namespaces and designer
+   code. Basalt supplies temporary MSBuild properties and references its own
+   WinForms implementation on macOS/Linux. It writes separate `bin/basalt`
+   and `obj/basalt` output, preserving the original Windows target.
+
+The source checkout supplies the runtime projects; a portable IDE distribution
+must retain its `WindowsDesktop` and `WinFormsPackages` directories. The
+adaptation is supplied by Basalt: a bare `dotnet run` in the original Windows
+project does not receive it. For an independent project outside the IDE, use
+plain `net10.0`, remove `UseWindowsForms`, and reference `Basalt.WinForms` from
+the local package source described in Part II; packages are not on nuget.org.
+
+Old non-SDK .NET Framework projects need migration to an SDK-style modern
+.NET project first. Basalt reports this requirement when opening and building
+such projects and does not silently rewrite them. Native Windows libraries,
+COM/ActiveX controls, registry integration and hard-coded Windows file paths
+need platform-appropriate replacements. Pure managed third-party controls
+still require compatible dependencies and validation on the target platform.
+
+A regression test builds Microsoft's original Visual Basic Formatting Utility,
+opens the form, runs its event handlers and checks its formatting result while
+verifying that the project, designer and resources remain unchanged. A separate
+startup test covers the Visual Basic Application Framework entry point and its
+Startup/Shown/Shutdown lifecycle.
+
+Generated `My.Settings` classes are covered by source-retargeted and packaged
+application tests. Basalt provides the Microsoft ConfigurationManager dependency
+needed by `ApplicationSettingsBase`, so the original generated settings source
+can compile without changes. The package consumer also saves a user setting
+and reloads it from the default file provider on macOS. Custom providers,
+roaming behavior and encrypted Windows data still need separate validation.
 
 ### The Avalonia designer
 
@@ -589,9 +630,10 @@ Format Document is Ctrl+Shift+I and works.
 - **Windows Forms** is the public WinForms API on Avalonia and SkiaSharp. Not
   supported: native window handles, `WndProc` / `DefWndProc`, `CreateParams`,
   P/Invoke needing an `HWND`, ActiveX / COM controls (`AxHost`) and the Internet
-  Explorer based `WebBrowser`. Whether a Visual Studio project needs retargeting
-  is judged from the project XML alone; `UseWindowsForms` that comes only from
-  `Directory.Build.props` is not seen. The IDE designer works on the Visual Basic
+  Explorer based `WebBrowser`. Retargeting inspects project XML, the nearest
+  `Directory.Build.props` and resolvable literal imports; it does not evaluate
+  arbitrary MSBuild property expressions. Old non-SDK .NET Framework projects
+  require migration. The IDE designer works on the Visual Basic
   `.vb` / `.Designer.vb` pair.
 - **Refactorings** work on Visual Basic projects.
 - **No installer or release.** Build from source; macOS has a bundle script.
@@ -610,8 +652,10 @@ the Windows Forms projects it designs.
 
 **Can it open my Visual Studio solution?** It opens `.sln`, `.slnx`, `.vbproj`
 and `.csproj`. Visual Basic projects are the supported case. A Visual Studio
-Windows Forms project is retargeted at build time off Windows, without editing
-your files.
+SDK-style Windows Forms project is retargeted at build time off Windows,
+without editing its project, designer or resource files. Old non-SDK .NET
+Framework projects require migration first; native Windows integrations
+remain platform-specific.
 
 **Is it the same compiler as Visual Studio's?** The build is `dotnet build`
 with the .NET SDK, and IntelliSense is Roslyn, which is also what Visual Studio
@@ -714,8 +758,9 @@ directly as well is fine and changes nothing.
 
 ## The packages
 
-Four packages, each answering a different question your project asks — at
-restore time, at build time, or at start-up. None of them depends on the IDE.
+The NuGet packages cover web templates, drawing and the cross-platform
+WinForms runtime. None of them requires the IDE. Packaging targets, output
+layouts and documentation checks are described in [build/PACKAGES.md](build/PACKAGES.md).
 
 | Package | What it is for | When you need it |
 |---|---|---|
@@ -723,6 +768,13 @@ restore time, at build time, or at start-up. None of them depends on the IDE.
 | **`Basalt.Razor.Vb`** | The compiler: source generator, parser, runtime | Comes in automatically with the one above. Reference it directly only for views outside a web app |
 | **`Basalt.Razor.Vb.Hosting`** | `.vbpage` pages, compiled while the site runs | Only for Classic ASP-style pages |
 | **`Basalt.Templates`** | `dotnet new` templates for VB web projects | Installed once per machine, not referenced by a project |
+| **`Basalt.Drawing`** | SkiaSharp-based `System.Drawing.Common` | Applications that draw without a UI toolkit |
+| **`Basalt.WinForms`** | Cross-platform WinForms runtime | VB or C# desktop applications targeting `net10.0` |
+
+The WinForms visual designer is included in the separate Basalt IDE archive,
+not in the runtime NuGet package. All `.nupkg` files carry their own README
+and the MIT license. The IDE archive carries its distribution README, license
+and matching local WinForms packages.
 
 ### `Basalt.Razor.Vb` — turns views into classes
 

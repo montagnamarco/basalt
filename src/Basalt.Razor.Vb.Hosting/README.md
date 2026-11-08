@@ -28,7 +28,16 @@ path, and there are no controllers or models to declare.
 
 ## Use
 
+```xml
+<PackageReference Include="Basalt.Razor.Vb.Hosting" Version="1.0.0" />
+```
+
 ```vb
+Imports Basalt.Razor.Vb.AspNetCore
+Imports Basalt.Razor.Vb.Hosting
+Imports Microsoft.AspNetCore.Builder
+Imports Microsoft.Extensions.Hosting
+
 Dim app = WebApplication.CreateBuilder(args).Build()
 
 If app.Environment.IsDevelopment() Then
@@ -57,4 +66,7 @@ production to get them.
 
 ## Licence
 
-MIT. Part of [Basalt](https://github.com/montagnamarco/basalt).
+MIT; the complete license is included as `LICENSE`. Dependencies retain their
+own licenses. Requires .NET 10. Basalt IDE is not required.
+
+Source and issues: https://github.com/montagnamarco/basalt.

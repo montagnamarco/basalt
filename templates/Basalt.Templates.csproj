@@ -4,6 +4,7 @@
     <IsPackable>true</IsPackable>
     <PackageType>Template</PackageType>
     <PackageId>Basalt.Templates</PackageId>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <Title>Visual Basic web templates</Title>
     <Description>ASP.NET Core project templates for Visual Basic.</Description>
     <PackageTags>dotnet-new;templates;visualbasic;aspnetcore</PackageTags>
@@ -23,6 +24,10 @@
     <!-- Templates are content, so nothing here is compiled. -->
     <EnableDefaultItems>false</EnableDefaultItems>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 
   <ItemGroup>
     <!--

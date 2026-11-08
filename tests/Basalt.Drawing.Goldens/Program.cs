@@ -27,10 +27,18 @@ foreach (var scenario in Scenarios.All)
 }
 
 var measurements = Scenarios.Measure();
+using var metadataBitmap = new Bitmap(1, 1, PixelFormat.Format32bppArgb);
 measurements["environment"] = new Dictionary<string, object>
 {
     ["os"] = RuntimeInformation.OSDescription,
     ["framework"] = RuntimeInformation.FrameworkDescription,
+    ["architecture"] = RuntimeInformation.ProcessArchitecture.ToString(),
+    ["dpiX"] = metadataBitmap.HorizontalResolution,
+    ["dpiY"] = metadataBitmap.VerticalResolution,
+    ["pixelFormat"] = PixelFormat.Format32bppArgb.ToString(),
+    ["frames"] = Scenarios.All.ToDictionary(
+        scenario => scenario.Name,
+        scenario => new { scenario.Width, scenario.Height }),
     ["generated"] = DateTime.UtcNow.ToString("o"),
 };
 

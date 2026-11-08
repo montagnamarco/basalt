@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -30,7 +31,9 @@ public sealed class GoToSymbolDialog : Window
     private IReadOnlyList<SymbolChoice> _all = [];
     private readonly Func<string, Task<IReadOnlyList<SymbolChoice>>>? _search;
 
-    private CancellationTokenSource? _running;
+    private int _searchGeneration;
+    private bool _isClosed;
+    private Task _lastQueryChange = Task.CompletedTask;
 
     /// <summary>
     /// Jumps within a fixed set of symbols, filtered as the user types.
@@ -63,8 +66,10 @@ public sealed class GoToSymbolDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         CanResize = false;
 
-        _query = new TextBox { PlaceholderText = Localizer.Get(StringKeys.GoToSymbolPlaceholder) };
-        _query.TextChanged += async (_, _) => await OnQueryChangedAsync();
+        var queryPlaceholder = Localizer.Get(StringKeys.GoToSymbolPlaceholder);
+        _query = new TextBox { PlaceholderText = queryPlaceholder };
+        AutomationProperties.SetName(_query, queryPlaceholder);
+        _query.TextChanged += (_, _) => _lastQueryChange = OnQueryChangedAsync();
         _query.KeyDown += OnQueryKeyDown;
 
         _summary = new TextBlock { FontSize = 11, Opacity = 0.7 };
@@ -74,6 +79,10 @@ public sealed class GoToSymbolDialog : Window
             ItemTemplate = new FuncDataTemplate<SymbolChoice>((choice, _) => BuildRow(choice))
         };
         _list.DoubleTapped += (_, _) => Accept();
+        _list.AddHandler(
+            KeyDownEvent,
+            OnListKeyDown,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         var top = new StackPanel
         {
@@ -90,6 +99,11 @@ public sealed class GoToSymbolDialog : Window
         Content = layout;
 
         Opened += (_, _) => _query.Focus();
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            _searchGeneration++;
+        };
     }
 
     /// <summary>What the list currently offers, exposed for tests.</summary>
@@ -104,6 +118,9 @@ public sealed class GoToSymbolDialog : Window
 
     /// <summary>Which entry is highlighted, for tests.</summary>
     internal int SelectedIndexForTests => _list.SelectedIndex;
+
+    /// <summary>The latest query operation, so tests can await its UI update.</summary>
+    internal Task LastQueryChangeForTests => _lastQueryChange;
 
     private static Control BuildRow(SymbolChoice? choice)
     {
@@ -140,6 +157,7 @@ public sealed class GoToSymbolDialog : Window
     private async Task OnQueryChangedAsync()
     {
         var query = _query.Text ?? "";
+        var searchGeneration = ++_searchGeneration;
 
         if (_search is null)
         {
@@ -147,10 +165,8 @@ public sealed class GoToSymbolDialog : Window
             return;
         }
 
-        // Solution-wide search runs per keystroke, so an older one is abandoned
-        // rather than allowed to overwrite newer results.
-        _running?.Cancel();
-        _running = new CancellationTokenSource();
+        // Search callbacks do not accept cancellation, so a later keystroke
+        // invalidates an older response before it can update the list.
 
         if (query.Length < 2)
         {
@@ -161,12 +177,21 @@ public sealed class GoToSymbolDialog : Window
 
         try
         {
-            _all = await _search(query).ConfigureAwait(true);
+            var results = await _search(query).ConfigureAwait(true);
+
+            if (_isClosed
+                || searchGeneration != _searchGeneration
+                || !string.Equals(_query.Text ?? "", query, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _all = results;
             ApplyFilter(query);
         }
         catch (OperationCanceledException)
         {
-            // Superseded.
+            // The language service cancelled this search.
         }
     }
 
@@ -195,6 +220,22 @@ public sealed class GoToSymbolDialog : Window
         _summary.Text = matches.Count > shown.Count
             ? Localizer.Get(StringKeys.GoToSymbolShownOf, shown.Count, matches.Count)
             : Localizer.Get(StringKeys.GoToSymbolShown, shown.Count);
+    }
+
+    private void OnListKeyDown(object? sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter:
+                Accept();
+                e.Handled = true;
+                break;
+
+            case Key.Escape:
+                Close(null);
+                e.Handled = true;
+                break;
+        }
     }
 
     private void OnQueryKeyDown(object? sender, KeyEventArgs e)

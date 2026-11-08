@@ -121,6 +121,7 @@ public partial class Control
         var oldDataContext = DataContext;
 
         _parent = value;
+        ResetInheritedUiCues();
 
         OnParentChanged(EventArgs.Empty);
 

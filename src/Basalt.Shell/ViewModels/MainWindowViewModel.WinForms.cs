@@ -2,7 +2,7 @@ namespace Basalt.Shell.ViewModels;
 
 public sealed partial class MainWindowViewModel
 {
-    private async Task SaveWinFormsCompanionAsync(EditorDocumentViewModel document)
+    private async Task SaveWinFormsCompanionAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
     {
         var path = document.FilePath;
         string formPath;
@@ -49,16 +49,15 @@ public sealed partial class MainWindowViewModel
             {
                 continue;
             }
-            // Formatted like a save of its own: Save All skips a companion saved here, so this is
-            // the only save it gets.
-            if (FormatOnSave && !companion.OpenInDesigner)
-                await FormatDocumentAsync(companion).ConfigureAwait(true);
+            var prepared = await PrepareDocumentForSaveAsync(companion, applySaveRules: false)
+                .ConfigureAwait(true);
+            if (prepared is null || !prepared.IsModified) continue;
 
-            await companion.SaveAsync().ConfigureAwait(true);
-            if (companion.FilePath.EndsWith(".vb", StringComparison.OrdinalIgnoreCase))
-            {
-                await _languageService.UpdateDocumentAsync(companion.FilePath, companion.Text).ConfigureAwait(true);
-            }
+            var savedPath = prepared.FilePath;
+            await prepared.SaveAsync().ConfigureAwait(true);
+            savedPaths.Add(savedPath);
+            if (prepared.FilePath.EndsWith(".vb", StringComparison.OrdinalIgnoreCase))
+                await UpdateSavedDocumentAsync(prepared).ConfigureAwait(true);
         }
     }
 

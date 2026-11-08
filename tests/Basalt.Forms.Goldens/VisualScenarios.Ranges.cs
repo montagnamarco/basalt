@@ -65,5 +65,15 @@ public static partial class VisualScenarios
         Create<ProgressBar>("progressbar-value-0", ProgressSize, progressBar => progressBar.Value = 0),
         Create<ProgressBar>("progressbar-value-50", ProgressSize, progressBar => progressBar.Value = 50),
         Create<ProgressBar>("progressbar-value-100", ProgressSize, progressBar => progressBar.Value = 100),
+        Create<ProgressBar>("progressbar-short-blue", new Size(120, 15), progressBar =>
+        {
+            progressBar.Value = 50;
+            progressBar.ForeColor = Color.Blue;
+        }),
+        Create<ProgressBar>("progressbar-tall-red", new Size(120, 31), progressBar =>
+        {
+            progressBar.Value = 50;
+            progressBar.ForeColor = Color.Red;
+        }),
     ];
 }

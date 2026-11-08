@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Avalonia.Headless.XUnit;
 using Basalt.Forms.Goldens;
 
 namespace Basalt.Forms.Tests;
@@ -11,16 +12,16 @@ namespace Basalt.Forms.Tests;
 /// same final state.
 /// </summary>
 /// <remarks>
-/// Until behaviour.json is in the Goldens folder, each scenario is still run,
-/// so that none of them throws, and the comparison is skipped.
+/// The recorder represents exceptions as result lines, so this comparison preserves them.
+/// ConformanceSmokeTests separately runs every scenario without catching unexpected errors.
 /// </remarks>
 public class BehaviourGoldenTests
 {
-    private static readonly string GoldenFile = Path.Combine(AppContext.BaseDirectory, "Goldens", "behaviour.json");
+    private static readonly string GoldenFile = Path.Combine(ConformanceOracleRequirement.GoldenDirectory, "behaviour.json");
 
     public static TheoryData<string> Names() => [.. Scenarios.All.Select(scenario => scenario.Name)];
 
-    [Theory]
+    [AvaloniaTheory]
     [MemberData(nameof(Names))]
     public void A_scenario_behaves_as_Windows_Forms_behaves(string name)
     {
@@ -28,10 +29,7 @@ public class BehaviourGoldenTests
 
         var ours = Run(scenario);
 
-        if (!File.Exists(GoldenFile))
-        {
-            Assert.Skip("No recorded behaviour from Windows yet: see tests/Basalt.Forms.Goldens/README.md.");
-        }
+        ConformanceOracleRequirement.SkipIfMissing(GoldenFile, "behaviour");
 
         var golden = LoadGoldenBehaviour();
         if (!golden.TryGetValue(name, out var expected))

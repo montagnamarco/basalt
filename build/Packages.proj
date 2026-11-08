@@ -1,0 +1,79 @@
+<Project DefaultTargets="NuGet;Checksums">
+  <Import Project="../Directory.Build.props" />
+
+  <PropertyGroup>
+    <BasaltRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</BasaltRoot>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <PackageRoot Condition="'$(PackageRoot)' == ''">$(BasaltRoot)/artifacts/packages</PackageRoot>
+    <PackageRoot>$([System.IO.Path]::GetFullPath('$(PackageRoot)'))</PackageRoot>
+    <DesignerDirectory>$(PackageRoot)/designer/$(RuntimeIdentifier)</DesignerDirectory>
+    <DesignerArchive>$(PackageRoot)/Basalt.IDE.Designer.$(VersionPrefix).$(RuntimeIdentifier).zip</DesignerArchive>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RazorPackage Include="$(BasaltRoot)/src/Basalt.Razor.Vb.Generator/Basalt.Razor.Vb.Generator.csproj" />
+    <RazorPackage Include="$(BasaltRoot)/src/Basalt.Razor.Vb.AspNetCore/Basalt.Razor.Vb.AspNetCore.csproj" />
+    <RazorPackage Include="$(BasaltRoot)/src/Basalt.Razor.Vb.Hosting/Basalt.Razor.Vb.Hosting.csproj" />
+    <RazorPackage Include="$(BasaltRoot)/templates/Basalt.Templates.csproj" />
+    <WinFormsPackage Include="$(BasaltRoot)/src/Basalt.Drawing/Basalt.Drawing.csproj" />
+    <WinFormsPackage Include="$(BasaltRoot)/src/Basalt.WinForms/Basalt.WinForms.csproj" />
+  </ItemGroup>
+
+  <Target Name="Razor">
+    <Delete Files="$(PackageRoot)/SHA256SUMS" />
+    <MSBuild Projects="@(RazorPackage)" Targets="Restore"
+             RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSingleFile;PublishTrimmed;PublishDir"
+             Properties="Configuration=$(Configuration)" />
+    <MSBuild Projects="@(RazorPackage)" Targets="Pack"
+             RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSingleFile;PublishTrimmed;PublishDir"
+             Properties="Configuration=$(Configuration);PackageOutputPath=$(PackageRoot)" />
+  </Target>
+
+  <Target Name="WinForms">
+    <Delete Files="$(PackageRoot)/SHA256SUMS" />
+    <MSBuild Projects="@(WinFormsPackage)" Targets="Restore"
+             RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSingleFile;PublishTrimmed;PublishDir"
+             Properties="Configuration=$(Configuration)" />
+    <MSBuild Projects="@(WinFormsPackage)" Targets="Pack"
+             RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSingleFile;PublishTrimmed;PublishDir"
+             Properties="Configuration=$(Configuration);PackageOutputPath=$(PackageRoot)" />
+  </Target>
+
+  <Target Name="NuGet" DependsOnTargets="Razor;WinForms" />
+
+  <Target Name="ValidateDesignerRuntime">
+    <Error Condition="'$(RuntimeIdentifier)' != 'win-x64' and '$(RuntimeIdentifier)' != 'win-arm64' and '$(RuntimeIdentifier)' != 'osx-x64' and '$(RuntimeIdentifier)' != 'osx-arm64' and '$(RuntimeIdentifier)' != 'linux-x64' and '$(RuntimeIdentifier)' != 'linux-arm64'"
+           Text="Specify RuntimeIdentifier: win-x64, win-arm64, osx-x64, osx-arm64, linux-x64 or linux-arm64." />
+  </Target>
+
+  <Target Name="Designer" DependsOnTargets="ValidateDesignerRuntime;WinForms">
+    <Delete Files="$(PackageRoot)/SHA256SUMS" />
+    <RemoveDir Directories="$(DesignerDirectory)" />
+    <MSBuild Projects="$(BasaltRoot)/src/Basalt.Shell/Basalt.Shell.csproj" Targets="Restore"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=true;PublishSingleFile=false;PublishTrimmed=false" />
+    <MSBuild Projects="$(BasaltRoot)/src/Basalt.Shell/Basalt.Shell.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=true;PublishSingleFile=false;PublishTrimmed=false;PublishDir=$(DesignerDirectory)/" />
+    <ItemGroup>
+      <DesignerRuntimePackage Include="$(PackageRoot)/Basalt.WinForms.$(WinFormsVersion).nupkg" />
+      <DesignerRuntimePackage Include="$(PackageRoot)/Basalt.Drawing.$(WinFormsVersion).nupkg" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DesignerRuntimePackage)" DestinationFolder="$(DesignerDirectory)/WinFormsPackages" />
+    <ZipDirectory SourceDirectory="$(DesignerDirectory)" DestinationFile="$(DesignerArchive)" Overwrite="true" />
+    <Message Importance="high" Text="IDE with WinForms Designer: $(DesignerArchive)" />
+  </Target>
+
+  <Target Name="Checksums">
+    <ItemGroup>
+      <DistributionArchive Include="$(PackageRoot)/*.nupkg;$(PackageRoot)/*.snupkg;$(PackageRoot)/Basalt.IDE.Designer.*.zip" />
+    </ItemGroup>
+    <Error Condition="'@(DistributionArchive)' == ''" Text="No distribution archives were found in $(PackageRoot)." />
+    <GetFileHash Files="@(DistributionArchive)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="HashedArchive" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(PackageRoot)/SHA256SUMS"
+                      Lines="@(HashedArchive->'%(FileHash)  %(Filename)%(Extension)')"
+                      Overwrite="true" Encoding="ASCII" />
+  </Target>
+
+  <Target Name="All" DependsOnTargets="ValidateDesignerRuntime;NuGet;Designer;Checksums" />
+</Project>

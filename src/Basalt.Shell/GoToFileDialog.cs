@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -49,7 +50,9 @@ public sealed class GoToFileDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         CanResize = false;
 
-        _query = new TextBox { PlaceholderText = Localizer.Get(StringKeys.GoToFilePlaceholder) };
+        var queryPlaceholder = Localizer.Get(StringKeys.GoToFilePlaceholder);
+        _query = new TextBox { PlaceholderText = queryPlaceholder };
+        AutomationProperties.SetName(_query, queryPlaceholder);
         _query.TextChanged += (_, _) => ApplyFilter(_query.Text ?? "");
         _query.KeyDown += OnQueryKeyDown;
 
@@ -60,6 +63,10 @@ public sealed class GoToFileDialog : Window
             ItemTemplate = new FuncDataTemplate<FileChoice>((choice, _) => BuildRow(choice))
         };
         _list.DoubleTapped += (_, _) => Accept();
+        _list.AddHandler(
+            KeyDownEvent,
+            OnListKeyDown,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         var top = new StackPanel
         {
@@ -185,6 +192,22 @@ public sealed class GoToFileDialog : Window
         _summary.Text = matches.Count > shown.Count
             ? Localizer.Get(StringKeys.GoToFileShownOf, shown.Count, matches.Count)
             : Localizer.Get(StringKeys.GoToFileShown, shown.Count);
+    }
+
+    private void OnListKeyDown(object? sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter:
+                Accept();
+                e.Handled = true;
+                break;
+
+            case Key.Escape:
+                Close(null);
+                e.Handled = true;
+                break;
+        }
     }
 
     private void OnQueryKeyDown(object? sender, KeyEventArgs e)

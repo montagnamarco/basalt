@@ -1,6 +1,8 @@
 using System.Text;
+using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Basalt.Core.Localization;
@@ -21,7 +23,7 @@ namespace Basalt.Shell;
 /// editor) the text that copy has become; Cancel simply never looks at it
 /// again.
 /// </summary>
-public sealed class ReferencesDialog : Window
+public sealed partial class ReferencesDialog : Window
 {
     private readonly string _projectPath;
     private readonly Action<string> _applyXml;
@@ -33,6 +35,8 @@ public sealed class ReferencesDialog : Window
     private readonly TextBox _packageVersion;
     private readonly TextBlock _packageMessage;
     private readonly bool _centralPackageManagement;
+    private readonly bool _centralPackageManagementUncertain;
+    private readonly Func<INuGetPackageCatalog> _packageCatalogFactory;
 
     /// <summary>
     /// The project file's text as OK left it, for a caller that wants to
@@ -49,24 +53,28 @@ public sealed class ReferencesDialog : Window
     /// </summary>
     public ReferencesDialog(
         string projectPath, IReadOnlyList<string> otherProjectPaths, Action<string>? applyXml = null)
-        : this(projectPath, otherProjectPaths, File.ReadAllText(projectPath), applyXml)
+        : this(projectPath, otherProjectPaths, File.ReadAllText(projectPath), applyXml, null)
     {
     }
 
     /// <summary>For tests: the project's text handed in directly, so no file has to exist on disk.</summary>
     internal ReferencesDialog(
-        string projectPath, IReadOnlyList<string> otherProjectPaths, string projectXml, Action<string>? applyXml = null)
+        string projectPath, IReadOnlyList<string> otherProjectPaths, string projectXml,
+        Action<string>? applyXml = null, Func<INuGetPackageCatalog>? packageCatalogFactory = null)
     {
         _projectPath = projectPath;
         _workingXml = projectXml;
         _applyXml = applyXml ?? CreateDiskWriter(projectPath);
-        _centralPackageManagement = DetectsCentralPackageManagement(projectPath, projectXml);
+        var centralSetting = ReadEffectiveCentralPackageManagement(projectPath, projectXml);
+        _centralPackageManagement = centralSetting.Value == true;
+        _centralPackageManagementUncertain = centralSetting.IsDeclared && centralSetting.Value is null;
+        _packageCatalogFactory = packageCatalogFactory ?? (() => new NuGetPackageCatalog());
 
         Title = Localizer.Get(StringKeys.ReferencesTitle, Path.GetFileNameWithoutExtension(projectPath));
-        Width = 520;
-        Height = 420;
-        MinWidth = 420;
-        MinHeight = 320;
+        Width = 700;
+        Height = 640;
+        MinWidth = 560;
+        MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         var projectsPage = BuildProjectsPage(projectPath, otherProjectPaths);
@@ -81,10 +89,15 @@ public sealed class ReferencesDialog : Window
             PlaceholderText = Localizer.Get(StringKeys.ReferencesPackageVersion),
             Margin = new Thickness(8, 0, 8, 0)
         };
+        _packageId.KeyDown += HandlePackageFieldKeyDown;
+        _packageVersion.KeyDown += HandlePackageFieldKeyDown;
+        Closed += (_, _) => DisposePackageBrowser();
         _packageMessage = new TextBlock
         {
-            Text = Localizer.Get(StringKeys.ReferencesPackageManagedCentrally),
-            IsVisible = _centralPackageManagement,
+            Text = Localizer.Get(_centralPackageManagementUncertain
+                ? StringKeys.ReferencesPackageCentralSettingsUncertain
+                : StringKeys.ReferencesPackageManagedCentrally),
+            IsVisible = _centralPackageManagement || _centralPackageManagementUncertain,
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             Margin = new Thickness(0, 8, 0, 0),
             Opacity = 0.8
@@ -261,26 +274,6 @@ public sealed class ReferencesDialog : Window
 
     // Packages
 
-    private Control BuildPackagesPage()
-    {
-        var add = new Button { Content = Localizer.Get(StringKeys.ReferencesAdd) };
-        var remove = new Button { Content = Localizer.Get(StringKeys.ReferencesRemove), Margin = new Thickness(8, 0, 0, 0) };
-
-        add.Click += (_, _) => AddPackageFromFields();
-        remove.Click += (_, _) => RemoveSelectedPackage();
-
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,110,Auto,Auto"), Margin = new Thickness(0, 8, 0, 0) };
-        Grid.SetColumn(_packageVersion, 1);
-        Grid.SetColumn(add, 2);
-        Grid.SetColumn(remove, 3);
-        row.Children.Add(_packageId);
-        row.Children.Add(_packageVersion);
-        row.Children.Add(add);
-        row.Children.Add(remove);
-
-        return new StackPanel { Children = { _packages, row, _packageMessage } };
-    }
-
     /// <summary>For tests: types into the package id and version fields, as the user would before clicking Add.</summary>
     internal void SetPackageFieldsForTests(string id, string version)
     {
@@ -293,6 +286,12 @@ public sealed class ReferencesDialog : Window
     {
         var id = (_packageId.Text ?? "").Trim();
         if (id.Length == 0) return;
+        if (_centralPackageManagementUncertain)
+        {
+            _packageMessage.Text = Localizer.Get(StringKeys.ReferencesPackageCentralSettingsUncertain);
+            _packageMessage.IsVisible = true;
+            return;
+        }
 
         var version = (_packageVersion.Text ?? "").Trim();
 
@@ -302,6 +301,13 @@ public sealed class ReferencesDialog : Window
         if (version.Length == 0 && !_centralPackageManagement)
         {
             _packageMessage.Text = Localizer.Get(StringKeys.PackageVersionRequired);
+            _packageMessage.IsVisible = true;
+            return;
+        }
+
+        if (_centralPackageManagement && !HasCentralPackageVersion(id))
+        {
+            _packageMessage.Text = Localizer.Get(StringKeys.ReferencesPackageMissingCentralVersion);
             _packageMessage.IsVisible = true;
             return;
         }
@@ -316,6 +322,14 @@ public sealed class ReferencesDialog : Window
         _packageId.Text = "";
         _packageVersion.Text = "";
         RefreshPackages();
+    }
+
+    private void HandlePackageFieldKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+
+        e.Handled = true;
+        AddPackageFromFields();
     }
 
     private void RemoveSelectedPackage()
@@ -349,6 +363,8 @@ public sealed class ReferencesDialog : Window
     /// <summary>For tests: whether the Packages tab's "managed centrally" notice is showing.</summary>
     internal bool PackageManagedCentrallyMessageVisibleForTests => _packageMessage.IsVisible;
 
+    internal string? PackageMessageForTests => _packageMessage.Text;
+
     /// <summary>
     /// The default write-back for OK when no open editor tab claims the
     /// file: straight to disk, preserving a UTF-8 byte-order mark if the
@@ -373,30 +389,64 @@ public sealed class ReferencesDialog : Window
         return read == 3 && preamble[0] == 0xEF && preamble[1] == 0xBB && preamble[2] == 0xBF;
     }
 
-    /// <summary>
-    /// Central package management, the way MSBuild itself turns it on: this
-    /// project's own &lt;ManagePackageVersionsCentrally&gt; (rare — usually
-    /// set once in a shared Directory.Build.props, which is already folded
-    /// into the project by the time MSBuild evaluates it, but this dialog
-    /// only ever sees this one file's text) or a Directory.Packages.props
-    /// anywhere from the project's own folder up to the drive root.
-    /// </summary>
-    /// <summary>
-    /// Whether the project's package versions are managed centrally, by its own
-    /// property or by a Directory.Packages.props above it.
-    /// </summary>
-    internal static bool DetectsCentralPackageManagement(string projectPath, string projectXml)
-    {
-        if (ProjectReferenceEditor.DeclaresCentralPackageManagement(projectXml)) return true;
+    internal static bool DetectsCentralPackageManagement(string projectPath, string projectXml) =>
+        ReadEffectiveCentralPackageManagement(projectPath, projectXml).Value == true;
 
+    private static CentralPackageManagementSetting ReadEffectiveCentralPackageManagement(
+        string projectPath, string projectXml)
+    {
+        var projectSetting = ReadCentralPackageManagementSetting(projectXml);
+        if (projectSetting.IsDeclared) return projectSetting;
+
+        var packagesPropsPath = FindNearestPackagesProps(projectPath);
+        return packagesPropsPath is null
+            ? new CentralPackageManagementSetting(IsDeclared: false, Value: false)
+            : ReadCentralPackageManagementSetting(File.ReadAllText(packagesPropsPath));
+    }
+
+    private static CentralPackageManagementSetting ReadCentralPackageManagementSetting(string xml)
+    {
+        XDocument document;
+        try
+        {
+            document = XDocument.Parse(xml);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return new CentralPackageManagementSetting(IsDeclared: true, Value: null);
+        }
+
+        var setting = new CentralPackageManagementSetting(IsDeclared: false, Value: null);
+        foreach (var property in document.Descendants()
+                     .Where(element => element.Name.LocalName == "ManagePackageVersionsCentrally"))
+        {
+            setting = new CentralPackageManagementSetting(IsDeclared: true, Value: null);
+            if (property.Parent?.Name.LocalName != "PropertyGroup"
+                || HasConditionalPackageContext(property))
+                continue;
+
+            if (bool.TryParse(property.Value.Trim(), out var enabled))
+                setting = new CentralPackageManagementSetting(IsDeclared: true, Value: enabled);
+        }
+
+        return setting;
+    }
+
+    private readonly record struct CentralPackageManagementSetting(bool IsDeclared, bool? Value);
+
+    private static string? FindNearestPackagesProps(string projectPath)
+    {
         var directory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         while (directory is not null)
         {
-            if (File.Exists(Path.Combine(directory, "Directory.Packages.props"))) return true;
+            var propsPath = Path.Combine(directory, "Directory.Packages.props");
+            if (File.Exists(propsPath))
+                return propsPath;
+
             directory = Path.GetDirectoryName(directory);
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>
@@ -425,7 +475,10 @@ public sealed class ReferencesDialog : Window
         var openDocument = viewModel.OpenDocuments.FirstOrDefault(d =>
             string.Equals(Path.GetFullPath(d.FilePath), Path.GetFullPath(projectPath), PathComparison));
 
-        var dialog = new ReferencesDialog(projectPath, otherProjects,
+        var dialog = CreateForProject(
+            projectPath,
+            otherProjects,
+            openDocument?.Text,
             openDocument is null ? null : text => openDocument.Text = text);
 
         var accepted = await dialog.ShowDialog<bool>(owner);
@@ -437,6 +490,16 @@ public sealed class ReferencesDialog : Window
         // gives — the same reload a Solution Explorer rename or delete
         // already relies on.
         await viewModel.ReloadLanguageServiceAsync();
+    }
+
+    internal static ReferencesDialog CreateForProject(
+        string projectPath,
+        IReadOnlyList<string> otherProjectPaths,
+        string? openDocumentXml,
+        Action<string>? applyXml)
+    {
+        var projectXml = openDocumentXml ?? File.ReadAllText(projectPath);
+        return new ReferencesDialog(projectPath, otherProjectPaths, projectXml, applyXml);
     }
 
     /// <summary>Every other project in the open solution, found the same way Solution Explorer finds them.</summary>

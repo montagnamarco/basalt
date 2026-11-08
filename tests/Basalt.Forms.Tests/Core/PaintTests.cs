@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 
 namespace Basalt.Forms.Tests.Core;
 
@@ -77,9 +79,10 @@ public class PaintTests
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(29, 29).ToArgb());
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Only_the_invalid_part_is_painted_again_and_the_rest_is_kept()
     {
+        using var form = new Form { ClientSize = new Size(40, 20), FormBorderStyle = FormBorderStyle.None };
         var control = new Control { Size = new Size(40, 20), BackColor = Color.White };
         var color = Color.Red;
         var clips = new List<Rectangle>();
@@ -90,13 +93,16 @@ public class PaintTests
             e.Graphics.FillRectangle(brush, control.ClientRectangle);
         };
 
-        using (Draw(control))
+        form.Controls.Add(control);
+        form.Show();
+
+        using (CaptureFrame(form))
         {
         }
 
         color = Color.Blue;
         control.Invalidate(new Rectangle(20, 0, 20, 20));
-        using var bitmap = Draw(control);
+        using var bitmap = CaptureFrame(form);
 
         Assert.Equal([new Rectangle(0, 0, 40, 20), new Rectangle(20, 0, 20, 20)], clips);
         Assert.Equal(Color.Red.ToArgb(), bitmap.GetPixel(5, 5).ToArgb());
@@ -115,6 +121,15 @@ public class PaintTests
         Assert.Equal(Color.Green.ToArgb(), bitmap.GetPixel(15, 7).ToArgb());
         Assert.Equal(Color.White.ToArgb(), bitmap.GetPixel(15, 12).ToArgb());
         Assert.NotNull(child.Parent);
+    }
+
+    private static Bitmap CaptureFrame(Form form)
+    {
+        using var frame = form.Host!.CaptureRenderedFrame()!;
+        using var stream = new MemoryStream();
+        frame.Save(stream);
+        stream.Position = 0;
+        return new Bitmap(stream);
     }
 
     private sealed class TransparentControl : Control

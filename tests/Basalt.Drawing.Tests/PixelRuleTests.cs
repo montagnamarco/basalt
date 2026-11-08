@@ -137,6 +137,34 @@ public class PixelRuleTests
         Assert.Equal((2, 3, 12, 11), InkBounds(bitmap));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Half_pixel_offset_aligns_aliased_outline_without_moving_fill(bool drawAsBatch)
+    {
+        using var bitmap = new Bitmap(24, 24);
+        using (var graphics = Graphics.FromImage(bitmap))
+        using (var pen = new Pen(Ink))
+        using (var brush = new SolidBrush(Ink))
+        {
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            if (drawAsBatch) graphics.DrawRectangles(pen, [new Rectangle(2, 3, 10, 8)]);
+            else graphics.DrawRectangle(pen, 2, 3, 10, 8);
+            graphics.FillRectangle(brush, 15, 3, 5, 5);
+        }
+
+        // These edge positions were measured against the Windows GDI+ raster.
+        Assert.Equal(0, bitmap.GetPixel(1, 2).ToArgb());
+        Assert.Equal(Ink.ToArgb(), bitmap.GetPixel(2, 2).ToArgb());
+        Assert.Equal(Ink.ToArgb(), bitmap.GetPixel(11, 10).ToArgb());
+        Assert.Equal(0, bitmap.GetPixel(12, 10).ToArgb());
+        Assert.Equal(0, bitmap.GetPixel(1, 11).ToArgb());
+        Assert.Equal(0, bitmap.GetPixel(14, 3).ToArgb());
+        Assert.Equal(Ink.ToArgb(), bitmap.GetPixel(15, 3).ToArgb());
+        Assert.Equal(Ink.ToArgb(), bitmap.GetPixel(19, 7).ToArgb());
+        Assert.Equal(0, bitmap.GetPixel(20, 7).ToArgb());
+    }
+
     [Fact]
     public void Clear_paints_every_pixel()
     {

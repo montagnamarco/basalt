@@ -131,7 +131,11 @@ public sealed class HotReloadRunTests : IDisposable
 
         await WaitForOutputAsync(viewModel, "value=2");
         var applied = $"[hot reload] {L(StringKeys.HotReloadApplied, "Program.Compute")}";
+        await WaitForOutputAsync(viewModel, applied);
         Assert.Contains(applied, viewModel.BuildOutput);
+        Assert.True(await WaitUntilAsync(
+            () => viewModel.StatusMessage == L(StringKeys.HotReloadApplied, "Program.Compute"), Patience),
+            "The applied hot reload was not reported in the status bar.");
         Assert.Equal(L(StringKeys.HotReloadApplied, "Program.Compute"), viewModel.StatusMessage);
 
         // The second edit is made against what the first left in the program, not against the build.

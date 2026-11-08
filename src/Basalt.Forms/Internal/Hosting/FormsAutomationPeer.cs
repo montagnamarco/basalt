@@ -3,13 +3,15 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
+using Avalonia.VisualTree;
 
 namespace System.Windows.Forms.Internal.Hosting;
 
 /// <summary>Exposes the drawn controls through Avalonia's platform accessibility bridge.</summary>
-internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvider, IValueProvider, IToggleProvider
+internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvider, IValueProvider, IToggleProvider, IEmbeddedRootProvider
 {
     private readonly FormsCanvas _canvas;
+    private readonly FormsAutomationPeer _rootPeer;
     private readonly AccessibleObject _accessible;
     private readonly ConditionalWeakTable<AccessibleObject, FormsAutomationPeer> _peers;
     private readonly List<FormsAutomationPeer> _children = [];
@@ -18,18 +20,26 @@ internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvid
     private readonly EventHandler _visibilityChanged;
     private readonly EventHandler _textChanged;
     private readonly EventHandler _childVisibilityChanged;
+    private readonly EventHandler _checkStateChanged;
+    private readonly EventHandler _focusChanged;
+    private readonly Control? _focusWindow;
+    private readonly Action<AccessibleEvents, int> _notification;
     private readonly HashSet<Control> _observedChildren = [];
     private bool _disposed;
 
+    public event EventHandler? FocusChanged;
+
     internal FormsAutomationPeer(FormsCanvas canvas)
-        : this(canvas, canvas.Root.AccessibilityObject, new(), canvas)
+        : this(canvas, canvas.Root.AccessibilityObject, new(), canvas, null)
     {
     }
 
     private FormsAutomationPeer(FormsCanvas canvas, AccessibleObject accessible,
-        ConditionalWeakTable<AccessibleObject, FormsAutomationPeer> peers, Avalonia.Controls.Control owner) : base(owner)
+        ConditionalWeakTable<AccessibleObject, FormsAutomationPeer> peers, Avalonia.Controls.Control owner,
+        FormsAutomationPeer? rootPeer) : base(owner)
     {
         _canvas = canvas;
+        _rootPeer = rootPeer ?? this;
         _accessible = accessible;
         _peers = peers;
         _visualOwner = owner == canvas ? null : owner;
@@ -48,7 +58,15 @@ internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvid
                 parent.InvalidateChildren();
             }
         };
-        _textChanged = (_, _) => RaisePropertyChangedEvent(AutomationElementIdentifiers.NameProperty, null, GetName());
+        _textChanged = (_, _) =>
+        {
+            RaisePropertyChangedEvent(AutomationElementIdentifiers.NameProperty, null, GetName());
+            if (GetProvider<IValueProvider>() is { } value)
+                RaisePropertyChangedEvent(ValuePatternIdentifiers.ValueProperty, null, value.Value);
+        };
+        _checkStateChanged = (_, _) => NotifyPropertyChange(AccessibleEvents.StateChange);
+        _focusChanged = (_, _) => NotifyFocus();
+        _notification = NotifyClients;
         _childVisibilityChanged = (_, _) =>
         {
             SynchronizeChildren();
@@ -60,9 +78,16 @@ internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvid
             control.ControlRemoved += _treeChanged;
             control.VisibleChanged += _visibilityChanged;
             control.TextChanged += _textChanged;
+            control.AccessibilityNotification += _notification;
+            if (control is CheckBox checkBox) checkBox.CheckStateChanged += _checkStateChanged;
         }
 
-        if (_visualOwner is null) canvas.DetachedFromVisualTree += (_, _) => Detach();
+        if (_visualOwner is null)
+        {
+            _focusWindow = canvas.Root.TopLevelControl;
+            if (_focusWindow is not null) _focusWindow.AccessibilityFocusChanged += _focusChanged;
+            canvas.DetachedFromVisualTree += (_, _) => Detach();
+        }
     }
 
     protected override IReadOnlyList<AutomationPeer>? GetChildrenCore()
@@ -97,7 +122,7 @@ internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvid
             children.Add(_peers.GetValue(child, accessible =>
             {
                 var owner = new AutomationOwner { IsHitTestVisible = false };
-                var peer = new FormsAutomationPeer(_canvas, accessible, _peers, owner);
+                var peer = new FormsAutomationPeer(_canvas, accessible, _peers, owner, _rootPeer);
                 owner.Peer = peer;
                 _canvas.AttachAutomationOwner(owner);
                 return peer;
@@ -129,9 +154,112 @@ internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvid
             control.ControlRemoved -= _treeChanged;
             control.VisibleChanged -= _visibilityChanged;
             control.TextChanged -= _textChanged;
+            control.AccessibilityNotification -= _notification;
+            if (control is CheckBox checkBox) checkBox.CheckStateChanged -= _checkStateChanged;
         }
 
+        if (_focusWindow is not null) _focusWindow.AccessibilityFocusChanged -= _focusChanged;
         if (_visualOwner is not null) _canvas.DetachAutomationOwner(_visualOwner);
+    }
+
+    private void NotifyClients(AccessibleEvents accessibleEvent, int childId)
+    {
+        if (_disposed) return;
+        if (childId == 0)
+        {
+            NotifyPropertyChange(accessibleEvent);
+            return;
+        }
+
+        SynchronizeChildren();
+        if (childId <= _children.Count) _children[childId - 1].NotifyPropertyChange(accessibleEvent);
+    }
+
+    private void NotifyPropertyChange(AccessibleEvents accessibleEvent)
+    {
+        switch (accessibleEvent)
+        {
+            case AccessibleEvents.Focus:
+                NotifyFocus();
+                break;
+            case AccessibleEvents.NameChange:
+                RaisePropertyChangedEvent(AutomationElementIdentifiers.NameProperty, null, GetName());
+                break;
+            case AccessibleEvents.DescriptionChange:
+            case AccessibleEvents.HelpChange:
+                RaisePropertyChangedEvent(AutomationElementIdentifiers.HelpTextProperty, null, GetHelpText());
+                break;
+            case AccessibleEvents.ValueChange:
+                var value = GetProvider<IValueProvider>();
+                if (value is not null)
+                    RaisePropertyChangedEvent(ValuePatternIdentifiers.ValueProperty, null, value.Value);
+                break;
+            case AccessibleEvents.StateChange:
+                var toggle = GetProvider<IToggleProvider>();
+                if (toggle is not null)
+                    RaisePropertyChangedEvent(TogglePatternIdentifiers.ToggleStateProperty, null, toggle.ToggleState);
+                break;
+            case AccessibleEvents.LocationChange:
+                RaisePropertyChangedEvent(AutomationElementIdentifiers.BoundingRectangleProperty, null, GetBoundingRectangle());
+                break;
+            case AccessibleEvents.Reorder:
+            case AccessibleEvents.Create:
+            case AccessibleEvents.Destroy:
+            case AccessibleEvents.Show:
+            case AccessibleEvents.Hide:
+                SynchronizeChildren();
+                InvalidateChildren();
+                break;
+        }
+    }
+
+    private void NotifyFocus()
+    {
+        if (_disposed || _rootPeer._disposed) return;
+
+        _rootPeer.FocusChanged?.Invoke(_rootPeer, EventArgs.Empty);
+    }
+
+    public AutomationPeer? GetFocus()
+    {
+        if (_disposed) return null;
+        return FindFocusedPeer();
+    }
+
+    private FormsAutomationPeer? FindFocusedPeer()
+    {
+        if (_accessible.State.HasFlag(AccessibleStates.Focused)) return this;
+
+        SynchronizeChildren();
+        foreach (var child in _children)
+        {
+            var focused = child.FindFocusedPeer();
+            if (focused is not null) return focused;
+        }
+
+        return null;
+    }
+
+    public AutomationPeer? GetPeerFromPoint(Point point)
+    {
+        if (_disposed) return null;
+        if (Avalonia.Controls.TopLevel.GetTopLevel(_canvas) is null) return null;
+
+        return FindPeerAtPoint(point);
+    }
+
+    private FormsAutomationPeer? FindPeerAtPoint(Point point)
+    {
+        if (!GetBoundingRectangle().Contains(point)) return null;
+
+        SynchronizeChildren();
+        foreach (var child in _children)
+        {
+            var hit = child.FindPeerAtPoint(point);
+            if (hit is not null) return hit;
+        }
+
+        return this;
     }
 
     protected override string? GetNameCore() => _accessible.Name;
@@ -149,7 +277,11 @@ internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvid
     {
         var bounds = _accessible.Bounds;
         var rootLocation = _canvas.Root.PointToScreen(Drawing.Point.Empty);
-        return new Rect(bounds.X - rootLocation.X, bounds.Y - rootLocation.Y, bounds.Width, bounds.Height);
+        var canvasPoint = new Point(bounds.X - rootLocation.X, bounds.Y - rootLocation.Y);
+        var topLevel = Avalonia.Controls.TopLevel.GetTopLevel(_canvas);
+        var topLevelPoint = topLevel is null ? null : _canvas.TranslatePoint(canvasPoint, topLevel);
+
+        return new Rect(topLevelPoint ?? canvasPoint, new Size(bounds.Width, bounds.Height));
     }
 
     protected override void SetFocusCore() => _accessible.OwnerControl?.Focus();
@@ -214,6 +346,7 @@ internal sealed class FormsAutomationPeer : ControlAutomationPeer, IInvokeProvid
 
     protected override object? GetProviderCore(Type providerType)
     {
+        if (providerType == typeof(IEmbeddedRootProvider)) return _visualOwner is null ? this : null;
         if (providerType == typeof(IInvokeProvider))
         {
             return _accessible.OwnerControl is ButtonBase ? this : null;

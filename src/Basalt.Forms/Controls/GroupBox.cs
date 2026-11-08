@@ -159,7 +159,8 @@ public partial class GroupBox : Control
         var textSize = string.IsNullOrEmpty(text) ? Size.Empty : TextRenderer.MeasureText(text, Font);
 
         // The etched frame starts low enough that the caption's text sits astride its top edge.
-        var frameTop = textSize.Height / 2;
+        var captionHeight = string.IsNullOrEmpty(text) ? FontHeight : textSize.Height;
+        var frameTop = captionHeight / 2;
         var frame = new Rectangle(0, frameTop, ClientSize.Width, Math.Max(ClientSize.Height - frameTop, 0));
 
         var portable = PortableVisualStylesEnabled
@@ -169,7 +170,8 @@ public partial class GroupBox : Control
 
         if (palette is null)
         {
-            ControlPaint.DrawBorder3D(graphics, frame, Border3DStyle.Etched);
+            if (string.IsNullOrEmpty(text)) PaintClassicFrame(graphics, frameTop);
+            else ControlPaint.DrawBorder3D(graphics, frame, Border3DStyle.Etched);
         }
         else if (frame.Width > 0 && frame.Height > 0)
         {
@@ -191,6 +193,36 @@ public partial class GroupBox : Control
         }
 
         base.OnPaint(e);
+    }
+
+    private void PaintClassicFrame(Graphics graphics, int frameTop)
+    {
+        if (ClientSize.Width < 2 || ClientSize.Height <= frameTop) return;
+
+        var frameColors = ClassicGroupBoxFrameColors.From(GetClassicFrameBackColor());
+
+        // The classic group box offsets the light outline down and right from the dark one.
+        using var light = new Pen(frameColors.Light);
+        using var dark = new Pen(frameColors.Dark);
+        graphics.DrawRectangle(light, 1, frameTop, ClientSize.Width - 2, ClientSize.Height - frameTop - 1);
+        graphics.DrawRectangle(dark, 0, frameTop - 1, ClientSize.Width - 2, ClientSize.Height - frameTop - 1);
+        using var corner = new SolidBrush(frameColors.Light);
+        graphics.FillRectangle(corner, ClientSize.Width - 1, frameTop - 1, 1, 1);
+        graphics.FillRectangle(corner, 0, ClientSize.Height - 1, 1, 1);
+    }
+
+    private Color GetClassicFrameBackColor()
+    {
+        var color = BackColor;
+        var ancestor = Parent;
+
+        while (color.A < 255 && ancestor is not null)
+        {
+            color = ancestor.BackColor;
+            ancestor = ancestor.Parent;
+        }
+
+        return color.A == 255 ? color : SystemColors.Control;
     }
 
     public override string ToString() => $"{base.ToString()}, Text: {Text}";

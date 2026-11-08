@@ -42,6 +42,8 @@ public partial class ProgressBar
         Invalidate();
     }
 
+    internal override Color DeclaredDefaultForeColor => s_defaultForeColor;
+
     /// <summary>Mirrors which end of the bar fills first; there is no Win32 mirroring transform behind it, so this is the whole effect.</summary>
     [DefaultValue(false)]
     [Localizable(true)]
@@ -84,7 +86,7 @@ public partial class ProgressBar
         set => base.DoubleBuffered = value;
     }
 
-    public override void ResetForeColor() => base.ResetForeColor();
+    public override void ResetForeColor() => ForeColor = s_defaultForeColor;
 
     [Browsable(false)]
     [EditorBrowsable(EditorBrowsableState.Never)]

@@ -16,7 +16,12 @@ public class DataGridViewElement
         if (ReferenceEquals(_dataGridView, dataGridView)) return;
 
         _dataGridView = dataGridView;
+        OnDataGridViewAssigned();
         OnDataGridViewChanged();
+    }
+
+    internal virtual void OnDataGridViewAssigned()
+    {
     }
 
     protected virtual void OnDataGridViewChanged()

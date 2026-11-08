@@ -747,10 +747,21 @@ public sealed partial class DotnetTestService : ITestService
         string projectPath, IReadOnlyList<string> arguments, IReadOnlyList<string> programArguments,
         CancellationToken ct, HostDebug? host = null)
     {
-        var startInfo = DotnetProcess.CreateStartInfo();
+        // Discovery builds too. Reusing outputs through a different directory
+        // alias after the IDE build can leave test dependencies out of its deps file.
+        var requestedDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        var physicalDirectory = await Task.Run(
+            () => PathIdentity.Canonical(requestedDirectory), ct).ConfigureAwait(false);
+        var physicalProjectPath = Path.Combine(physicalDirectory, Path.GetFileName(projectPath));
+
+        var startInfo = DotnetProcess.CreateStartInfo(physicalDirectory);
         LastStartInfo = startInfo;
 
-        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        for (var argumentIndex = 0; argumentIndex < arguments.Count; argumentIndex++)
+        {
+            var argument = argumentIndex == 1 ? physicalProjectPath : arguments[argumentIndex];
+            startInfo.ArgumentList.Add(argument);
+        }
 
         // "dotnet test" restores and builds, so it needs the properties the
         // IDE's own build used, or it would rebuild the project the way

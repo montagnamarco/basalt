@@ -45,6 +45,8 @@ public partial class DataGridView
         if (CanSelect) Focus();
         if (e.Button != MouseButtons.Left) return;
 
+        var isColumnDivider = e.Y < OriginY && ColumnDividerAt(e.X) is not null;
+
         if (e.Clicks >= 2)
         {
             HandleColumnDividerDoubleClick(e.X, e.Y);
@@ -71,7 +73,7 @@ public partial class DataGridView
                 break;
 
             case DataGridViewHitTestType.ColumnHeader:
-                SelectWholeColumn(hit.ColumnIndex, shift, control);
+                SelectWholeColumn(hit.ColumnIndex, shift, control, sortColumn: !isColumnDivider);
                 break;
         }
 
@@ -283,13 +285,13 @@ public partial class DataGridView
         Invalidate();
     }
 
-    /// <summary>Column-header click: selects the column, and sorts it first when SortMode is Automatic.</summary>
-    private void SelectWholeColumn(int columnIndex, bool extend, bool toggle)
+    /// <summary>Column-header click: selects the column and sorts it when requested and SortMode is Automatic.</summary>
+    private void SelectWholeColumn(int columnIndex, bool extend, bool toggle, bool sortColumn)
     {
         if (columnIndex < 0) return;
 
         var column = Columns[columnIndex];
-        if (column.SortMode == DataGridViewColumnSortMode.Automatic)
+        if (sortColumn && column.SortMode == DataGridViewColumnSortMode.Automatic)
         {
             var direction = SortedColumn == column && SortOrder == SortOrder.Ascending
                 ? global::System.ComponentModel.ListSortDirection.Descending

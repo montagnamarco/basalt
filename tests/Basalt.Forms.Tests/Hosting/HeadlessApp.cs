@@ -12,6 +12,14 @@ namespace Basalt.Forms.Tests.Hosting;
 /// </summary>
 public sealed class HeadlessApp : Avalonia.Application
 {
+    public override void OnFrameworkInitializationCompleted()
+    {
+        // Unexpected input errors must fail tests instead of opening a modal error window.
+        System.Windows.Forms.Application.SetUnhandledExceptionMode(
+            System.Windows.Forms.UnhandledExceptionMode.ThrowException);
+        base.OnFrameworkInitializationCompleted();
+    }
+
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<HeadlessApp>()
             .UseSkia()

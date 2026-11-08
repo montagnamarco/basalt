@@ -59,7 +59,14 @@ public sealed class LaunchSettings
 
         try
         {
-            var parsed = JsonNode.Parse(File.ReadAllText(source)) as JsonObject
+            // SDK launch profiles allow comments and trailing commas. Rejecting
+            // them here would silently replace valid launch options with defaults.
+            var documentOptions = new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            };
+            var parsed = JsonNode.Parse(File.ReadAllText(source), documentOptions: documentOptions) as JsonObject
                          ?? NewDocument(projectName);
 
             // The first profile that runs the project is the one the IDE runs, matching what "dotnet run" does

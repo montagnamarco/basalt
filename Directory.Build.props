@@ -11,6 +11,7 @@
     <AvaloniaWebViewVersion>12.1.0</AvaloniaWebViewVersion>
     <SystemResourcesExtensionsVersion>10.0.12</SystemResourcesExtensionsVersion>
     <SystemIoPortsVersion>10.0.12</SystemIoPortsVersion>
+    <SystemConfigurationManagerVersion>10.0.12</SystemConfigurationManagerVersion>
     <!--
       Basalt.WinForms and Basalt.Drawing have a line of versions of their own,
       shared because the WinForms assemblies use Drawing's internals and the

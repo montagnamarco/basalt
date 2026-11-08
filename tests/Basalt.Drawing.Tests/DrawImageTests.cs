@@ -50,15 +50,16 @@ public class DrawImageTests
             graphics.DrawImage(image, 0, 0);
         }
 
-        // At half of 96 dpi each pixel covers two.
-        Assert.Equal(Color.Red.ToArgb(), target.GetPixel(1, 1).ToArgb());
+        // At half of 96 dpi the native renderer samples at twice the size.
+        Assert.Equal(Color.Cyan.ToArgb(), target.GetPixel(1, 1).ToArgb());
         Assert.Equal(Color.Lime.ToArgb(), target.GetPixel(2, 0).ToArgb());
-        Assert.Equal(Color.Magenta.ToArgb(), target.GetPixel(5, 3).ToArgb());
+        Assert.Equal(Color.Magenta.ToArgb(), target.GetPixel(4, 2).ToArgb());
+        Assert.Equal(0, target.GetPixel(5, 3).A);
         Assert.Equal(0, target.GetPixel(6, 0).A);
     }
 
     [Fact]
-    public void Drawn_into_a_rectangle_an_image_is_scaled_to_fill_it()
+    public void Drawn_into_a_rectangle_an_image_uses_native_nearest_sampling()
     {
         using var image = MakeSource();
         using var target = new Bitmap(6, 4);
@@ -73,7 +74,16 @@ public class DrawImageTests
         {
             for (var x = 0; x < 6; x++)
             {
-                Assert.Equal(Source[y / 2, x / 2].ToArgb(), target.GetPixel(x, y).ToArgb());
+                var sourceX = (x + 1) / 2;
+                var sourceY = (y + 1) / 2;
+                var expected = 0;
+
+                if (sourceX < 3 && sourceY < 2)
+                {
+                    expected = Source[sourceY, sourceX].ToArgb();
+                }
+
+                Assert.Equal(expected, target.GetPixel(x, y).ToArgb());
             }
         }
     }
@@ -111,9 +121,13 @@ public class DrawImageTests
             graphics.DrawImage(image, new[] { new PointF(1, 0), new PointF(4, 0), new PointF(4, 2) });
         }
 
-        Assert.Equal(Color.Red.ToArgb(), target.GetPixel(2, 0).ToArgb());
-        Assert.Equal(Color.Yellow.ToArgb(), target.GetPixel(3, 1).ToArgb());
-        Assert.Equal(Color.Cyan.ToArgb(), target.GetPixel(4, 1).ToArgb());
+        Assert.Equal(Color.Red.ToArgb(), target.GetPixel(1, 0).ToArgb());
+        Assert.Equal(Color.Lime.ToArgb(), target.GetPixel(2, 0).ToArgb());
+        Assert.Equal(Color.Blue.ToArgb(), target.GetPixel(3, 0).ToArgb());
+        Assert.Equal(Color.Cyan.ToArgb(), target.GetPixel(3, 1).ToArgb());
+        Assert.Equal(Color.Magenta.ToArgb(), target.GetPixel(4, 1).ToArgb());
+        Assert.Equal(0, target.GetPixel(2, 1).A);
+        Assert.Equal(0, target.GetPixel(5, 1).A);
     }
 
     [Fact]

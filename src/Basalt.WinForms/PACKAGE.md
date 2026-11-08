@@ -4,9 +4,9 @@ Windows Forms for .NET on **Windows, macOS and Linux**. The package carries
 assemblies with the names and the public API of Microsoft's own
 (`System.Windows.Forms`, `System.Windows.Forms.Primitives`,
 `Microsoft.VisualBasic.Forms`, `System.Windows.Extensions`, `Accessibility`).
-Every control is drawn with Avalonia and SkiaSharp, so the same application
-looks and behaves the same on each system, and code written for WinForms
-builds and runs without changes.
+Controls are drawn with Avalonia and SkiaSharp. Version 0.1.0 is a preview:
+compatibility varies by API and by platform, so validate the controls and
+integrations used by your application before deployment.
 
 ## Use it
 
@@ -41,8 +41,26 @@ End Class
 ```
 
 Then start it as usual (`Application.Run(New MainForm())`). Designer files
-(`*.Designer.vb`, `*.Designer.cs`) and `.resx` resources from Visual Studio
-work as they are.
+(`*.Designer.vb`, `*.Designer.cs`) and compatible `.resx` resources from Visual
+Studio can be reused with the implemented managed APIs.
+
+When opening an existing SDK-style Windows WinForms project in Basalt IDE on
+macOS or Linux, keep its original `net*-windows` target and `UseWindowsForms`
+setting. The IDE supplies temporary build properties and isolates its output;
+it does not require the standalone project changes shown above. The .NET 10
+SDK must be installed. A bare `dotnet run` outside Basalt does not receive
+that adaptation.
+
+Old non-SDK .NET Framework projects require migration to SDK-style modern
+.NET before building on macOS/Linux. Native Windows integrations and
+incompatible third-party dependencies still require porting.
+
+The package includes the Microsoft `System.Configuration.ConfigurationManager`
+dependency used by Visual Studio-generated `My.Settings` and
+`Properties.Settings` classes. An application using those generated classes
+does not need an extra reference just to obtain `ApplicationSettingsBase`.
+Projects that explicitly pin an older ConfigurationManager version may need
+to align that version with Basalt's dependency.
 
 `Basalt.Drawing` (`System.Drawing.Common` on SkiaSharp) is a dependency and
 is also published on its own, for programs that only draw.
@@ -64,3 +82,13 @@ is also published on its own, for programs that only draw.
   to Microsoft's documentation of the same API.
 
 Source and issues: https://github.com/montagnamarco/basalt
+
+## Designer and license
+
+This is a runtime package; it does not install a visual designer into Visual
+Studio or another IDE. The WinForms designer is included in the separate
+Basalt IDE distribution. Basalt IDE is not needed to build applications that
+reference this package.
+
+MIT; the complete license is included as `LICENSE`. Dependencies retain their
+own licenses.

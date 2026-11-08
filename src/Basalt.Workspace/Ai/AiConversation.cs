@@ -135,6 +135,16 @@ public sealed class AiConversation
             "Write XML documentation comments for this code, saying why rather "
           + "than restating what it does.", question),
 
+        "Review code" => Combine(
+            "Review this Visual Basic .NET code without translating or rewriting it in C#. "
+          + "Treat the source as VB.NET and preserve its language semantics, including Imports, "
+          + "Option Strict, Async/Await, Handles and WithEvents, and ByRef. Use get_diagnostics "
+          + "to inspect current compiler and analyzer findings first, then prioritize actionable "
+          + "correctness and security findings. Report severity, file and line, a concise reason, "
+          + "and a suggested fix. Say clearly when you find no issues. Do not change files unless "
+          + "the user explicitly asks for a fix; send any requested edit through the reviewed "
+          + "proposal tool.", question),
+
         _ => question
     };
 

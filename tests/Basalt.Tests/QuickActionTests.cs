@@ -48,6 +48,10 @@ public sealed class QuickActionTests : IDisposable
     }
 
     [Theory]
+    [InlineData("MessageBox")]
+    [InlineData("MessageBox   ")]
+    [InlineData("MessageBox.Show(\"Hello\")   ")]
+    [InlineData("MessageBox.Show(\"Hello\")")]
     [InlineData("MessageBox.")]
     [InlineData("messagebox.")]
     [InlineData("MessageBox.Show")]
@@ -62,10 +66,79 @@ public sealed class QuickActionTests : IDisposable
                 new System.Xml.Linq.XElement("HintPath", typeof(System.Windows.Forms.MessageBox).Assembly.Location))));
         xml.Save(project);
         using var service = await OpenAsync(SourceLanguage.VisualBasic);
-        var actions = await service.GetQuickActionsAsync(path, code.IndexOf(expression, StringComparison.Ordinal) + expression.LastIndexOf('.') + 1);
+        var actions = await service.GetQuickActionsAsync(path, code.IndexOf(expression, StringComparison.Ordinal) + expression.Length);
         var previews = await Task.WhenAll(actions.Select(action => service.PreviewQuickActionAsync(path, action)));
         Assert.Contains(previews, preview => preview.CanApply && preview.Changes.Any(change =>
             change.NewText.Contains("Imports System.Windows.Forms", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("MessageBox")]
+    [InlineData("Public Class Probe\nMessageBox\nEnd Class")]
+    [InlineData("Module Probe\nMessageBox\nEnd Module")]
+    public async Task BareMessageBoxOffersAnImportWhileTheDeclarationIsStillIncomplete(string code)
+    {
+        var path = CreateProject(SourceLanguage.VisualBasic, code);
+        var project = Path.Combine(_root, "Probe.vbproj");
+        var xml = System.Xml.Linq.XDocument.Load(project);
+        xml.Root!.Add(new System.Xml.Linq.XElement("ItemGroup",
+            new System.Xml.Linq.XElement("Reference", new System.Xml.Linq.XAttribute("Include", "System.Windows.Forms"),
+                new System.Xml.Linq.XElement("HintPath", typeof(System.Windows.Forms.MessageBox).Assembly.Location))));
+        xml.Save(project);
+        using var service = await OpenAsync(SourceLanguage.VisualBasic);
+
+        var actions = await service.GetQuickActionsAsync(path, code, code.IndexOf("MessageBox", StringComparison.Ordinal) + 10);
+        Assert.Contains(actions, action => action.Title.Contains("System.Windows.Forms", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("MessageBox")]
+    [InlineData("Public Class Probe\nPublic Sub Test()\nMessageBox\nEnd Sub\nEnd Class")]
+    [InlineData("' Keep this header.\r\nOption Strict On\r\nPublic Class Probe\r\nMessageBox\r\nEnd Class\r\n")]
+    public async Task StandaloneVisualBasicFileOffersAnActionableImport(string code)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "Loose.vb");
+        await File.WriteAllTextAsync(path, code);
+        using var service = new RoslynLanguageService();
+
+        var actions = await service.GetQuickActionsAsync(path, code,
+            code.IndexOf("MessageBox", StringComparison.Ordinal) + "MessageBox".Length);
+        var action = Assert.Single(actions, candidate => candidate.Title == "Imports System.Windows.Forms");
+        var preview = await service.PreviewQuickActionAsync(path, action);
+        Assert.True(preview.CanApply, preview.Problem);
+        var change = Assert.Single(preview.Changes);
+        Assert.Equal(path, change.FilePath);
+        Assert.Equal(code, change.OriginalText);
+        Assert.Contains("Imports System.Windows.Forms", change.NewText, StringComparison.Ordinal);
+        Assert.Equal(change.NewText, await service.ApplyQuickActionAsync(path, action));
+        Assert.Equal(code, await File.ReadAllTextAsync(path));
+        if (code.StartsWith("' Keep this header.", StringComparison.Ordinal))
+        {
+            Assert.StartsWith("' Keep this header.\r\nOption Strict On\r\n", change.NewText);
+            Assert.DoesNotContain("\n", change.NewText.Replace("\r\n", "", StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData("Public Class Probe\nPublic Sub Test()\nDim text = \"MessageBox\"\nEnd Sub\nEnd Class")]
+    [InlineData("Public Class Probe\n' MessageBox\nEnd Class")]
+    [InlineData("Public Class Probe\nPublic Sub Test()\nDim MessageBox As Integer\nMessageBox = 1\nEnd Sub\nEnd Class")]
+    [InlineData("#If MessageBox Then\n#End If\nPublic Class Probe\nEnd Class")]
+    public async Task DoesNotOfferATypeImportForLiteralCommentLocalOrConditionalNames(string code)
+    {
+        var path = CreateProject(SourceLanguage.VisualBasic, code);
+        var project = Path.Combine(_root, "Probe.vbproj");
+        var xml = System.Xml.Linq.XDocument.Load(project);
+        xml.Root!.Add(new System.Xml.Linq.XElement("ItemGroup",
+            new System.Xml.Linq.XElement("Reference", new System.Xml.Linq.XAttribute("Include", "System.Windows.Forms"),
+                new System.Xml.Linq.XElement("HintPath", typeof(System.Windows.Forms.MessageBox).Assembly.Location))));
+        xml.Save(project);
+        using var service = await OpenAsync(SourceLanguage.VisualBasic);
+
+        var actions = await service.GetQuickActionsAsync(path, code,
+            code.LastIndexOf("MessageBox", StringComparison.Ordinal) + "MessageBox".Length);
+        Assert.DoesNotContain(actions, action => action.Title.Contains("System.Windows.Forms", StringComparison.Ordinal));
     }
 
     [Fact]

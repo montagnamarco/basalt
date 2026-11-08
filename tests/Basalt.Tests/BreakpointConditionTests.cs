@@ -59,16 +59,15 @@ public class BreakpointConditionDialogTests
     }
 
     [AvaloniaFact]
-    public void TreatsAnUnreadableHitCountAsEveryTime()
+    public void AnUnreadableHitCountDoesNotSilentlyRemoveTheExistingCondition()
     {
-        // The user meant "every time" and typed something odd; refusing it
-        // would be worse than taking the meaning.
-        var dialog = new BreakpointConditionDialog(At(6));
+        var dialog = new BreakpointConditionDialog(At(6, "total > 0", 3));
 
         dialog.HitCountText = "lots";
         dialog.Accept(At(6));
 
-        Assert.Null(dialog.Result!.HitCount);
+        Assert.Null(dialog.Result);
+        Assert.Equal("lots", dialog.HitCountText);
     }
 
     [AvaloniaFact]

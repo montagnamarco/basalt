@@ -379,9 +379,19 @@ public partial class TabControl
     protected override void ScaleCore(float dx, float dy)
     {
         base.ScaleCore(dx, dy);
+    }
 
-        _padding = new Point((int)Math.Round(_padding.X * dx), (int)Math.Round(_padding.Y * dy));
-        if (!_itemSize.IsEmpty) _itemSize = new Size((int)Math.Round(_itemSize.Width * dx), (int)Math.Round(_itemSize.Height * dy));
+    internal override void ScaleAdditionalMetrics(SizeF factor)
+    {
+        base.ScaleAdditionalMetrics(factor);
+
+        _padding = new Point((int)Math.Round(_padding.X * factor.Width), (int)Math.Round(_padding.Y * factor.Height));
+        if (!_itemSize.IsEmpty)
+        {
+            _itemSize = new Size((int)Math.Round(_itemSize.Width * factor.Width), (int)Math.Round(_itemSize.Height * factor.Height));
+        }
+
+        RelayoutStrip();
     }
 
     // Declared as the base Control.ControlCollection, exactly as Microsoft's TabControl does: the override

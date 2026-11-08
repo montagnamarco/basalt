@@ -1,5 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.VisualBasic;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.CodeAnalysis.VisualBasic.Syntax;
 
@@ -50,28 +52,27 @@ public sealed class ImportsRefactoring
         if (imports.Count == 0)
             return RefactoringPreview.Refused(Title, "This file has no imports.");
 
-        var used = UsedNamespaces(root, model, ct);
+        var used = UsedImportTargets(root, model, ct);
 
         var kept = imports
-            .Where(i => IsUsed(i, used))
+            .Where(import => IsUsed(import, used, model, ct))
             .ToList();
 
         var removed = imports.Count - kept.Count;
         var original = text.ToString();
         var lineEnding = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
-        // From the first import to the end of the last, so what sits between
-        // them goes too, and what surrounds them is untouched.
-        var block = TextSpan.FromBounds(imports[0].SpanStart, imports[^1].Span.End);
-        var pruned = text.Replace(block, string.Join(lineEnding, kept.Select(k => k.ToString().TrimEnd())));
+        // Keep comments and preprocessor directives when removing a statement.
+        // Rebuilding a text block from statement.ToString() silently discards the
+        // trivia between imports, including the user's explanations.
+        var prunedRoot = RemoveUnusedImports(unit, kept);
+        var prunedDocument = document.WithSyntaxRoot(prunedRoot);
+        var pruned = await prunedDocument.GetTextAsync(ct).ConfigureAwait(false);
 
-        // The order and the groups are Roslyn's own, read from the document's options: the user's
-        // defaults from Settings, or the solution's .editorconfig where it says otherwise. A homemade
-        // ordering put every namespace but System in one group, where Visual Studio separates them
-        // by their first identifier.
+        // Roslyn reads sorting and grouping options from the document's editorconfig.
         var organized = kept.Count == 0
             ? pruned
-            : await OrganizeAsync(document.WithText(pruned), lineEnding, ct).ConfigureAwait(false);
+            : await OrganizeAsync(prunedDocument, lineEnding, ct).ConfigureAwait(false);
 
         var updated = organized.ToString();
 
@@ -88,6 +89,28 @@ public sealed class ImportsRefactoring
         return new RefactoringPreview(
             summary, [new FileChangePreview(filePath, text.ToString(), updated)]);
     }
+
+    private static CompilationUnitSyntax RemoveUnusedImports(
+        CompilationUnitSyntax unit, IReadOnlyList<ImportsStatementSyntax> kept)
+    {
+        var removedIndices = Enumerable.Range(0, unit.Imports.Count)
+            .Where(index => !kept.Contains(unit.Imports[index]))
+            .ToArray();
+        var prepared = unit.ReplaceNodes(removedIndices.Select(index => unit.Imports[index]),
+            (statement, _) => statement
+                .WithLeadingTrivia(KeepMeaningfulTrivia(statement.GetLeadingTrivia()))
+                .WithTrailingTrivia(KeepMeaningfulTrivia(statement.GetTrailingTrivia())));
+
+        // Plain removed lines should disappear; comments and directives retain
+        // their surrounding line endings so they cannot merge with code.
+        return prepared.RemoveNodes(removedIndices.Select(index => prepared.Imports[index]),
+            SyntaxRemoveOptions.KeepExteriorTrivia | SyntaxRemoveOptions.KeepUnbalancedDirectives)!;
+    }
+
+    private static SyntaxTriviaList KeepMeaningfulTrivia(SyntaxTriviaList trivia) =>
+        trivia.Any(item => !item.IsKind(SyntaxKind.WhitespaceTrivia) && !item.IsKind(SyntaxKind.EndOfLineTrivia))
+            ? trivia
+            : default;
 
     /// <summary>
     /// Roslyn's Organize Imports on a document, with the line endings of the imports block put back
@@ -109,15 +132,15 @@ public sealed class ImportsRefactoring
     }
 
     /// <summary>
-    /// Every namespace something in the file actually refers to.
+    /// Every namespace or type needed by the symbols referenced in the file.
     ///
     /// Taken from the symbols the names bind to rather than from the text: a
     /// namespace can be used without ever being written out.
     /// </summary>
-    private static HashSet<string> UsedNamespaces(
+    private static HashSet<ISymbol> UsedImportTargets(
         SyntaxNode root, SemanticModel model, CancellationToken ct)
     {
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
 
         foreach (var node in root.DescendantNodes())
         {
@@ -133,29 +156,63 @@ public sealed class ImportsRefactoring
 
             if (symbol is null) continue;
 
-            for (var ns = symbol.ContainingNamespace; ns is { IsGlobalNamespace: false };
-                 ns = ns.ContainingNamespace)
+            for (var target = symbol; target is not null; target = target.ContainingSymbol)
             {
-                used.Add(ns.ToDisplayString());
+                used.Add(target);
             }
         }
 
+        AddQueryImportTargets(root, model, ct, used);
         return used;
     }
 
+    private static void AddQueryImportTargets(SyntaxNode root, SemanticModel model,
+        CancellationToken ct, HashSet<ISymbol> used)
+    {
+        foreach (var query in root.DescendantNodes().OfType<QueryExpressionSyntax>())
+        {
+            var operation = model.GetOperation(query, ct);
+            if (operation is null) continue;
+
+            // LINQ query operators have no method-name syntax. Their translated
+            // invocation operations carry the imports that ordinary names cannot reveal.
+            var pending = new Stack<IOperation>();
+            pending.Push(operation);
+            while (pending.TryPop(out var current))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (current is IInvocationOperation invocation)
+                {
+                    for (ISymbol? target = invocation.TargetMethod; target is not null; target = target.ContainingSymbol)
+                        used.Add(target);
+                }
+
+                foreach (var child in current.ChildOperations) pending.Push(child);
+            }
+        }
+    }
+
     /// <summary>
-    /// Whether an import is one of the used namespaces.
+    /// Whether an import binds to a used namespace or type.
     ///
     /// An alias or an XML namespace is always kept: what it stands for is not
     /// a namespace this can check, and dropping one would change the code.
     /// </summary>
-    private static bool IsUsed(ImportsStatementSyntax import, HashSet<string> used)
+    private static bool IsUsed(ImportsStatementSyntax import, HashSet<ISymbol> used,
+        SemanticModel model, CancellationToken ct)
     {
         foreach (var clause in import.ImportsClauses)
         {
             if (clause is not SimpleImportsClauseSyntax { Alias: null } simple) return true;
 
-            if (used.Contains(simple.Name.ToString())) return true;
+            // VB imports can name a type (Math.Abs) and contain escaped identifiers.
+            // Comparing source spelling to namespace strings drops those required imports.
+            var target = model.GetSymbolInfo(simple.Name, ct).Symbol;
+            if (target is null || used.Contains(target)) return true;
+
+            // Imports binds to a merged compilation namespace, while a used
+            // member can belong to one assembly's constituent namespace.
+            if (target is INamespaceSymbol space && space.ConstituentNamespaces.Any(used.Contains)) return true;
         }
 
         return false;

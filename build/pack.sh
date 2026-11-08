@@ -31,7 +31,10 @@ if [[ "$mode" == "--winforms-only" ]]; then
 fi
 
 echo "==> Packing into $out"
-rm -rf "$out"
+# Preserve IDE archives and staging folders prepared by build/Packages.proj.
+mkdir -p "$out"
+rm -f "$out/SHA256SUMS"
+rm -f "$out"/*.nupkg "$out"/*.snupkg
 for project in "${projects[@]}"; do
   dotnet pack "$root/$project" -c Release -o "$out" --nologo -v q
 done

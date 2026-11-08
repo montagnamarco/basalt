@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Basalt.Designer.Toolbox;
+using Basalt.Core.Localization;
 using Basalt.Shell;
 using Basalt.Shell.Controls;
 using Basalt.Shell.Docking;
@@ -77,8 +78,8 @@ public sealed class DesignerToolDockRoutingTests
             }
 
             formsHost.ShowText();
-            Assert.Null(toolbox.Content);
-            Assert.Null(properties.Content);
+            Assert.Equal(Localizer.Get(StringKeys.ToolboxNoDesign), Assert.IsType<EmptyState>(toolbox.Content).Message);
+            Assert.Equal(Localizer.Get(StringKeys.PropertiesNoDesign), Assert.IsType<EmptyState>(properties.Content).Message);
             Assert.Null(model.DesignerUndoRequested);
             Assert.Null(model.DesignerRedoRequested);
             formsHost.ShowDesigner();
@@ -103,8 +104,8 @@ public sealed class DesignerToolDockRoutingTests
 
             await model.OpenFileAsync(codePath);
             await window.SettleAsync();
-            Assert.Null(toolbox.Content);
-            Assert.Null(properties.Content);
+            Assert.Equal(Localizer.Get(StringKeys.ToolboxNoDesign), Assert.IsType<EmptyState>(toolbox.Content).Message);
+            Assert.Equal(Localizer.Get(StringKeys.PropertiesNoDesign), Assert.IsType<EmptyState>(properties.Content).Message);
             Assert.Null(model.DesignerUndoRequested);
             Assert.Null(model.DesignerRedoRequested);
 

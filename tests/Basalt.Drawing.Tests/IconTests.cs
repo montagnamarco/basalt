@@ -107,7 +107,9 @@ public class IconTests
             graphics.DrawIconUnstretched(icon, new Rectangle(2, 2, 8, 30));
         }
 
-        Assert.Equal(Color.Red.ToArgb(), scaled.GetPixel(33, 33).ToArgb());
+        Assert.Equal(Color.Red.ToArgb(), scaled.GetPixel(3, 3).ToArgb());
+        Assert.Equal(Color.FromArgb(128, Color.Red).ToArgb(), scaled.GetPixel(32, 33).ToArgb());
+        Assert.Equal(Color.FromArgb(64, Color.Red).ToArgb(), scaled.GetPixel(33, 33).ToArgb());
         Assert.Equal(0, scaled.GetPixel(34, 34).A);
         Assert.Equal(Color.Red.ToArgb(), cut.GetPixel(9, 17).ToArgb());
         Assert.Equal(0, cut.GetPixel(10, 10).A);

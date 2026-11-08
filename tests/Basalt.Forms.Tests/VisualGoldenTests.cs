@@ -1,7 +1,7 @@
+using Avalonia.Headless.XUnit;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Text.Json;
-using System.Windows.Forms;
 using Basalt.Forms.Goldens;
 
 namespace Basalt.Forms.Tests;
@@ -16,14 +16,15 @@ namespace Basalt.Forms.Tests;
 /// Outside a scenario's text rectangles, every pixel must match: GDI and Skia agree exactly on
 /// how a solid fill, a 3D edge or a system-coloured border land on the bitmap. Inside a text
 /// rectangle, the two rasterise glyphs differently, so a mismatch there is only reported, in the
-/// written summary, never asserted. Until manifest.json is in the Goldens/Visual folder, every
-/// scenario still renders, so that painting it never throws, and the comparison is skipped.
+/// written summary, never asserted. Without manifest.json the comparison is skipped;
+/// ConformanceSmokeTests separately renders every scenario and checks its pixels.
 /// </remarks>
 public class VisualGoldenTests
 {
-    private static readonly string GoldenVisualDirectory = Path.Combine(AppContext.BaseDirectory, "Goldens", "Visual");
+    private static readonly string GoldenVisualDirectory = Path.Combine(ConformanceOracleRequirement.GoldenDirectory, "Visual");
     private static readonly string ManifestFile = Path.Combine(GoldenVisualDirectory, "manifest.json");
-    private static readonly string DiffDirectory = Path.Combine(AppContext.BaseDirectory, "VisualGoldenDiffs");
+    private static readonly string DiffDirectory = Environment.GetEnvironmentVariable("BASALT_FORMS_DIFF_DIRECTORY")
+        ?? Path.Combine(AppContext.BaseDirectory, "VisualGoldenDiffs");
     private static readonly string SummaryFile = Path.Combine(DiffDirectory, "summary.txt");
     private static readonly object SummaryLock = new();
 
@@ -35,14 +36,11 @@ public class VisualGoldenTests
 
     public static TheoryData<string> Names() => [.. VisualScenarios.All.Select(scenario => scenario.Name)];
 
-    [Theory]
+    [AvaloniaTheory]
     [MemberData(nameof(Names))]
     public void A_scenario_paints_pixel_for_pixel_like_windows_outside_its_text(string name)
     {
-        if (!File.Exists(ManifestFile))
-        {
-            Assert.Skip("No recorded visual goldens yet: see tests/Basalt.Forms.Goldens/README.md.");
-        }
+        ConformanceOracleRequirement.SkipIfMissing(ManifestFile, "visual");
 
         var manifest = LoadManifest();
         if (!manifest.TryGetValue(name, out var entry))
@@ -52,9 +50,7 @@ public class VisualGoldenTests
         }
 
         var scenario = VisualScenarios.All.Single(candidate => candidate.Name == name);
-        using var control = scenario.Create();
-        using var ours = new Bitmap(entry.Width, entry.Height, PixelFormat.Format32bppArgb);
-        control.DrawToBitmap(ours, new Rectangle(0, 0, entry.Width, entry.Height));
+        using var ours = VisualScenarios.RenderHosted(scenario);
 
         using var expected = new Bitmap(Path.Combine(GoldenVisualDirectory, $"{name}.png"));
 

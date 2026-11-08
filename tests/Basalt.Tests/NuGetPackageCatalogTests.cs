@@ -1,0 +1,160 @@
+using System.Net;
+using System.Text;
+using Basalt.Workspace;
+
+namespace Basalt.Tests;
+
+public sealed class NuGetPackageCatalogTests
+{
+    private static readonly Uri ServiceIndex = new("https://packages.test/v3/index.json");
+
+    [Fact]
+    public async Task SearchDiscoversTheEndpointAndPassesPrereleaseAndSemVerOptions()
+    {
+        var handler = new RecordingHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/v3/index.json" => Json("""
+                {
+                  "resources": [
+                    { "@id": "https://packages.test/query", "@type": ["SearchQueryService/3.5.0", "SearchQueryService"] },
+                    { "@id": "https://packages.test/flat/", "@type": "PackageBaseAddress/3.0.0" }
+                  ]
+                }
+                """),
+            "/query" => Json("""
+                {
+                  "data": [
+                    {
+                      "id": "Humanizer",
+                      "version": "3.0.0-beta.1",
+                      "description": "Human readable strings",
+                      "authors": ["One", "Two"]
+                    }
+                  ]
+                }
+                """),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        });
+        using var httpClient = new HttpClient(handler);
+        using var catalog = new NuGetPackageCatalog(httpClient, ServiceIndex);
+
+        var result = Assert.Single(await catalog.SearchAsync("human readable", includePrerelease: true));
+
+        Assert.Equal("Humanizer", result.Id);
+        Assert.Equal("3.0.0-beta.1", result.Version);
+        Assert.Equal("Human readable strings", result.Description);
+        Assert.Equal("One, Two", result.Authors);
+        var query = handler.Requests.Single(request => request.AbsolutePath == "/query").Query;
+        Assert.Contains("q=human%20readable", query, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("prerelease=true", query, StringComparison.Ordinal);
+        Assert.Contains("semVerLevel=2.0.0", query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task VersionsAreNewestFirstAndExcludePrereleasesWhenRequested()
+    {
+        var handler = CreateHandler("""
+            { "versions": ["1.0.0", "1.1.0-beta.1", "1.1.0", "2.0.0-alpha.1"] }
+            """);
+        using var httpClient = new HttpClient(handler);
+        using var catalog = new NuGetPackageCatalog(httpClient, ServiceIndex);
+
+        var stableVersions = await catalog.GetVersionsAsync("Humanizer", includePrerelease: false);
+        var allVersions = await catalog.GetVersionsAsync("Humanizer", includePrerelease: true);
+
+        Assert.Equal(["1.1.0", "1.0.0"], stableVersions);
+        Assert.Equal(["2.0.0-alpha.1", "1.1.0", "1.1.0-beta.1", "1.0.0"], allVersions);
+        Assert.Contains(handler.Requests, request => request.AbsolutePath == "/flat/humanizer/index.json");
+    }
+
+    [Fact]
+    public async Task SearchPropagatesCancellationToTheHttpRequest()
+    {
+        using var requestStarted = new ManualResetEventSlim();
+        var handler = new RecordingHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/v3/index.json")
+                return Json("""
+                    {
+                      "resources": [
+                        { "@id": "https://packages.test/query", "@type": "SearchQueryService/3.0.0" },
+                        { "@id": "https://packages.test/flat/", "@type": "PackageBaseAddress/3.0.0" }
+                      ]
+                    }
+                    """);
+
+            requestStarted.Set();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new BlockingStream())
+            };
+        });
+        using var httpClient = new HttpClient(handler);
+        using var catalog = new NuGetPackageCatalog(httpClient, ServiceIndex);
+        using var cancellation = new CancellationTokenSource();
+
+        var search = catalog.SearchAsync("abc", includePrerelease: false, cancellation.Token);
+        Assert.True(requestStarted.Wait(TimeSpan.FromSeconds(2)));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => search);
+    }
+
+    private static RecordingHandler CreateHandler(string versionsJson) => new(request => request.RequestUri!.AbsolutePath switch
+    {
+        "/v3/index.json" => Json("""
+            {
+              "resources": [
+                { "@id": "https://packages.test/query", "@type": "SearchQueryService/3.0.0" },
+                { "@id": "https://packages.test/flat/", "@type": "PackageBaseAddress/3.0.0" }
+              ]
+            }
+            """),
+        "/flat/humanizer/index.json" => Json(versionsJson),
+        _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+    });
+
+    private static HttpResponseMessage Json(string content) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(content, Encoding.UTF8, "application/json")
+    };
+
+    private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<Uri> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Requests.Add(request.RequestUri!);
+            return Task.FromResult(respond(request));
+        }
+    }
+
+    private sealed class BlockingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.FromResult(0);
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

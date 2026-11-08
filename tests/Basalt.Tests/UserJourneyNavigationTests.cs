@@ -314,6 +314,10 @@ public sealed class UserJourneyNavigationTests : IDisposable
         var w = host.Window;
         var vm = (MainWindowViewModel)w.DataContext!;
 
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+                () => vm.StartupProject is not null && !vm.IsBusy, TimeSpan.FromSeconds(60)),
+            "The solution never finished loading.");
+
         await vm.OpenFileAsync(ProgramPath);
         await host.SettleAsync(5);
 
@@ -617,6 +621,12 @@ public sealed class UserJourneyNavigationTests : IDisposable
         Assert.True(await WaitUntilAsync(host, () => vm.ActiveDocument?.FilePath == HelperPath),
             "Double-clicking a hit did not open its file.");
 
+        Assert.True(await WaitUntilAsync(host,
+                () => w.CodeEditorForTests(HelperPath)?
+                    .GetVisualDescendants()
+                    .OfType<TextEditor>()
+                    .Any() == true),
+            "The opened document never created its text editor.");
         var opened = TextEditorFor(w, HelperPath);
         Assert.True(await WaitUntilAsync(host,
                 () => opened.Document.GetLineByOffset(opened.CaretOffset).LineNumber == hit.Hit!.Line),

@@ -35,8 +35,8 @@ internal readonly record struct NonClientArea(int Left, int Top, int Right, int 
 
     public const int ToolCaptionHeight = 16;
 
-    /// <summary>The width of a vertical scroll bar and the height of a horizontal one: SM_CXVSCROLL.</summary>
-    public const int ScrollBarSize = 16;
+    /// <summary>The classic 96-DPI vertical scroll bar width or horizontal scroll bar height, measured from Windows.</summary>
+    public const int ScrollBarSize = 17;
 
     public static NonClientArea None => default;
 

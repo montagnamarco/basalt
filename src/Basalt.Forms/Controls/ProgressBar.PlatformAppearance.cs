@@ -6,6 +6,8 @@ namespace System.Windows.Forms;
 
 public partial class ProgressBar
 {
+    private bool HasCustomForeColor => ForeColor != s_defaultForeColor;
+
     private void PaintPortableProgress(Graphics graphics)
     {
         var palette = PortableVisualStyles.Palette(PortableVisualStylePlatform);
@@ -25,9 +27,26 @@ public partial class ProgressBar
             return;
         }
 
-        var color = !Enabled ? palette.DisabledText : HasExplicitAppearanceForeColor ? ForeColor
-            : PortableVisualStylePlatform == PortableVisualStylePlatform.Windows ? Color.FromArgb(6, 176, 37) : palette.Accent;
-        using Brush fill = PortableVisualStylePlatform == PortableVisualStylePlatform.Windows && !HasExplicitAppearanceForeColor && Enabled
+        var hasCustomForeColor = HasCustomForeColor;
+        Color color;
+        if (!Enabled)
+        {
+            color = palette.DisabledText;
+        }
+        else if (hasCustomForeColor)
+        {
+            color = ForeColor;
+        }
+        else if (PortableVisualStylePlatform == PortableVisualStylePlatform.Windows)
+        {
+            color = Color.FromArgb(6, 176, 37);
+        }
+        else
+        {
+            color = palette.Accent;
+        }
+
+        using Brush fill = PortableVisualStylePlatform == PortableVisualStylePlatform.Windows && !hasCustomForeColor && Enabled
             ? new LinearGradientBrush(interior, Color.FromArgb(160, 225, 170), color, LinearGradientMode.Vertical)
             : new SolidBrush(color);
 

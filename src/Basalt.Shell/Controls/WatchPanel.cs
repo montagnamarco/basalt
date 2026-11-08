@@ -30,7 +30,7 @@ public sealed class WatchEntry
         // variable is not in scope in the frame being looked at, which is worth
         // showing rather than hiding as a blank.
         Failed = value is null;
-        Value = value ?? "<not available>";
+        Value = value ?? Localizer.Get(StringKeys.WatchValueUnavailable);
     }
 
     public void Reset()
@@ -51,6 +51,7 @@ public sealed class WatchPanel : UserControl
     private readonly TextBox _input;
     private readonly ListBox _list;
     private readonly List<WatchEntry> _entries = [];
+    private int _refreshGeneration;
 
     public WatchPanel()
     {
@@ -149,6 +150,20 @@ public sealed class WatchPanel : UserControl
     public async Task RefreshAsync(
         Func<string, Task<string?>> evaluate, CancellationToken ct = default)
     {
+        await RefreshCoreAsync(evaluate, () => true, ct).ConfigureAwait(true);
+    }
+
+    /// <summary>Refreshes only while the caller still points at the frame this batch belongs to.</summary>
+    internal Task RefreshForFrameAsync(
+        Func<string, Task<string?>> evaluate, Func<bool> stillWanted, CancellationToken ct = default) =>
+        RefreshCoreAsync(evaluate, stillWanted, ct);
+
+    private async Task RefreshCoreAsync(
+        Func<string, Task<string?>> evaluate, Func<bool> stillWanted, CancellationToken ct)
+    {
+        var generation = ++_refreshGeneration;
+        if (!stillWanted()) return;
+
         // A copy: the user can add or delete a watch while an evaluation is awaited, and the list itself
         // would then change under the loop.
         foreach (var entry in _entries.ToList())
@@ -157,24 +172,32 @@ public sealed class WatchPanel : UserControl
 
             // Deleted while an earlier one was being evaluated: nothing is shown for it any more.
             if (!_entries.Contains(entry)) continue;
+            if (generation != _refreshGeneration || !stillWanted()) return;
 
+            string? value;
             try
             {
                 // ConfigureAwait(true): the display is updated below.
-                entry.Update(await evaluate(entry.Expression).ConfigureAwait(true));
+                value = await evaluate(entry.Expression).ConfigureAwait(true);
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException)
             {
-                entry.Update(null);
+                value = null;
             }
+
+            ct.ThrowIfCancellationRequested();
+            if (generation != _refreshGeneration || !stillWanted()) return;
+
+            if (_entries.Contains(entry)) entry.Update(value);
         }
 
-        Refresh();
+        if (generation == _refreshGeneration && stillWanted()) Refresh();
     }
 
     /// <summary>Forgets the last values, which resuming makes meaningless.</summary>
     public void ClearValues()
     {
+        ++_refreshGeneration;
         foreach (var entry in _entries) entry.Reset();
         Refresh();
     }

@@ -16,6 +16,11 @@
     -->
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.7" />
     <!--
+      SqlClient brings 9.0.11, affected by CVE-2026-84008 and CVE-2026-70162.
+      Pin the patched 9.x version until the provider raises its minimum.
+    -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
+    <!--
       PostgreSQL's provider. Its Notice event carries RAISE NOTICE, and
       PostgresException.Position says where in the batch an error is, which the
       session turns into a line.

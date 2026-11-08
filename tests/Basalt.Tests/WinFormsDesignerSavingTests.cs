@@ -1,5 +1,6 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Basalt.Core.Localization;
 using Basalt.Shell.ViewModels;
 using Basalt.Workspace;
 
@@ -50,6 +51,7 @@ public class WinFormsDesignerSavingTests
             }
             vm.ActivateFromTabSelection(documents.Single(document => Path.GetFileName(document.FilePath) == initiatingFile));
             await vm.SaveCommand.ExecuteAsync(null);
+            Assert.Equal(Localizer.Get(StringKeys.StatusSavedMany, 3), vm.StatusMessage);
             foreach (var document in documents)
             {
                 Assert.Equal(document.Text, await File.ReadAllTextAsync(document.FilePath));

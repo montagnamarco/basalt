@@ -9,7 +9,8 @@ namespace Basalt.E2E.Tests;
 /// <remarks>
 /// The Edge already installed on Windows first, so a developer's machine
 /// needs no browser download; then Playwright's own Chromium, which CI
-/// installs. Without either the tests are skipped with the reason, as the
+/// installs, then an existing Chrome installation on any platform. Without a
+/// supported browser the tests are skipped with the reason, as the
 /// debugger tests are without netcoredbg, except on CI, where a missing
 /// browser is a broken build rather than a test to skip.
 /// </remarks>
@@ -31,6 +32,7 @@ public sealed class Browser : IAsyncLifetime
             attempts.Add(new BrowserTypeLaunchOptions { Channel = "msedge" });
 
         attempts.Add(new BrowserTypeLaunchOptions());
+        attempts.Add(new BrowserTypeLaunchOptions { Channel = "chrome" });
 
         var reasons = new List<string>();
 

@@ -39,9 +39,10 @@ public sealed partial class Graphics
     {
         ArgumentNullException.ThrowIfNull(pen);
 
-        using var paint = Stroke(pen);
-        using var aligned = AlignToPixels();
-        foreach (var rect in rects) _canvas.DrawRect(rect.ToSkia(), paint);
+        foreach (var rectangle in rects)
+        {
+            DrawRectangle(pen, rectangle);
+        }
     }
 
     public void FillRectangles(Brush brush, RectangleF[] rects) => FillRectangles(brush, (ReadOnlySpan<RectangleF>)RequirePoints(rects));

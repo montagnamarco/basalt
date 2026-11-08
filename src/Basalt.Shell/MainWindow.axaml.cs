@@ -954,22 +954,7 @@ public partial class MainWindow : Window
         _callStack = new CallStackPanel();
 
         _callStack.FrameSelected += (_, index) => Guarded.Run(
-            async () =>
-            {
-                // Looking at a caller changes which frame the variables and watch
-                // expressions are read from.
-                _debug.SelectedFrame = index;
-
-                // The stop this choice belongs to: if the program moves on while the stack is read, the line
-                // marked would be one it has left.
-                var stop = _debug.CurrentFrame;
-                var frames = await _debug.GetCallStackAsync().ConfigureAwait(true);
-
-                if (index >= 0 && index < frames.Count)
-                    await ShowFrameAsync(frames[index], () => ReferenceEquals(_debug.CurrentFrame, stop) && _debug.SelectedFrame == index);
-
-                await RefreshDebugValuesAsync();
-            },
+            () => OnCallStackFrameSelectedAsync(index),
             ViewModel.WriteOutput, "ide");
 
         _contents[_factory.CallStack] = _callStack;
@@ -1084,6 +1069,10 @@ public partial class MainWindow : Window
     /// <summary>Shows where execution stopped, and what is in scope there.</summary>
     private async Task OnDebuggerPausedAsync(StackFrame frame)
     {
+        var selectionGeneration = BeginDebugValueSelection();
+        _variables?.Clear();
+        _watch?.ClearValues();
+
         // Said once, where the program's own output is: the banner shows it only while stopped here.
         if (_debug.StoppedException is { } exception)
         {
@@ -1095,7 +1084,7 @@ public partial class MainWindow : Window
 
         // A newer stop arrived while this one's stack was read (F10 then F11 in quick succession): showing this
         // one now would mark the line the program has already left.
-        if (!ReferenceEquals(_debug.CurrentFrame, frame)) return;
+        if (!IsCurrentDebugStop(frame, selectionGeneration)) return;
 
         // Stopped where there is no source (Break All inside Thread.Sleep, a library call): the first frame of
         // the program's own is shown, as Visual Studio does, with its line and its variables. The innermost
@@ -1103,13 +1092,14 @@ public partial class MainWindow : Window
         var shown = frame.FilePath is null ? FirstFrameWithSource(frames) : 0;
         _debug.SelectedFrame = shown;
 
-        await ShowFrameAsync(shown < frames.Count ? frames[shown] : frame, () => ReferenceEquals(_debug.CurrentFrame, frame));
+        await ShowFrameAsync(shown < frames.Count ? frames[shown] : frame,
+            () => IsCurrentDebugValueSelection(frame, shown, selectionGeneration));
 
-        if (!ReferenceEquals(_debug.CurrentFrame, frame)) return;
+        if (!IsCurrentDebugValueSelection(frame, shown, selectionGeneration)) return;
 
         _callStack?.Show(frames, shown);
 
-        await RefreshDebugValuesAsync();
+        await RefreshDebugValuesAsync(frame, shown, selectionGeneration);
 
         // Not when the session ended while the stop was being read (Stop pressed meanwhile): the debug layout
         // has been taken down, and the Call Stack would come back over a session that is over.
@@ -1149,56 +1139,6 @@ public partial class MainWindow : Window
 
         if (_margins.TryGetValue(frame.FilePath, out var margin))
             margin.ShowCurrentLine(frame.Line);
-    }
-
-    private async Task RefreshDebugValuesAsync()
-    {
-        if (_variables is not null)
-        {
-            var locals = await _debug.GetLocalsAsync().ConfigureAwait(true);
-
-            _variables.Show([.. locals.Select(ToNode)]);
-        }
-
-        await RefreshWatchAsync();
-    }
-
-    /// <summary>
-    /// Wraps a variable so its children are fetched only when opened.
-    ///
-    /// Walking an object graph eagerly would mean fetching the reachable heap
-    /// to show one frame.
-    /// </summary>
-    private VariableNode ToNode(VariableValue value) =>
-        new(value, value.Reference, async node =>
-        {
-            // The node's own handle: asking for reference 0 returned nothing,
-            // so no array or object ever opened.
-            var children = await _debug.ExpandAsync(node.Reference).ConfigureAwait(true);
-            return (IReadOnlyList<VariableNode>)[.. children.Select(ToNode)];
-        });
-
-    private async Task RefreshWatchAsync()
-    {
-        if (_watch is null) return;
-
-        if (!_debug.IsPaused)
-        {
-            _watch.ClearValues();
-            return;
-        }
-
-        await _watch.RefreshAsync(expression => _debug.EvaluateAsync(expression));
-    }
-
-    /// <summary>Clears everything that only means something while stopped.</summary>
-    private void OnDebuggerResumed()
-    {
-        _callStack?.Clear();
-        _variables?.Clear();
-        _watch?.ClearValues();
-
-        foreach (var margin in _margins.Values) margin.ShowCurrentLine(0);
     }
 
     /// <summary>Redraws the breakpoints of a file, in the margin and the list.</summary>
@@ -1335,6 +1275,12 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task AddImportAsync()
     {
+        if (ActingDocument?.FilePath.EndsWith(".vb", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            await ShowQuickActionsAsync();
+            return;
+        }
+
         if (ActingDocument is not { } document) return;
         if (CurrentEditor() is not { } editor) return;
 
@@ -4831,7 +4777,13 @@ public partial class MainWindow : Window
             if (dockable is not IdeDocument ide || !ReferenceEquals(ide.Document, document))
                 continue;
 
-            if (content is CodeEditor editor) return InnerEditor(editor);
+            var editor = content switch
+            {
+                CodeEditor code => code,
+                DesignerHost { ShowingDesigner: false, TextView: CodeEditor code } => code,
+                _ => null
+            };
+            if (editor is not null) return InnerEditor(editor);
         }
 
         return null;
@@ -5160,6 +5112,8 @@ public partial class MainWindow : Window
             // and formatting is not building.
             new(Localizer.Get(StringKeys.MenuEditFormatDocument), vm.FormatDocumentCommand,
                 Gesture: Shortcut(IdeCommands.EditFormatDocument)),
+            new(Localizer.Get(StringKeys.CodeCleanupTitle),
+                Action: () => Guarded.Run(CleanUpDocumentAsync, vm.WriteOutput, "editor")),
             MenuEntry.Separator,
             new(Localizer.Get(StringKeys.MenuEditFind), Action: () => ShowFind(replace: false),
                 Gesture: Shortcut(IdeCommands.EditFind)) { Icon = IconKind.Find },

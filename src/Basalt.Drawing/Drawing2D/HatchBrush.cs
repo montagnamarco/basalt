@@ -39,12 +39,12 @@ public sealed class HatchBrush : Brush
         var rows = HatchPatterns.Rows(_hatchStyle);
         using var bitmap = new SKBitmap(8, 8, SKColorType.Bgra8888, SKAlphaType.Unpremul);
 
-        for (var r = 0; r < 8; r++)
+        for (var row = 0; row < 8; row++)
         {
-            for (var c = 0; c < 8; c++)
+            for (var column = 0; column < 8; column++)
             {
-                var isForeground = (rows[r] & (0x80 >> c)) != 0;
-                bitmap.SetPixel(c, r, (isForeground ? _foreColor : _backColor).ToSkia());
+                var coverage = GetCoverage(rows, row, column);
+                bitmap.SetPixel(column, row, BlendColors(coverage));
             }
         }
 
@@ -57,5 +57,40 @@ public sealed class HatchBrush : Brush
         // full white so it does not tint the pattern's own colours.
         paint.Color = SKColors.White;
         paint.Shader = image.ToShader(SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
+    }
+
+    private int GetCoverage(byte[] rows, int row, int column)
+    {
+        var isForeground = (rows[row] & (0x80 >> column)) != 0;
+        if (_hatchStyle is not (HatchStyle.ForwardDiagonal
+            or HatchStyle.BackwardDiagonal
+            or HatchStyle.DiagonalCross))
+            return isForeground ? 255 : 0;
+
+        // Windows GDI+ softens only these classic diagonals: its black-on-white
+        // raster has values 21 on the line and 191 on each neighbouring pixel.
+        if (isForeground)
+            return 234;
+
+        var left = (column + 7) % 8;
+        var right = (column + 1) % 8;
+        var neighbours = (0x80 >> left) | (0x80 >> right);
+        return (rows[row] & neighbours) != 0 ? 64 : 0;
+    }
+
+    private SKColor BlendColors(int coverage)
+    {
+        var backgroundCoverage = 255 - coverage;
+        var alpha = (_foreColor.A * coverage + _backColor.A * backgroundCoverage + 127) / 255;
+        if (alpha == 0)
+            return SKColors.Transparent;
+
+        var foregroundWeight = _foreColor.A * coverage;
+        var backgroundWeight = _backColor.A * backgroundCoverage;
+        var totalWeight = foregroundWeight + backgroundWeight;
+        var red = (_foreColor.R * foregroundWeight + _backColor.R * backgroundWeight + totalWeight / 2) / totalWeight;
+        var green = (_foreColor.G * foregroundWeight + _backColor.G * backgroundWeight + totalWeight / 2) / totalWeight;
+        var blue = (_foreColor.B * foregroundWeight + _backColor.B * backgroundWeight + totalWeight / 2) / totalWeight;
+        return new SKColor((byte)red, (byte)green, (byte)blue, (byte)alpha);
     }
 }

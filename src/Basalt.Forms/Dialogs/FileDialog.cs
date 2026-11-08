@@ -152,34 +152,48 @@ public abstract partial class FileDialog : CommonDialog
 
     public override string ToString() => $"{base.ToString()}: FileName: {FileName}";
 
-    /// <summary>
-    /// Asks the concrete picker for a selection, applies AddExtension, then
-    /// CheckFileExists/CheckPathExists, then raises FileOk. WinForms reopens
-    /// the native dialog when a handler cancels FileOk or validation fails;
-    /// the platform picker here has already closed by that point, so this
-    /// ends the dialog as Cancel instead of looping back into it.
-    /// </summary>
+    /// <summary>Repeats the picker when validation or FileOk rejects a selection, keeping that name as the next suggestion.</summary>
     protected override bool RunDialog(IntPtr hwndOwner)
     {
         var owner = ResolveOwnerHost();
         var previousDirectory = RestoreDirectory ? Environment.CurrentDirectory : null;
+        string? retryFileName = null;
 
         try
         {
-            var request = BuildRequest();
-            var selected = RunFileDialog(owner, request);
-            if (selected.Length == 0) return false;
+            while (true)
+            {
+                var request = BuildRequest(retryFileName);
+                var selected = RunFileDialog(owner, request);
+                if (selected.Length == 0) return false;
 
-            selected = ApplyDefaultExtension(selected);
-            if (!ValidateSelection(selected)) return false;
+                selected = ApplyDefaultExtension(selected);
+                retryFileName = selected[0];
+                if (!ValidateSelection(selected, out var validationError, out var invalidPath))
+                {
+                    FilePickers.Current.ShowValidationError(owner, invalidPath, validationError);
+                    continue;
+                }
 
-            _fileNames = selected;
-            _fileName = selected[0];
+                if (RequiresCreateConfirmation(selected[0]) &&
+                    !FilePickers.Current.ConfirmCreateFile(owner, selected[0]))
+                {
+                    continue;
+                }
 
-            var cancelArgs = new CancelEventArgs(false);
-            OnFileOk(cancelArgs);
+                _fileNames = selected;
+                _fileName = selected[0];
 
-            return !cancelArgs.Cancel;
+                var cancelArgs = new CancelEventArgs(false);
+                OnFileOk(cancelArgs);
+                if (cancelArgs.Cancel)
+                {
+                    retryFileName = FileName;
+                    continue;
+                }
+
+                return true;
+            }
         }
         finally
         {
@@ -200,14 +214,27 @@ public abstract partial class FileDialog : CommonDialog
     /// </summary>
     private protected virtual bool ShowOverwritePromptCore => false;
 
-    private FilePickerRequest BuildRequest() => new(
+    /// <summary>Save dialogs override this to verify write access without truncating an existing file.</summary>
+    private protected virtual bool CheckWriteAccessForPath(string path) => true;
+
+    private FilePickerRequest BuildRequest(string? retryFileName) => new(
         Title,
         InitialDirectory.Length == 0 ? null : InitialDirectory,
-        FileName.Length == 0 ? null : FileName,
+        GetSuggestedFileName(retryFileName),
         AllowsMultipleSelection,
         [.. _parsedFilter.Select(entry => new FilePickerFilter(entry.Description, entry.Patterns))],
         FilterIndex,
         ShowOverwritePromptCore);
+
+    private string? GetSuggestedFileName(string? retryFileName)
+    {
+        if (!string.IsNullOrEmpty(retryFileName)) return retryFileName;
+
+        return FileName.Length == 0 ? null : FileName;
+    }
+
+    private bool RequiresCreateConfirmation(string path) =>
+        this is SaveFileDialog { CreatePrompt: true } && !File.Exists(path);
 
     /// <summary>Appends DefaultExt to a path with no extension, as AddExtension asks.</summary>
     /// <summary>
@@ -261,16 +288,34 @@ public abstract partial class FileDialog : CommonDialog
         return extensions;
     }
 
-    private bool ValidateSelection(string[] paths)
+    private bool ValidateSelection(string[] paths, out FileDialogValidationError error, out string invalidPath)
     {
+        error = default;
+        invalidPath = string.Empty;
+
         foreach (var path in paths)
         {
-            if (CheckFileExists && !File.Exists(path)) return false;
+            invalidPath = path;
+            if (CheckFileExists && !File.Exists(path))
+            {
+                error = FileDialogValidationError.FileNotFound;
+                return false;
+            }
 
             if (CheckPathExists)
             {
                 var directory = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory)) return false;
+                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                {
+                    error = FileDialogValidationError.DirectoryNotFound;
+                    return false;
+                }
+            }
+
+            if (!CheckWriteAccessForPath(path))
+            {
+                error = FileDialogValidationError.WriteAccessDenied;
+                return false;
             }
         }
 

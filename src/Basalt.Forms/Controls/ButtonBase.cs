@@ -150,6 +150,7 @@ public abstract partial class ButtonBase : Control
 
         var flags = ContentAlignments.ToTextFormat(_textAlign) | TextFormatFlags.WordBreak;
         if (!_useMnemonic) flags |= TextFormatFlags.NoPrefix;
+        else if (!ShowKeyboardCues) flags |= TextFormatFlags.HidePrefix;
 
         var available = new Size(int.MaxValue, int.MaxValue);
         if (proposedSize.Width > 0 && proposedSize.Width < int.MaxValue)
@@ -288,7 +289,7 @@ public abstract partial class ButtonBase : Control
 
         if (_isDefault || Focused && this is IButtonControl)
         {
-            Edge(graphics, bounds, SystemColors.WindowFrame, SystemColors.WindowFrame);
+            Edge(graphics, bounds, SystemColors.ControlText, SystemColors.ControlText);
             bounds.Inflate(-1, -1);
         }
 
@@ -308,7 +309,7 @@ public abstract partial class ButtonBase : Control
         {
             Edge(graphics, bounds, SystemColors.ControlLightLight, SystemColors.ControlDarkDark);
             var inner = Rectangle.Inflate(bounds, -1, -1);
-            Edge(graphics, inner, SystemColors.ControlLight, SystemColors.ControlDark);
+            Edge(graphics, inner, SystemColors.Control, SystemColors.ControlDark);
         }
 
         var textBounds = Rectangle.Inflate(bounds, -3, -3);
@@ -316,6 +317,7 @@ public abstract partial class ButtonBase : Control
 
         var flags = ContentAlignments.ToTextFormat(_textAlign) | TextFormatFlags.WordBreak;
         if (!_useMnemonic) flags |= TextFormatFlags.NoPrefix;
+        else if (!ShowKeyboardCues) flags |= TextFormatFlags.HidePrefix;
 
         if (Enabled)
         {
@@ -332,12 +334,12 @@ public abstract partial class ButtonBase : Control
 
         if (Focused && ShowFocusCuesInternal)
         {
-            var focus = Rectangle.Inflate(bounds, -3, -3);
+            var focus = Rectangle.Inflate(ClientRectangle, -3, -3);
             DrawFocusDots(graphics, focus);
         }
     }
 
-    private protected bool ShowFocusCuesInternal => true;
+    private protected bool ShowFocusCuesInternal => PortableVisualStylesEnabled || ShowFocusCues;
 
     private static void Edge(Graphics graphics, Rectangle bounds, Color topLeft, Color bottomRight)
     {
@@ -364,22 +366,8 @@ public abstract partial class ButtonBase : Control
     }
 
     /// <summary>The dotted focus rectangle: every other pixel, as Win32 DrawFocusRect.</summary>
-    private protected static void DrawFocusDots(Graphics graphics, Rectangle bounds)
-    {
-        using var brush = new SolidBrush(SystemColors.ControlText);
-
-        for (var x = bounds.Left; x < bounds.Right; x += 2)
-        {
-            graphics.FillRectangle(brush, x, bounds.Top, 1, 1);
-            graphics.FillRectangle(brush, x, bounds.Bottom - 1, 1, 1);
-        }
-
-        for (var y = bounds.Top; y < bounds.Bottom; y += 2)
-        {
-            graphics.FillRectangle(brush, bounds.Left, y, 1, 1);
-            graphics.FillRectangle(brush, bounds.Right - 1, y, 1, 1);
-        }
-    }
+    private protected static void DrawFocusDots(Graphics graphics, Rectangle bounds) =>
+        Internal.Rendering.ClassicFocusPainter.Draw(graphics, bounds);
 
     /// <summary>Where a CheckBox or RadioButton's glyph and text sit: the glyph anchored by CheckAlign, the text filling what is left on its side.</summary>
     private protected readonly record struct GlyphLayout(Rectangle Glyph, Rectangle Text);

@@ -126,15 +126,15 @@ public class BindingContext : ICollection, IEnumerable
         var segment = lastDot < 0 ? dataMember : dataMember[(lastDot + 1)..];
 
         var parent = this[dataSource, parentPath];
-        var current = parent.Current;
-        if (current is null) return new PropertyManager();
+        var descriptor = parent.GetItemProperties().Find(segment, true)
+            ?? throw new ArgumentException($"'{segment}' is not a property of the parent data source.", nameof(dataMember));
+        var propertyType = descriptor.PropertyType;
+        if (typeof(IList).IsAssignableFrom(propertyType))
+        {
+            return new RelatedCurrencyManager(parent, descriptor);
+        }
 
-        var descriptor = TypeDescriptor.GetProperties(current).Find(segment, true)
-            ?? throw new ArgumentException($"'{segment}' is not a property of '{current.GetType()}'.", nameof(dataMember));
-
-        var value = descriptor.GetValue(current);
-
-        return value is null ? new PropertyManager() : CreateManagerForList(value);
+        return new RelatedPropertyManager(parent, descriptor);
     }
 
     private static BindingManagerBase CreateManagerForList(object dataSource)

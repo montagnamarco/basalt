@@ -1101,7 +1101,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     public async Task<Refactoring.RefactoringPreview> PreviewQuickActionAsync(
         string filePath, QuickAction action, CancellationToken ct = default)
     {
-        var document = GetDocument(filePath);
+        var document = QuickActionDocument(filePath, action);
 
         if (document is null)
         {
@@ -1579,7 +1579,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 
         if (applied is null) return null;
 
-        var document = applied.ChangedSolution.GetDocument(GetDocument(filePath)?.Id);
+        var document = applied.ChangedSolution.GetDocument(QuickActionDocument(filePath, action)?.Id);
         if (document is null) return null;
 
         return (await document.GetTextAsync(ct).ConfigureAwait(false)).ToString();
@@ -1593,11 +1593,11 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         if (model is null) return [];
 
         var root = await document.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+        var text = await document.GetTextAsync(ct).ConfigureAwait(false);
+        while (position > 0 && text[position - 1] is ' ' or '\t') position--;
+
         var token = root?.FindToken(Math.Max(0, position - 1));
-        var memberAccess = token?.Parent?.FirstAncestorOrSelf<Microsoft.CodeAnalysis.VisualBasic.Syntax.MemberAccessExpressionSyntax>();
-        var receiver = memberAccess is not null && memberAccess.SpanStart <= position && position <= memberAccess.Span.End
-            ? memberAccess.Expression?.Span
-            : null;
+        var receiver = QuickActionReceiver(token, position);
 
         // During member completion the caret is after the dot, while an unknown
         // receiver's diagnostic covers only its name. Include that receiver,

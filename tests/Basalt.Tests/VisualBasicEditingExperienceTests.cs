@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using AvaloniaEdit;
 using Basalt.Shell.Controls;
 using Basalt.Shell.ViewModels;
+using Microsoft.CodeAnalysis.VisualBasic;
 
 namespace Basalt.Tests;
 
@@ -186,11 +187,14 @@ public sealed class VisualBasicEditingExperienceTests : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData("Dim action = Sub()", "End Sub", 21)]
-    [InlineData("Dim factory = Function()", "End Function", 22)]
-    [InlineData("Dim factory = Async Function()", "End Function", 22)]
+    [InlineData("Dim action = Sub()", "End Sub")]
+    [InlineData("Dim factory = Function()", "End Function")]
+    [InlineData("Dim action = Async Sub()", "End Sub")]
+    [InlineData("Dim factory = Async Function()", "End Function")]
+    [InlineData("Consume(Function()", "End Function)")]
+    [InlineData("Consume(Transform(Function()", "End Function))")]
     public async Task EnterClosesALambdaAndPlacesTheCaretInItsBody(
-        string opening, string closing, int lambdaColumn)
+        string opening, string closing)
     {
         var text = "Module Program\n    Sub Main()\n        " + opening;
         var (host, _, editor) = await OpenAsync(text);
@@ -208,11 +212,14 @@ public sealed class VisualBasicEditingExperienceTests : IDisposable
         var lines = editor.Text.ReplaceLineEndings("\n").Split('\n');
         Assert.Equal(5, lines.Length);
         Assert.Equal("        " + opening, lines[2]);
-        // Roslyn aligns the terminator with the lambda expression, and its
-        // body one indentation level further in (including Async lambdas).
-        Assert.Equal(new string(' ', lambdaColumn + 4), lines[3]);
-        Assert.Equal(new string(' ', lambdaColumn) + closing, lines[4]);
+        // Enter and Format Document both indent from the header line, so
+        // formatting later does not move the lambda body or its terminator.
+        Assert.Equal(new string(' ', 12), lines[3]);
+        Assert.Equal(new string(' ', 8) + closing, lines[4]);
         Assert.Equal(editor.Document.GetLineByNumber(4).EndOffset, editor.CaretOffset);
+
+        var completedText = editor.Text + "\n    End Sub\nEnd Module";
+        Assert.Empty(VisualBasicSyntaxTree.ParseText(completedText).GetDiagnostics());
     }
 
     [AvaloniaFact]

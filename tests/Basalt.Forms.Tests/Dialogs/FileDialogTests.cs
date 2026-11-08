@@ -9,6 +9,7 @@ namespace Basalt.Forms.Tests.Dialogs;
 /// picker ever shows. FilePickers.Current is swapped for each test and always
 /// restored, since it is a process-wide seam other tests could also rely on.
 /// </summary>
+[Collection(SharedStateCollection.Name)]
 public class FileDialogTests
 {
     [Fact]
@@ -400,13 +401,19 @@ public class FileDialogTests
         public string[] PickOpenFiles(HostWindow? owner, FilePickerRequest request)
         {
             LastOpenRequest = request;
-            return FilesToReturn;
+            var paths = FilesToReturn;
+            FilesToReturn = [];
+
+            return paths;
         }
 
         public string? PickSaveFile(HostWindow? owner, FilePickerRequest request)
         {
             LastSaveRequest = request;
-            return FileToReturn;
+            var path = FileToReturn;
+            FileToReturn = null;
+
+            return path;
         }
 
         public string[] PickFolders(HostWindow? owner, FolderPickerRequest request)

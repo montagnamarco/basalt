@@ -726,6 +726,9 @@
   <data name="ElementTree_Empty" xml:space="preserve"><value>No design is open. Open a form or a XAML view to see its controls.</value></data>
   <data name="Database_NoTables" xml:space="preserve"><value>This database has no tables.</value></data>
   <data name="Watch_AddExpression" xml:space="preserve"><value>Add an expression</value></data>
+  <data name="Watch_ValueUnavailable" xml:space="preserve"><value>&lt;not available&gt;</value></data>
+  <data name="BreakpointCondition_HitCountInvalid" xml:space="preserve"><value>Enter a positive whole number, or leave this empty to stop every time.</value></data>
+  <data name="BreakpointCondition_Example" xml:space="preserve"><value>i = 4</value></data>
   <data name="Breakpoint_When" xml:space="preserve"><value>when {0}</value></data>
   <data name="Breakpoint_Remove" xml:space="preserve"><value>Remove</value></data>
   <data name="Breakpoint_GoTo" xml:space="preserve"><value>Go to Breakpoint</value></data>
@@ -1679,4 +1682,23 @@
   <data name="CodeStyle_dotnet_naming_rule_basalt_types_pascal_case" xml:space="preserve"><value>Types are PascalCase</value></data>
   <data name="CodeStyle_dotnet_naming_rule_basalt_members_pascal_case" xml:space="preserve"><value>Properties, methods and events are PascalCase</value></data>
   <data name="CodeStyle_dotnet_naming_rule_basalt_interfaces_begin_with_i" xml:space="preserve"><value>Interface names begin with I</value></data>
+  <data name="Properties_NoDesign" xml:space="preserve"><value>Open a form or a XAML view in the designer to edit its properties and events.</value></data>
+  <data name="Toolbox_NoDesign" xml:space="preserve"><value>Open a form or a XAML view in the designer to choose controls for it.</value></data>
+  <data name="Ai_ActionReview" xml:space="preserve"><value>Review code</value></data>
+  <data name="CodeCleanup_Title" xml:space="preserve"><value>Clean Up Document</value></data>
+  <data name="References_PackageSearch" xml:space="preserve"><value>Search NuGet</value></data>
+  <data name="References_PackageIncludePrerelease" xml:space="preserve"><value>Include prerelease</value></data>
+  <data name="References_PackageBrowse" xml:space="preserve"><value>Browse packages on nuget.org</value></data>
+  <data name="References_PackageSearchPrompt" xml:space="preserve"><value>Enter a package name, then search NuGet.</value></data>
+  <data name="References_PackageNoResults" xml:space="preserve"><value>No matching packages.</value></data>
+  <data name="References_PackageSearchFailed" xml:space="preserve"><value>Package search failed: {0}</value></data>
+  <data name="References_PackageVersionSelect" xml:space="preserve"><value>Select a package version</value></data>
+  <data name="CodeCleanup_Unavailable" xml:space="preserve"><value>Code cleanup is available for Visual Basic code files.</value></data>
+  <data name="CodeCleanup_Unchanged" xml:space="preserve"><value>The document is already clean.</value></data>
+  <data name="CodeCleanup_NoSolution" xml:space="preserve"><value>Open a solution before cleaning up a document.</value></data>
+  <data name="CodeCleanup_FileUnavailable" xml:space="preserve"><value>This Visual Basic file is not part of the open solution.</value></data>
+  <data name="References_PackageMissingCentralVersion" xml:space="preserve"><value>No unconditional central version is available for this package. Define or edit its PackageVersion in Directory.Packages.props.</value></data>
+  <data name="References_PackageCentralSettingsUncertain" xml:space="preserve"><value>Central package settings cannot be determined from this project text. Edit the reference and its version in the MSBuild files.</value></data>
+  <data name="Editor_SmartTagAddImport" xml:space="preserve"><value>Imports {0}</value></data>
+  <data name="Build_LegacyWindowsFormsProject" xml:space="preserve"><value>The Windows Forms project {0} uses the legacy .NET Framework project format. Migrate it to an SDK-style project targeting modern .NET before building or running it on this system.</value></data>
 </root>

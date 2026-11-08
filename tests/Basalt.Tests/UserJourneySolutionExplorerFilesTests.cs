@@ -334,10 +334,33 @@ public sealed class UserJourneySolutionExplorerFilesTests : IDisposable
         var panel = host.Window.SolutionExplorerForTests!;
         panel.TreeForTests.SelectedItem = node;
         await host.SettleAsync(5);
-        FocusTarget(panel).Focus();
+
+        // The panel is attached and laid out asynchronously after the dock
+        // activates it. Focus once the target can take the same click a user
+        // would make, and report which requirement failed if it still refuses.
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(
+            host, () => CanTakeFocus(host, FocusTarget(panel)), TimeSpan.FromSeconds(30)),
+            $"the explorer focus target was never ready: {DescribeFocusState(host, FocusTarget(panel))}");
+
+        var focusTarget = FocusTarget(panel);
+        var focusAccepted = focusTarget.Focus();
         await host.SettleAsync(2);
-        Assert.True(panel.IsKeyboardFocusWithin, "the explorer never took keyboard focus");
+        Assert.True(focusAccepted && panel.IsKeyboardFocusWithin,
+            $"the explorer never took keyboard focus: {DescribeFocusState(host, focusTarget)}");
     }
+
+    private static bool CanTakeFocus(TestWindow host, InputElement target) =>
+        TopLevel.GetTopLevel(target) == host.Window
+        && target.Focusable
+        && target.IsEffectivelyEnabled
+        && target.IsEffectivelyVisible
+        && target.Bounds.Width > 0
+        && target.Bounds.Height > 0;
+
+    private static string DescribeFocusState(TestWindow host, InputElement target) =>
+        $"attached={TopLevel.GetTopLevel(target) == host.Window}, focusable={target.Focusable}, "
+        + $"enabled={target.IsEffectivelyEnabled}, visible={target.IsEffectivelyVisible}, "
+        + $"bounds={target.Bounds.Width}x{target.Bounds.Height}";
 
     private static InputElement FocusTarget(SolutionExplorerPanel panel) =>
         panel.GetVisualDescendants().OfType<InputElement>().First(c => c.Focusable);
@@ -529,7 +552,12 @@ public sealed class UserJourneySolutionExplorerFilesTests : IDisposable
         Assert.True(HasNode(vm, extra));
 
         ChooseInExplorerMenu(host, NodeAt(vm, extra), StringKeys.ExplorerExcludeFromProject);
-        await host.SettleAsync(10);
+
+        // The project is written before the asynchronous workspace reload and
+        // tree refresh complete. Wait for the tree's result under load too.
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(
+            host, () => !HasNode(vm, extra), TimeSpan.FromSeconds(60)),
+            "the excluded file did not disappear from the tree");
 
         Assert.True(File.Exists(extra), "excluding a file deleted it");
         Assert.Contains("<Compile Remove=\"Extra.vb\" />", File.ReadAllText(project));
@@ -542,7 +570,9 @@ public sealed class UserJourneySolutionExplorerFilesTests : IDisposable
         Assert.True(NodeAt(vm, extra).IsOutOfProject, "the excluded file is not greyed out");
 
         ChooseInExplorerMenu(host, NodeAt(vm, extra), StringKeys.ExplorerIncludeInProject);
-        await host.SettleAsync(10);
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(
+            host, () => HasNode(vm, extra) && !NodeAt(vm, extra).IsOutOfProject, TimeSpan.FromSeconds(60)),
+            "the included file did not return to the project tree");
 
         Assert.DoesNotContain("Remove=\"Extra.vb\"", File.ReadAllText(project));
         Assert.False(NodeAt(vm, extra).IsOutOfProject, "an included file is still greyed out");
@@ -661,7 +691,9 @@ public sealed class UserJourneySolutionExplorerFilesTests : IDisposable
         Assert.True(NodeAt(vm, extra).IsOutOfProject);
 
         ChooseInExplorerMenu(host, NodeAt(vm, extra), StringKeys.ExplorerIncludeInProject);
-        await host.SettleAsync(10);
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(
+            host, () => HasNode(vm, extra) && !NodeAt(vm, extra).IsOutOfProject, TimeSpan.FromSeconds(60)),
+            "the long-form exclusion did not disappear from the project tree");
 
         Assert.False(NodeAt(vm, extra).IsOutOfProject);
         Assert.Equal(original, File.ReadAllText(project));

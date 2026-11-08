@@ -135,7 +135,7 @@ public static class SystemInformation
         VirtualScreen.Width + FrameBorderSize.Width * 2,
         VirtualScreen.Height + FrameBorderSize.Height * 2);
 
-    public static bool MenuAccessKeysUnderlined => true; // Classic theme: mnemonics are always underlined, before XP's "hide until Alt" default.
+    public static bool MenuAccessKeysUnderlined => KeyboardCueSettings.AlwaysShow;
 
     public static Size MenuBarButtonSize => new(MenuHeight, MenuHeight); // A maximized MDI child's menu-bar buttons, square at the menu's height.
 

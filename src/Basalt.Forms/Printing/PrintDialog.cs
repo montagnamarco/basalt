@@ -102,8 +102,16 @@ public sealed class PrintDialog : CommonDialog
         settings.ToPage = form.ToPage;
         settings.PrintToFile = form.PrintToFile;
         PrintToFile = form.PrintToFile;
+        settings.PrintFileNameProvider = SelectPrintFileName;
 
         return true;
+    }
+
+    private static string? SelectPrintFileName()
+    {
+        using var dialog = new SaveFileDialog { DefaultExt = "pdf" };
+        var result = dialog.ShowDialog(Form.ActiveForm);
+        return result == DialogResult.OK ? dialog.FileName : null;
     }
 
     /// <summary>

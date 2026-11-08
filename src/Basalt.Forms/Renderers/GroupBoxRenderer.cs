@@ -27,7 +27,8 @@ public static class GroupBoxRenderer
         // The caption's text leaves a gap in the top edge of the frame, the
         // classic look GroupBox.OnPaint already draws for itself.
         var textSize = string.IsNullOrEmpty(groupBoxText) ? Size.Empty : TextRenderer.MeasureText(groupBoxText, font);
-        var frameTop = bounds.Top + textSize.Height / 2;
+        var captionHeight = string.IsNullOrEmpty(groupBoxText) ? font?.Height ?? 0 : textSize.Height;
+        var frameTop = bounds.Top + captionHeight / 2;
         var frame = Rectangle.FromLTRB(bounds.Left, frameTop, bounds.Right, bounds.Bottom);
 
         ControlPaint.DrawBorder3D(g, frame, Border3DStyle.Etched);

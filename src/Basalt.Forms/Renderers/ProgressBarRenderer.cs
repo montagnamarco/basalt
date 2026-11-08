@@ -50,11 +50,10 @@ public static class ProgressBarRenderer
         using var brush = new SolidBrush(SystemColors.Highlight);
         var step = ChunkThickness + ChunkSpaceThickness;
 
-        for (var y = bounds.Bottom - ChunkThickness; y > bounds.Top - step; y -= step)
+        for (var bottom = bounds.Bottom; bottom > bounds.Top; bottom -= step)
         {
-            var top = Math.Max(y, bounds.Top);
-            var height = Math.Min(ChunkThickness, bounds.Bottom - top);
-            if (height <= 0) break;
+            var top = Math.Max(bottom - ChunkThickness, bounds.Top);
+            var height = bottom - top;
             g.FillRectangle(brush, bounds.Left, top, bounds.Width, height);
         }
     }

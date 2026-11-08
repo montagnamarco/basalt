@@ -210,7 +210,7 @@ public partial class ToolStripContentPanel
 
 public abstract partial class ToolStripItem
 {
-    protected virtual bool ShowKeyboardCues => SystemInformation.MenuAccessKeysUnderlined;
+    protected virtual bool ShowKeyboardCues => Owner?.KeyboardCuesVisible ?? SystemInformation.MenuAccessKeysUnderlined;
 }
 
 public partial class ToolStripDropDown

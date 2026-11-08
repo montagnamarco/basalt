@@ -210,6 +210,7 @@ internal static class FormsInput
         return Guard(window, () =>
         {
             FormsInputState.SuppressNextCharacter = false;
+            window.RevealKeyboardUiCues(keyCode);
 
             if (CapturedControl is { } captured && captured.TopLevelControl == window && captured.KeyDownWhileCaptured(keyCode | Modifiers)) return true;
 
@@ -280,7 +281,11 @@ internal static class FormsInput
 
     private static void SendCharacter(Control window, char character)
     {
+        // A dialog key can close and dispose its window before a synthetic WM_CHAR follows.
+        if (window.IsDisposed || window.Disposing) return;
+
         var target = KeyTarget(window);
+        if (target.IsDisposed || target.Disposing) return;
         var message = Message.Create(target.Handle, WindowMessages.Char, (IntPtr)character, IntPtr.Zero);
         target.DispatchKeyMessage(ref message);
     }

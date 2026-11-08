@@ -191,12 +191,21 @@ public class ApplicationServicesTests : IDisposable
         app.Startup += (_, _) => timer.Start();
         using var safetyNet = SafetyNet();
 
-        app.Run([]);
+        // This scenario deliberately exercises the catch path; other headless input errors fail tests.
+        System.Windows.Forms.Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        try
+        {
+            app.Run([]);
 
-        Assert.Equal(1, failures);
-        Assert.True(stillRunningAfterwards);
-        Assert.Equal("shutdown", app.Steps[^1]);
-        timer.Dispose();
+            Assert.Equal(1, failures);
+            Assert.True(stillRunningAfterwards);
+            Assert.Equal("shutdown", app.Steps[^1]);
+        }
+        finally
+        {
+            timer.Dispose();
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        }
     }
 
     [Fact]

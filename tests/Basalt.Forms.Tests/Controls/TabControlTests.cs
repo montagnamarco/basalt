@@ -344,6 +344,7 @@ public class TabControlTests
         var drawn = new List<int>();
         tabs.DrawItem += (_, e) => drawn.Add(e.Index);
         var form = ShowWith(tabs);
+        drawn.Clear();
 
         Draw(tabs);
 

@@ -67,18 +67,78 @@ internal static partial class ScrollBarPainter
         var upArrow = orientation == Orientation.Horizontal ? ScrollButton.Left : ScrollButton.Up;
         var downArrow = orientation == Orientation.Horizontal ? ScrollButton.Right : ScrollButton.Down;
 
-        ControlPaint.DrawScrollButton(graphics, up, upArrow, ArrowState(pressed == PressedPart.LineUpButton, enabled));
-        ControlPaint.DrawScrollButton(graphics, down, downArrow, ArrowState(pressed == PressedPart.LineDownButton, enabled));
+        DrawArrowButton(graphics, up, upArrow, pressed == PressedPart.LineUpButton, enabled);
+        DrawArrowButton(graphics, down, downArrow, pressed == PressedPart.LineDownButton, enabled);
 
         if (!thumbBounds.IsEmpty) DrawThumb(graphics, thumbBounds, pressed == PressedPart.Thumb);
     }
 
-    private static ButtonState ArrowState(bool pushed, bool enabled)
+    private static void DrawArrowButton(Graphics graphics, Rectangle bounds, ScrollButton direction, bool pushed, bool enabled)
     {
-        var state = pushed ? ButtonState.Pushed : ButtonState.Normal;
-        if (!enabled) state |= ButtonState.Inactive;
+        DrawClassicButton(graphics, bounds, pushed);
+        var centerX = bounds.Left + bounds.Width / 2;
+        var centerY = bounds.Top + bounds.Height / 2;
+        if (pushed)
+        {
+            centerX++;
+            centerY++;
+        }
 
-        return state;
+        if (!enabled)
+        {
+            DrawArrowGlyph(graphics, centerX + 1, centerY + 1, direction, SystemColors.ControlLightLight);
+        }
+
+        DrawArrowGlyph(graphics, centerX, centerY, direction, enabled ? SystemColors.ControlText : SystemColors.ControlDark);
+    }
+
+    private static void DrawArrowGlyph(Graphics graphics, int centerX, int centerY, ScrollButton direction, Color color)
+    {
+        using var brush = new SolidBrush(color);
+
+        for (var step = 0; step < 4; step++)
+        {
+            switch (direction)
+            {
+                case ScrollButton.Left:
+                    graphics.FillRectangle(brush, centerX - 3 + step, centerY - step, 1, 2 * step + 1);
+                    break;
+                case ScrollButton.Right:
+                    graphics.FillRectangle(brush, centerX + 2 - step, centerY - step, 1, 2 * step + 1);
+                    break;
+                case ScrollButton.Up:
+                    graphics.FillRectangle(brush, centerX - step, centerY - 2 + step, 2 * step + 1, 1);
+                    break;
+                case ScrollButton.Down:
+                    graphics.FillRectangle(brush, centerX - step, centerY + 2 - step, 2 * step + 1, 1);
+                    break;
+            }
+        }
+    }
+
+    private static void DrawClassicButton(Graphics graphics, Rectangle bounds, bool pushed)
+    {
+        if (pushed || bounds.Width < 4 || bounds.Height < 4)
+        {
+            ControlPaint.DrawButton(graphics, bounds, pushed ? ButtonState.Pushed : ButtonState.Normal);
+            return;
+        }
+
+        using var face = new SolidBrush(SystemColors.Control);
+        using var outerLight = new SolidBrush(SystemColors.ControlLight);
+        using var outerDark = new SolidBrush(SystemColors.ControlDarkDark);
+        using var innerLight = new SolidBrush(SystemColors.ControlLightLight);
+        using var innerDark = new SolidBrush(SystemColors.ControlDark);
+
+        graphics.FillRectangle(face, bounds);
+        graphics.FillRectangle(outerLight, bounds.Left, bounds.Top, bounds.Width - 1, 1);
+        graphics.FillRectangle(outerLight, bounds.Left, bounds.Top, 1, bounds.Height - 1);
+        graphics.FillRectangle(outerDark, bounds.Left, bounds.Bottom - 1, bounds.Width, 1);
+        graphics.FillRectangle(outerDark, bounds.Right - 1, bounds.Top, 1, bounds.Height);
+        graphics.FillRectangle(innerLight, bounds.Left + 1, bounds.Top + 1, bounds.Width - 3, 1);
+        graphics.FillRectangle(innerLight, bounds.Left + 1, bounds.Top + 1, 1, bounds.Height - 3);
+        graphics.FillRectangle(innerDark, bounds.Left + 1, bounds.Bottom - 2, bounds.Width - 2, 1);
+        graphics.FillRectangle(innerDark, bounds.Right - 2, bounds.Top + 1, 1, bounds.Height - 2);
     }
 
     /// <summary>The track's classic look: ControlLightLight and Control, dithered pixel by pixel.</summary>
@@ -93,7 +153,7 @@ internal static partial class ScrollBarPainter
         {
             for (var x = track.Left; x < track.Right; x++)
             {
-                graphics.FillRectangle((x + y) % 2 == 0 ? light : face, x, y, 1, 1);
+                graphics.FillRectangle((x + y) % 2 == 0 ? face : light, x, y, 1, 1);
             }
         }
     }
@@ -101,6 +161,6 @@ internal static partial class ScrollBarPainter
     /// <summary>The thumb: a raised button face, sunken while it is being dragged.</summary>
     private static void DrawThumb(Graphics graphics, Rectangle thumb, bool pushed)
     {
-        ControlPaint.DrawButton(graphics, thumb, pushed ? ButtonState.Pushed : ButtonState.Normal);
+        DrawClassicButton(graphics, thumb, pushed);
     }
 }

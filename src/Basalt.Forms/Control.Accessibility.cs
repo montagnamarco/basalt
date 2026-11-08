@@ -19,6 +19,8 @@ public partial class Control
 
     private static readonly object s_queryAccessibilityHelpEvent = new();
 
+    internal event Action<AccessibleEvents, int>? AccessibilityNotification;
+
     /// <summary>The object built once, the first time it is asked for, and kept for the control's life.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -83,18 +85,17 @@ public partial class Control
     internal void RaiseQueryAccessibilityHelp(QueryAccessibilityHelpEventArgs e) =>
         ((QueryAccessibilityHelpEventHandler?)Events[s_queryAccessibilityHelpEvent])?.Invoke(this, e);
 
-    /// <summary>
-    /// Tells listening clients that something changed. There is no platform
-    /// accessibility bridge yet (no screen reader is actually listening), so
-    /// this stays a documented no-op: callable, so callers and overrides do
-    /// not need to special-case us while one is being built.
-    /// </summary>
+    /// <summary>Notifies the portable accessibility bridge about a client object change.</summary>
     protected void AccessibilityNotifyClients(AccessibleEvents accEvent, int childID)
     {
+        AccessibilityNotifyClients(accEvent, -4, childID);
     }
 
     protected void AccessibilityNotifyClients(AccessibleEvents accEvent, int objectID, int childID)
     {
+        if (!IsHandleCreated || IsDisposed || objectID != -4 || childID < -1 || childID == int.MaxValue) return;
+
+        AccessibilityNotification?.Invoke(accEvent, childID + 1);
     }
 
     protected virtual AccessibleObject CreateAccessibilityInstance() => new ControlAccessibleObject(this);

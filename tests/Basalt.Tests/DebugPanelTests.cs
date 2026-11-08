@@ -55,6 +55,19 @@ public class CallStackPanelTests
     }
 
     [AvaloniaFact]
+    public void ClearingReleasesTheSelectedFrameAndItsItems()
+    {
+        var panel = new CallStackPanel();
+        panel.Show([Frame("Main", 6)]);
+        var list = Assert.IsType<ListBox>(panel.Content);
+
+        panel.Clear();
+
+        Assert.Equal(-1, panel.SelectedFrame);
+        Assert.Null(list.ItemsSource);
+    }
+
+    [AvaloniaFact]
     public void EmptiesWhenExecutionResumes()
     {
         var panel = new CallStackPanel();
@@ -118,6 +131,70 @@ public class VariablesPanelTests
 
         Assert.Single(node.Children);
         Assert.Equal(1, fetched);
+    }
+
+    [AvaloniaFact]
+    public async Task SharesAnUnfinishedChildrenRequest()
+    {
+        var completion = new TaskCompletionSource<IReadOnlyList<VariableNode>>();
+        var fetchCount = 0;
+        var node = new VariableNode(
+            new VariableValue("customer", "{Customer}", "Customer", true),
+            reference: 7,
+            expand: _ =>
+            {
+                fetchCount++;
+                return completion.Task;
+            });
+
+        var firstExpansion = node.LoadChildrenAsync();
+        var secondExpansion = node.LoadChildrenAsync();
+        completion.SetResult([Node("Name", "\"Ada\"")]);
+        await Task.WhenAll(firstExpansion, secondExpansion);
+
+        Assert.Equal(1, fetchCount);
+        Assert.Single(node.Children);
+        Assert.Single(node.Shown);
+    }
+
+    [AvaloniaFact]
+    public async Task RetriesChildrenAfterAFailedRequest()
+    {
+        var fetchCount = 0;
+        var node = new VariableNode(
+            new VariableValue("customer", "{Customer}", "Customer", true),
+            reference: 7,
+            expand: _ =>
+            {
+                fetchCount++;
+                if (fetchCount == 1)
+                    throw new InvalidOperationException("Unavailable");
+
+                return Task.FromResult<IReadOnlyList<VariableNode>>([Node("Name", "\"Ada\"")]);
+            });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => node.LoadChildrenAsync());
+        Assert.Single(node.Shown);
+        Assert.Empty(node.Children);
+
+        await node.LoadChildrenAsync();
+
+        Assert.Equal(2, fetchCount);
+        Assert.Single(node.Children);
+        Assert.Equal("Name", node.Shown[0].Value.Name);
+    }
+
+    [AvaloniaFact]
+    public void ClearingReleasesTheVariableTreeItems()
+    {
+        var panel = new VariablesPanel();
+        panel.Show([Node("total", "6")]);
+        var tree = Assert.IsType<TreeView>(panel.Content);
+
+        panel.Clear();
+
+        Assert.Null(tree.ItemsSource);
+        Assert.Empty(panel.Nodes);
     }
 
     [AvaloniaFact]
@@ -205,6 +282,19 @@ public class BreakpointsPanelTests
 
         panel.Clear();
 
+        Assert.Empty(panel.Breakpoints);
+    }
+
+    [AvaloniaFact]
+    public void ClearingReleasesTheBreakpointRows()
+    {
+        var panel = new BreakpointsPanel();
+        panel.Show([At(6)]);
+        var list = Assert.IsType<ItemsControl>(panel.Content);
+
+        panel.Clear();
+
+        Assert.Null(list.ItemsSource);
         Assert.Empty(panel.Breakpoints);
     }
 

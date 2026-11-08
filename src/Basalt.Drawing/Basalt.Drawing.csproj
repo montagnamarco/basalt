@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Basalt.Drawing</PackageId>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>System.Drawing on macOS, Linux and Windows, drawn with SkiaSharp. The assembly has the name and the public surface of Microsoft's System.Drawing.Common, so code and binaries written against it run unchanged.</Description>
     <PackageTags>system-drawing;gdi-plus;skiasharp;cross-platform;winforms</PackageTags>
 
@@ -38,6 +39,10 @@
     -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="$(SkiaSharpVersion)" />

@@ -201,6 +201,25 @@ public class AiChatPanelTests
     }
 
     [AvaloniaFact]
+    public void OffersReviewCodeAndSendsTheSelectedAction()
+    {
+        var panel = new AiChatPanel();
+        AiRequest? asked = null;
+        panel.Asked += (_, request) => asked = request;
+
+        Assert.Equal(6, panel.ActionPicker.Items.Count);
+        Assert.Equal(
+            Basalt.Core.Localization.Localizer.Get(Basalt.Core.Localization.StringKeys.AiActionReview),
+            panel.ActionPicker.Items[(int)AiAction.Review]);
+
+        panel.ActionPicker.SelectedIndex = (int)AiAction.Review;
+        panel.RequestSend();
+
+        Assert.Equal(AiAction.Review, asked!.Action);
+        Assert.Equal("", asked.Question);
+    }
+
+    [AvaloniaFact]
     public void TheSendButtonSaysStopOnlyWhileAReplyIsArriving()
     {
         var panel = new AiChatPanel();
@@ -356,11 +375,27 @@ public class AiConversationTests
     [InlineData("Fix the error", "Fix the errors")]
     [InlineData("Generate tests", "xunit tests in Visual Basic")]
     [InlineData("Document", "XML documentation")]
+    [InlineData("Review code", "Review this Visual Basic .NET code")]
     public void TurnsAChosenActionIntoAnInstruction(string action, string expected)
     {
         // The user picks an action and types nothing; the assistant needs a
         // sentence.
         Assert.Contains(expected, AiConversation.InstructionFor(action, ""));
+    }
+
+    [Fact]
+    public void ReviewsVisualBasicSemanticsAndRequiresReviewedEdits()
+    {
+        var instruction = AiConversation.InstructionFor("Review code", "");
+
+        Assert.Contains("without translating or rewriting it in C#", instruction);
+        Assert.Contains("Imports", instruction);
+        Assert.Contains("Option Strict", instruction);
+        Assert.Contains("Async/Await", instruction);
+        Assert.Contains("Handles and WithEvents", instruction);
+        Assert.Contains("ByRef", instruction);
+        Assert.Contains("get_diagnostics", instruction);
+        Assert.Contains("reviewed proposal tool", instruction);
     }
 
     [Fact]

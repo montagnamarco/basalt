@@ -37,7 +37,7 @@ public class BoundsTests
         Assert.Equal(new Size(100, 50), plain.ClientSize);
         Assert.Equal(new Size(98, 48), bordered.ClientSize);
         Assert.Equal(new Size(96, 46), sunken.ClientSize);
-        Assert.Equal(new Size(80, 46), withScrollBar.ClientSize);
+        Assert.Equal(new Size(96, 46), withScrollBar.ClientSize);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class BoundsTests
     }
 
     [Fact]
-    public void Minimum_and_maximum_sizes_constrain_and_correct_each_other()
+    public void Minimum_and_maximum_sizes_constrain_without_changing_each_other()
     {
         var control = new Control { MinimumSize = new Size(50, 20), MaximumSize = new Size(100, 0) };
 
@@ -77,9 +77,11 @@ public class BoundsTests
         control.Size = new Size(500, 500);
         Assert.Equal(new Size(100, 500), control.Size);
 
-        // A minimum above the maximum raises the maximum.
+        // A minimum above the maximum takes precedence without changing the maximum.
         control.MinimumSize = new Size(150, 20);
-        Assert.Equal(new Size(150, 0), control.MaximumSize);
+        Assert.Equal(new Size(100, 0), control.MaximumSize);
+        Assert.Equal(new Size(150, 20), control.MinimumSize);
+        Assert.Equal(new Size(150, 500), control.Size);
     }
 
     [Fact]

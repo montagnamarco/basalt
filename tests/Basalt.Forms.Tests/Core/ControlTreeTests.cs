@@ -162,12 +162,12 @@ public class ControlTreeTests
 
         parent.Visible = false;
         Assert.False(child.Visible);
-        Assert.Equal(1, visibleChanges);
+        Assert.Equal(0, visibleChanges);
 
         child.Visible = false;
         parent.Visible = true;
         Assert.False(child.Visible);
-        Assert.Equal(1, visibleChanges);
+        Assert.Equal(0, visibleChanges);
 
         parent.Enabled = false;
         Assert.False(child.Enabled);

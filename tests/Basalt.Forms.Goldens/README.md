@@ -39,5 +39,29 @@ here), then copy:
 - `artifacts/forms-goldens/goldens/visual/` (every PNG plus `manifest.json`)
   into `tests/Basalt.Forms.Tests/Goldens/Visual/`.
 
-Both `BehaviourGoldenTests` and `VisualGoldenTests` skip, with a message
-pointing back here, until their respective recording exists.
+`ConformanceSmokeTests` always runs every behaviour scenario and renders every
+visual scenario. The visual smoke cases read the resulting pixels, and the
+behaviour smoke cases allow exceptions to fail the test directly. This keeps
+the no-oracle smoke checks separate from comparison against Microsoft's
+recordings.
+
+Run just the smoke checks with:
+
+```
+dotnet test tests/Basalt.Forms.Tests --filter "FullyQualifiedName~ConformanceSmokeTests"
+```
+
+`BehaviourGoldenTests` and `VisualGoldenTests` skip their comparisons when the
+corresponding Windows oracle is missing. Set `BASALT_REQUIRE_FORMS_GOLDENS=1`
+for a conformance run that must fail when an oracle is absent:
+
+```
+BASALT_REQUIRE_FORMS_GOLDENS=1 dotnet test tests/Basalt.Forms.Tests --filter "FullyQualifiedName~BehaviourGoldenTests|FullyQualifiedName~VisualGoldenTests"
+```
+
+In PowerShell, set the environment variable for the command like this:
+
+```
+$env:BASALT_REQUIRE_FORMS_GOLDENS = "1"
+dotnet test tests/Basalt.Forms.Tests --filter "FullyQualifiedName~BehaviourGoldenTests|FullyQualifiedName~VisualGoldenTests"
+```

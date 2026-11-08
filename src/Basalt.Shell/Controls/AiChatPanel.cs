@@ -10,7 +10,7 @@ using Basalt.Core.Services;
 namespace Basalt.Shell.Controls;
 
 /// <summary>What the assistant is being asked to do.</summary>
-public enum AiAction { Ask, Explain, FixError, GenerateTests, Document }
+public enum AiAction { Ask, Explain, FixError, GenerateTests, Document, Review }
 
 /// <summary>
 /// What the assistant is told about the editor beside the question.
@@ -161,7 +161,7 @@ public sealed class AiChatPanel : UserControl
             {
                 Localizer.Get(StringKeys.AiActionAsk), Localizer.Get(StringKeys.AiActionExplain),
                 Localizer.Get(StringKeys.AiActionFix), Localizer.Get(StringKeys.AiActionTests),
-                Localizer.Get(StringKeys.AiActionDocument)
+                Localizer.Get(StringKeys.AiActionDocument), Localizer.Get(StringKeys.AiActionReview)
             },
             SelectedIndex = 0,
             FontSize = PanelMetrics.FontSize,
@@ -254,6 +254,8 @@ public sealed class AiChatPanel : UserControl
 
     /// <summary>The button that sends, and stops while a reply is arriving.</summary>
     internal Button SendButton => _send;
+
+    internal ComboBox ActionPicker => _actions;
 
     internal string InputText
     {

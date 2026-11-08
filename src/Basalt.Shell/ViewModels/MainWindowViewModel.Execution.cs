@@ -133,11 +133,11 @@ public sealed partial class MainWindowViewModel
             // looked like the designer having lost the work.
             await SaveAllAsync().ConfigureAwait(true);
 
-            // The build starts by clearing the output, so the explanation
-            // given when the solution was opened is repeated here, where the
-            // SDK's own NETSDK1100 is about to appear.
-            if ((await Compatibility.GetAsync(target, operation.Token).ConfigureAwait(true)).SourcesMissing)
+            // The build clears the explanations shown when the solution opened.
+            var retargeting = await Compatibility.GetAsync(target, operation.Token).ConfigureAwait(true);
+            if (retargeting.SourcesMissing)
                 AppendOutput(MissingWindowsDesktopSourcesMessage);
+            ReportLegacyWindowsFormsProjects(retargeting);
 
             StatusMessage = Localizer.Get(StringKeys.StatusBuilding);
             BuildStartsForTests++;

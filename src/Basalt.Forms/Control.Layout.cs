@@ -391,7 +391,7 @@ public partial class Control
     private static readonly object s_marginEvent = new();
     private static readonly object s_paddingEvent = new();
 
-    /// <summary>The smallest size the control takes; raising it above the maximum raises the maximum too.</summary>
+    /// <summary>The smallest size the control takes, even when it exceeds the maximum.</summary>
     [Localizable(true)]
     [Category("Layout")]
     public virtual Size MinimumSize
@@ -403,18 +403,13 @@ public partial class Control
 
             _layout.MinimumSize = value;
 
-            var maximum = _layout.MaximumSize;
-            if (maximum.Width > 0 && value.Width > maximum.Width) maximum.Width = value.Width;
-            if (maximum.Height > 0 && value.Height > maximum.Height) maximum.Height = value.Height;
-            _layout.MaximumSize = maximum;
-
             if (_width < value.Width || _height < value.Height) Size = new Size(Math.Max(_width, value.Width), Math.Max(_height, value.Height));
 
             _parent?.DoLayout(this, PropertyNames.MinimumSize);
         }
     }
 
-    /// <summary>The largest size the control takes, zero meaning none; lowering it below the minimum lowers the minimum too.</summary>
+    /// <summary>The largest size the control takes, zero meaning no maximum on that dimension.</summary>
     [Localizable(true)]
     [Category("Layout")]
     public virtual Size MaximumSize
@@ -425,11 +420,6 @@ public partial class Control
             if (value == _layout.MaximumSize) return;
 
             _layout.MaximumSize = value;
-
-            var minimum = _layout.MinimumSize;
-            if (value.Width > 0 && minimum.Width > value.Width) minimum.Width = value.Width;
-            if (value.Height > 0 && minimum.Height > value.Height) minimum.Height = value.Height;
-            _layout.MinimumSize = minimum;
 
             var width = value.Width > 0 ? Math.Min(_width, value.Width) : _width;
             var height = value.Height > 0 ? Math.Min(_height, value.Height) : _height;

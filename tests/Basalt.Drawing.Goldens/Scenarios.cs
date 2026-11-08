@@ -1,7 +1,9 @@
+using System.Buffers.Binary;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.IO;
 
 namespace Basalt.Drawing.Goldens;
 
@@ -68,8 +70,23 @@ public static class Scenarios
 
         // Images.
         new("image-scaled-nearest", 12, 8, g => { using var image = Checker(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new Rectangle(0, 0, 12, 8)); }),
+        new("image-scaled-nearest-2x", 8, 6, g => { using var image = Checker(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new Rectangle(0, 0, 8, 6)); }),
+        new("image-physical-nearest-2x", 8, 6, g => { using var image = Checker(); image.SetResolution(48, 48); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, 0, 0); }),
+        new("image-scaled-nearest-half", 12, 8, g => { using var image = Checker(); g.PixelOffsetMode = PixelOffsetMode.Half; g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new Rectangle(0, 0, 12, 8)); }),
+        new("image-scaled-default-half", 12, 8, g => { using var image = Checker(); g.PixelOffsetMode = PixelOffsetMode.Half; g.DrawImage(image, new Rectangle(0, 0, 12, 8)); }),
+        new("image-mirrored-nearest", 6, 4, g => { using var image = Checker(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(5, 1), new PointF(1, 1), new PointF(5, 4) }); }),
+        new("image-slanted-nearest", 10, 4, g => { using var image = Checker(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(1, 0), new PointF(5, 0), new PointF(5, 3) }); }),
+        new("image-physical-colour", 10, 6, g => { using var image = ColourGrid(); image.SetResolution(48, 48); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, 0, 0); }),
+        new("image-mirrored-colour", 5, 4, g => { using var image = ColourGrid(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(4, 1), new PointF(1, 1), new PointF(4, 3) }); }),
+        new("image-slanted-colour", 8, 3, g => { using var image = ColourGrid(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(1, 0), new PointF(4, 0), new PointF(4, 2) }); }),
+        new("image-slanted-opposite", 8, 4, g => { using var image = ColourGrid(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(4, 0), new PointF(7, 0), new PointF(1, 2) }); }),
+        new("image-rotated-colour", 5, 5, g => { using var image = ColourGrid(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(3, 1), new PointF(3, 4), new PointF(1, 1) }); }),
+        new("image-near-rotated-colour", 5, 5, g => { using var image = ColourGrid(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(3, 1), new PointF(2.999997f, 4), new PointF(1, 1) }); }),
+        new("image-vertical-mirror", 5, 4, g => { using var image = ColourGrid(); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(1, 3), new PointF(4, 3), new PointF(1, 1) }); }),
+        new("image-cropped-clipped", 8, 4, g => { using var image = ColourGrid(); g.SetClip(new Rectangle(2, 0, 4, 3)); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(image, new[] { new PointF(1, 0), new PointF(5, 0), new PointF(4, 2) }, new Rectangle(1, 0, 2, 2), GraphicsUnit.Pixel); }),
         new("image-scaled-default", 12, 8, g => { using var image = Checker(); g.DrawImage(image, new Rectangle(0, 0, 12, 8)); }),
         new("image-unscaled", 8, 6, g => { using var image = Checker(); g.DrawImage(image, 1, 1); }),
+        new("icon-scaled-solid-16-to-32", 40, 40, g => { using var icon = TinyIcon(); g.DrawIcon(icon, new Rectangle(2, 2, 32, 32)); }),
 
         // Text.
         new("text-arial", 160, 30, g => { using var font = new Font("Arial", 10f); g.DrawString("Hamburgefontsiv", font, Brushes.Black, 2, 2); }),
@@ -82,6 +99,22 @@ public static class Scenarios
         new("text-tab", 120, 20, g => { using var font = new Font("Arial", 10f); g.DrawString("a\tb", font, Brushes.Black, 2, 2); }),
         new("text-aliased", 160, 30, g => { g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit; using var font = new Font("Arial", 10f); g.DrawString("Hamburgefontsiv", font, Brushes.Black, 2, 2); }),
     ];
+
+    private static Bitmap ColourGrid()
+    {
+        var image = new Bitmap(3, 2, PixelFormat.Format32bppArgb);
+        Color[,] colours = { { Color.Red, Color.Lime, Color.Blue }, { Color.Yellow, Color.Cyan, Color.Magenta } };
+
+        for (var y = 0; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                image.SetPixel(x, y, colours[y, x]);
+            }
+        }
+
+        return image;
+    }
 
     /// <summary>A 4×3 image of alternating black and white pixels.</summary>
     private static Bitmap Checker()
@@ -97,6 +130,32 @@ public static class Scenarios
         }
 
         return image;
+    }
+
+    private static Icon TinyIcon()
+    {
+        using var bitmap = new Bitmap(16, 16, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Color.Red);
+        }
+
+        using var png = new MemoryStream();
+        bitmap.Save(png, ImageFormat.Png);
+
+        var pngBytes = png.ToArray();
+        var iconFile = new byte[6 + 16 + pngBytes.Length];
+        BinaryPrimitives.WriteUInt16LittleEndian(iconFile.AsSpan(2), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(iconFile.AsSpan(4), 1);
+        iconFile[6] = 16;
+        iconFile[7] = 16;
+        BinaryPrimitives.WriteUInt16LittleEndian(iconFile.AsSpan(10), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(iconFile.AsSpan(12), 32);
+        BinaryPrimitives.WriteInt32LittleEndian(iconFile.AsSpan(14), pngBytes.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(iconFile.AsSpan(18), 22);
+        pngBytes.CopyTo(iconFile, 22);
+
+        return new Icon(new MemoryStream(iconFile));
     }
 
     private static readonly string[] Families = ["Arial", "Times New Roman", "Courier New", "Tahoma", "Segoe UI", "Microsoft Sans Serif", "Verdana"];

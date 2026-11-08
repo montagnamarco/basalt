@@ -14,6 +14,7 @@ public sealed class LinearGradientBrush : Brush
     private WrapMode _wrapMode = WrapMode.Tile;
     private Matrix3x2 _transform = Matrix3x2.Identity;
     private bool _gammaCorrection;
+    private bool _diagonalMode;
 
     // Null until a caller reaches for a custom falloff or a custom colour
     // stop list: a plain two-colour gradient needs neither.
@@ -51,12 +52,10 @@ public sealed class LinearGradientBrush : Brush
     {
     }
 
-    // Whether GDI+ scales the 45 degrees of the diagonal modes with a
-    // rectangle that is not square has not been compared with Windows; on a
-    // square, and for Horizontal and Vertical, the two readings agree.
     public LinearGradientBrush(RectangleF rect, Color color1, Color color2, LinearGradientMode linearGradientMode)
-        : this(rect, color1, color2, AngleOf(linearGradientMode), isAngleScaleable: false)
+        : this(rect, color1, color2, ModeAngleOf(rect, linearGradientMode), isAngleScaleable: false)
     {
+        _diagonalMode = linearGradientMode is LinearGradientMode.ForwardDiagonal or LinearGradientMode.BackwardDiagonal;
     }
 
     public LinearGradientBrush(RectangleF rect, Color color1, Color color2, float angle)
@@ -228,6 +227,7 @@ public sealed class LinearGradientBrush : Brush
             _wrapMode = _wrapMode,
             _transform = _transform,
             _gammaCorrection = _gammaCorrection,
+            _diagonalMode = _diagonalMode,
             _blend = _blend,
             _interpolationColors = _interpolationColors,
         };
@@ -267,6 +267,17 @@ public sealed class LinearGradientBrush : Brush
             return (colors, _blend.Positions);
         }
 
+        if (_diagonalMode && _color1.A == 255 && _color2.A == 255)
+        {
+            // GDI+ rounds each channel independently at the midpoint, whereas
+            // Skia's two-stop interpolation can round complementary channels down.
+            var midpoint = new SKColor(
+                (byte)((_color1.R + _color2.R + 1) / 2),
+                (byte)((_color1.G + _color2.G + 1) / 2),
+                (byte)((_color1.B + _color2.B + 1) / 2));
+            return ([_color1.ToSkia(), midpoint, _color2.ToSkia()], [0f, 0.5f, 1f]);
+        }
+
         return ([_color1.ToSkia(), _color2.ToSkia()], [0f, 1f]);
     }
 
@@ -288,6 +299,18 @@ public sealed class LinearGradientBrush : Brush
         LinearGradientMode.BackwardDiagonal => 135f,
         _ => 0f,
     };
+
+    private static float ModeAngleOf(RectangleF rectangle, LinearGradientMode mode)
+    {
+        if (mode is not (LinearGradientMode.ForwardDiagonal or LinearGradientMode.BackwardDiagonal))
+        {
+            return AngleOf(mode);
+        }
+
+        // GDI+ diagonal modes progress equally over each rectangle dimension.
+        var angle = MathF.Atan2(MathF.Abs(rectangle.Width), MathF.Abs(rectangle.Height)) * 180f / MathF.PI;
+        return mode == LinearGradientMode.ForwardDiagonal ? angle : 180f - angle;
+    }
 
     /// <summary>
     /// The two points on the rectangle's boundary that the gradient runs

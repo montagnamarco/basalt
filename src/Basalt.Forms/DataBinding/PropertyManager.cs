@@ -54,5 +54,6 @@ public class PropertyManager : BindingManagerBase
         _dataSource = dataSource;
         OnCurrentChanged(EventArgs.Empty);
         OnCurrentItemChanged(EventArgs.Empty);
+        PushData();
     }
 }

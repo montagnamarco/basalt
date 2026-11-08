@@ -11,15 +11,42 @@ public sealed partial class RoslynLanguageService
 {
     public async Task<IReadOnlyList<QuickAction>> GetQuickActionsAsync(
         string filePath, int position, CancellationToken ct = default) =>
-        await GetQuickActionsForDocumentAsync(await DocumentWhenLoadedAsync(filePath, ct).ConfigureAwait(false), position, ct)
+        await GetQuickActionsForDocumentAsync(
+            await SmartTagDocumentAsync(filePath, currentText: null, ct).ConfigureAwait(false), position, ct)
             .ConfigureAwait(false);
 
     public async Task<IReadOnlyList<QuickAction>> GetQuickActionsAsync(
-        string filePath, string currentText, int position, CancellationToken ct = default)
+        string filePath, string currentText, int position, CancellationToken ct = default) =>
+        await GetQuickActionsForDocumentAsync(
+            await SmartTagDocumentAsync(filePath, currentText, ct).ConfigureAwait(false), position, ct)
+            .ConfigureAwait(false);
+
+    private async Task<Document?> SmartTagDocumentAsync(string filePath, string? currentText, CancellationToken ct)
     {
         var document = await DocumentWhenLoadedAsync(filePath, ct).ConfigureAwait(false);
-        return await GetQuickActionsForDocumentAsync(document?.WithText(SourceText.From(currentText)), position, ct)
-            .ConfigureAwait(false);
+        if (document is not null)
+            return currentText is null ? document : document.WithText(SourceText.From(currentText));
+
+        if (!string.Equals(Path.GetExtension(filePath), ".vb", StringComparison.OrdinalIgnoreCase)) return null;
+        if (currentText is null)
+        {
+            if (!File.Exists(filePath)) return null;
+            currentText = await File.ReadAllTextAsync(filePath, ct).ConfigureAwait(false);
+        }
+
+        // Match completion's standalone-file context, keeping the real path so
+        // the normal preview transaction can apply to this editor's buffer.
+        return ScratchDocument(currentText)?.WithFilePath(filePath);
+    }
+
+    private Document? QuickActionDocument(string filePath, QuickAction action)
+    {
+        var fullPath = Path.GetFullPath(filePath);
+        return action.OriginalSolution?.Projects
+            .SelectMany(project => project.Documents)
+            .FirstOrDefault(document => document.FilePath is not null
+                && string.Equals(Path.GetFullPath(document.FilePath), fullPath, PathComparison))
+            ?? GetDocument(filePath);
     }
 
     /// <summary>
@@ -95,6 +122,9 @@ public sealed partial class RoslynLanguageService
                 }
             }
         }
+
+        if (document.Project.Language == LanguageNames.VisualBasic)
+            await AddImportSuggestionsAsync(document, caret, actions, ct).ConfigureAwait(false);
 
         var root = await document.GetSyntaxRootAsync(ct).ConfigureAwait(false);
         if (root is CompilationUnitSyntax unit && unit.Imports.Count > 0)
