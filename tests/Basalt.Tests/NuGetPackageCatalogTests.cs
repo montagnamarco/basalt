@@ -51,6 +51,65 @@ public sealed class NuGetPackageCatalogTests
     }
 
     [Fact]
+    public async Task SearchPagesPassOffsetsAndAdvanceByTheServerPageSize()
+    {
+        var handler = new RecordingHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/v3/index.json" => Json("""
+                { "resources": [
+                  { "@id": "https://packages.test/query?source=custom", "@type": "SearchQueryService/3.0.0" },
+                  { "@id": "https://packages.test/flat/", "@type": "PackageBaseAddress/3.0.0" }
+                ] }
+                """),
+            "/query" => Json("""
+                { "totalHits": 53, "data": [
+                  { "id": "Package.One", "version": "1.0.0" },
+                  { "id": "Invalid.Without.Version" }
+                ] }
+                """),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        });
+        using var httpClient = new HttpClient(handler);
+        using var catalog = new NuGetPackageCatalog(httpClient, ServiceIndex);
+
+        var page = await catalog.SearchPageAsync("test query", false, 50, 2);
+
+        Assert.Single(page.Results);
+        Assert.Equal(52, page.NextSkip);
+        var query = handler.Requests.Single(request => request.AbsolutePath == "/query").Query;
+        Assert.Contains("source=custom", query, StringComparison.Ordinal);
+        Assert.Contains("q=test%20query", query, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("skip=50", query, StringComparison.Ordinal);
+        Assert.Contains("take=2", query, StringComparison.Ordinal);
+        Assert.Contains("prerelease=false", query, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{ \"totalHits\": 52, \"data\": [{ \"id\": \"A\", \"version\": \"1.0\" }, { \"id\": \"B\", \"version\": \"1.0\" }] }", false)]
+    [InlineData("{ \"data\": [{ \"id\": \"A\", \"version\": \"1.0\" }, { \"id\": \"B\", \"version\": \"1.0\" }] }", true)]
+    [InlineData("{ \"data\": [{ \"id\": \"A\", \"version\": \"1.0\" }] }", false)]
+    public async Task SearchUsesTotalHitsOrPageLengthToFindTheEnd(string searchJson, bool hasNextPage)
+    {
+        var handler = new RecordingHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/v3/index.json" => Json("""
+                { "resources": [
+                  { "@id": "https://packages.test/query", "@type": "SearchQueryService/3.0.0" },
+                  { "@id": "https://packages.test/flat/", "@type": "PackageBaseAddress/3.0.0" }
+                ] }
+                """),
+            "/query" => Json(searchJson),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        });
+        using var httpClient = new HttpClient(handler);
+        using var catalog = new NuGetPackageCatalog(httpClient, ServiceIndex);
+
+        var page = await catalog.SearchPageAsync("package", false, 50, 2);
+
+        Assert.Equal(hasNextPage, page.NextSkip.HasValue);
+    }
+
+    [Fact]
     public async Task VersionsAreNewestFirstAndExcludePrereleasesWhenRequested()
     {
         var handler = CreateHandler("""

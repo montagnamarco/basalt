@@ -15,6 +15,7 @@ public sealed partial class ReferencesDialog
     private readonly TextBox _packageSearchQuery = new();
     private Button _packageSearchButton = null!;
     private readonly CheckBox _includePrerelease = new();
+    private readonly Button _loadMorePackages = new();
     private readonly ListBox _packageSearchResults = new();
     private readonly ComboBox _packageVersionSelector = new();
     private readonly TextBlock _packageSearchMessage = new();
@@ -26,6 +27,11 @@ public sealed partial class ReferencesDialog
     private int _searchGeneration;
     private int _versionGeneration;
     private bool _hasSearchedPackages;
+    private bool _updatingSearchSelection;
+    private int? _nextPackageSearchSkip;
+    private string _searchedPackageQuery = "";
+    private bool _searchedIncludePrerelease;
+    private const int PackageSearchPageSize = 50;
 
     private Control BuildPackagesPage()
     {
@@ -34,6 +40,7 @@ public sealed partial class ReferencesDialog
             _packageSearchQuery,
             Localizer.Get(StringKeys.ReferencesPackageSearchPrompt));
         _packageSearchQuery.KeyDown += HandlePackageSearchKeyDown;
+        _packageSearchQuery.TextChanged += HandlePackageSearchTextChanged;
 
         _includePrerelease.Content = Localizer.Get(StringKeys.ReferencesPackageIncludePrerelease);
         AutomationProperties.SetName(
@@ -53,7 +60,7 @@ public sealed partial class ReferencesDialog
             });
         _packageSearchResults.SelectionChanged += (_, _) =>
         {
-            if (_packageSearchResults.SelectedItem is NuGetPackageSearchResult package)
+            if (!_updatingSearchSelection && _packageSearchResults.SelectedItem is NuGetPackageSearchResult package)
                 _ = LoadPackageVersionsAsync(package);
         };
 
@@ -78,6 +85,11 @@ public sealed partial class ReferencesDialog
             _packageSearchButton,
             Localizer.Get(StringKeys.ReferencesPackageSearch));
         _packageSearchButton.Click += async (_, _) => await SearchPackagesAsync();
+
+        _loadMorePackages.Content = Localizer.Get(StringKeys.ReferencesPackageLoadMore);
+        AutomationProperties.SetName(_loadMorePackages, Localizer.Get(StringKeys.ReferencesPackageLoadMore));
+        _loadMorePackages.IsVisible = false;
+        _loadMorePackages.Click += async (_, _) => await LoadMorePackagesAsync();
 
         var searchRow = new Grid
         {
@@ -127,6 +139,7 @@ public sealed partial class ReferencesDialog
                 searchRow,
                 _includePrerelease,
                 _packageSearchResults,
+                _loadMorePackages,
                 _packageVersionSelector,
                 _packageSearchMessage,
                 entryRow
@@ -171,35 +184,74 @@ public sealed partial class ReferencesDialog
         _ = SearchPackagesAsync();
     }
 
+    private void HandlePackageSearchTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (!_hasSearchedPackages || string.Equals(_packageSearchQuery.Text ?? "", _searchedPackageQuery, StringComparison.Ordinal))
+            return;
+
+        _hasSearchedPackages = false;
+        _searchGeneration++;
+        _versionGeneration++;
+        CancelSearchRequest();
+        CancelVersionRequest();
+        _nextPackageSearchSkip = null;
+        _loadMorePackages.IsVisible = false;
+        _searchResults.Clear();
+        _packageSearchResults.ItemsSource = null;
+        _packageVersionSelector.ItemsSource = null;
+        _packageSearchMessage.Text = "";
+    }
+
     private async Task SearchPackagesAsync()
     {
         _hasSearchedPackages = true;
+        _searchedPackageQuery = _packageSearchQuery.Text ?? "";
+        _searchedIncludePrerelease = _includePrerelease.IsChecked == true;
         CancelVersionRequest();
         CancelSearchRequest();
-
-        var generation = ++_searchGeneration;
-        var cancellation = new CancellationTokenSource();
-        _searchCancellation = cancellation;
+        _searchGeneration++;
+        _nextPackageSearchSkip = null;
+        _loadMorePackages.IsVisible = false;
         _searchResults.Clear();
         _packageSearchResults.ItemsSource = null;
         _packageVersionSelector.ItemsSource = null;
         _packageSearchMessage.Text = "";
 
+        await FetchPackagePageAsync(0);
+    }
+
+    private async Task LoadMorePackagesAsync()
+    {
+        if (_nextPackageSearchSkip is not int skip || !_loadMorePackages.IsEnabled)
+            return;
+
+        await FetchPackagePageAsync(skip);
+    }
+
+    private async Task FetchPackagePageAsync(int skip)
+    {
+        var generation = _searchGeneration;
+        var cancellation = new CancellationTokenSource();
+        _searchCancellation = cancellation;
+        _loadMorePackages.IsEnabled = false;
+        _packageSearchMessage.Text = "";
+
         try
         {
             var catalog = GetPackageCatalog();
-            var results = await catalog.SearchAsync(
-                _packageSearchQuery.Text ?? "",
-                _includePrerelease.IsChecked == true,
+            var page = await catalog.SearchPageAsync(
+                _searchedPackageQuery,
+                _searchedIncludePrerelease,
+                skip,
+                PackageSearchPageSize,
                 cancellation.Token);
 
-            if (generation != _searchGeneration || cancellation.IsCancellationRequested)
+            if (generation != _searchGeneration || cancellation.IsCancellationRequested
+                || !string.Equals(_packageSearchQuery.Text ?? "", _searchedPackageQuery, StringComparison.Ordinal)
+                || (_includePrerelease.IsChecked == true) != _searchedIncludePrerelease)
                 return;
 
-            _searchResults.AddRange(results);
-            _packageSearchResults.ItemsSource = _searchResults.ToArray();
-            if (_searchResults.Count == 0)
-                _packageSearchMessage.Text = Localizer.Get(StringKeys.ReferencesPackageNoResults);
+            ApplyPackageSearchPage(page);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -211,6 +263,45 @@ public sealed partial class ReferencesDialog
                     StringKeys.ReferencesPackageSearchFailed,
                     SanitizeErrorMessage(exception.Message));
         }
+        finally
+        {
+            if (generation == _searchGeneration)
+            {
+                _loadMorePackages.IsEnabled = true;
+                _searchCancellation = null;
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private void ApplyPackageSearchPage(NuGetPackageSearchPage page)
+    {
+        var existingIds = new HashSet<string>(
+            _searchResults.Select(package => package.Id),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var package in page.Results)
+        {
+            if (existingIds.Add(package.Id))
+                _searchResults.Add(package);
+        }
+
+        var selectedPackage = _packageSearchResults.SelectedItem;
+        _updatingSearchSelection = true;
+        try
+        {
+            _packageSearchResults.ItemsSource = _searchResults.ToArray();
+            _packageSearchResults.SelectedItem = selectedPackage;
+        }
+        finally
+        {
+            _updatingSearchSelection = false;
+        }
+
+        _nextPackageSearchSkip = page.NextSkip;
+        _loadMorePackages.IsVisible = _nextPackageSearchSkip.HasValue;
+        if (_searchResults.Count == 0)
+            _packageSearchMessage.Text = Localizer.Get(StringKeys.ReferencesPackageNoResults);
     }
 
     private async Task LoadPackageVersionsAsync(NuGetPackageSearchResult package)
@@ -367,6 +458,8 @@ public sealed partial class ReferencesDialog
 
     internal Button PackageSearchButtonForTests => _packageSearchButton;
 
+    internal Button LoadMorePackagesButtonForTests => _loadMorePackages;
+
     internal void SetPackageSearchQueryForTests(string query) => _packageSearchQuery.Text = query;
 
     internal string? PackageSearchQueryForTests => _packageSearchQuery.Text;
@@ -404,6 +497,8 @@ public sealed partial class ReferencesDialog
             Math.Max(0, _packageScrollViewer.Extent.Height - _packageScrollViewer.Viewport.Height));
 
     internal async Task SearchPackagesForTestsAsync() => await SearchPackagesAsync();
+
+    internal async Task LoadMorePackagesForTestsAsync() => await LoadMorePackagesAsync();
 
     internal async Task SelectPackageSearchResultForTestsAsync(int index)
     {

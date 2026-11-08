@@ -1,4 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Headless.XUnit;
+using Basalt.Core.Localization;
 using Basalt.Shell;
 using Basalt.Workspace;
 
@@ -97,6 +99,98 @@ public sealed class ReferencesPackageBrowserTests : IDisposable
         Assert.True(catalog.LastSearchCancellationWasRequested);
     }
 
+    [AvaloniaFact]
+    public async Task LoadingMoreAppendsUniquePackagesAndCanSelectALaterPackage()
+    {
+        var catalog = new FakePackageCatalog
+        {
+            Versions = ["2.0.0"],
+            PageOverride = (_, _, skip) => Task.FromResult(skip == 0
+                ? new NuGetPackageSearchPage([new("First.Package", "1.0.0", null, null)], 50)
+                : new NuGetPackageSearchPage(
+                    [new("FIRST.PACKAGE", "1.0.0", null, null), new("Later.Package", "2.0.0", null, null)], null))
+        };
+        var dialog = CreateDialog(() => catalog);
+        dialog.SetPackageSearchQueryForTests("package");
+
+        await dialog.SearchPackagesForTestsAsync();
+        Assert.True(dialog.LoadMorePackagesButtonForTests.IsVisible);
+        Assert.Equal(Localizer.Get(StringKeys.ReferencesPackageLoadMore),
+            AutomationProperties.GetName(dialog.LoadMorePackagesButtonForTests));
+        dialog.PackageSearchResultsListForTests.SelectedIndex = 0;
+        await dialog.LoadMorePackagesForTestsAsync();
+        Assert.Equal("First.Package", ((NuGetPackageSearchResult)dialog.PackageSearchResultsListForTests.SelectedItem!).Id);
+        dialog.PackageSearchResultsListForTests.SelectedIndex = 1;
+        dialog.AddPackageFromFields();
+
+        Assert.Equal([0, 50], catalog.RequestedOffsets);
+        Assert.Equal(["First.Package", "Later.Package"], dialog.PackageSearchResultsForTests.Select(package => package.Id));
+        Assert.False(dialog.LoadMorePackagesButtonForTests.IsVisible);
+        Assert.Contains(dialog.InstalledPackagesForTests, package => package.Id == "Later.Package" && package.Version == "2.0.0");
+    }
+
+    [AvaloniaFact]
+    public async Task AStaleLaterPageCannotAppendAfterANewSearch()
+    {
+        var delayedPage = new TaskCompletionSource<NuGetPackageSearchPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var catalog = new FakePackageCatalog
+        {
+            PageOverride = (query, _, skip) => skip > 0
+                ? delayedPage.Task
+                : Task.FromResult(query == "old"
+                    ? new NuGetPackageSearchPage([new("Old.Package", "1.0.0", null, null)], 50)
+                    : new NuGetPackageSearchPage([new("Current.Package", "1.0.0", null, null)], null))
+        };
+        var dialog = CreateDialog(() => catalog);
+        dialog.SetPackageSearchQueryForTests("old");
+        await dialog.SearchPackagesForTestsAsync();
+        var stalePage = dialog.LoadMorePackagesForTestsAsync();
+
+        dialog.SetPackageSearchQueryForTests("current");
+        await dialog.SearchPackagesForTestsAsync();
+        delayedPage.SetResult(new NuGetPackageSearchPage([new("Stale.Package", "1.0.0", null, null)], null));
+        await stalePage;
+
+        Assert.Equal("Current.Package", Assert.Single(dialog.PackageSearchResultsForTests).Id);
+        Assert.True(catalog.LastSearchCancellationWasRequested);
+        Assert.False(dialog.LoadMorePackagesButtonForTests.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task ChangingPrereleaseDuringALaterPageRestartsAtTheFirstPage()
+    {
+        var delayedPage = new TaskCompletionSource<NuGetPackageSearchPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var prereleaseSearch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var catalog = new FakePackageCatalog
+        {
+            PageOverride = (_, includePrerelease, skip) =>
+            {
+                if (skip > 0)
+                    return delayedPage.Task;
+
+                if (includePrerelease)
+                {
+                    prereleaseSearch.SetResult();
+                    return Task.FromResult(new NuGetPackageSearchPage([new("Preview.Package", "2.0.0-beta", null, null)], null));
+                }
+
+                return Task.FromResult(new NuGetPackageSearchPage([new("Stable.Package", "1.0.0", null, null)], 50));
+            }
+        };
+        var dialog = CreateDialog(() => catalog);
+        dialog.SetPackageSearchQueryForTests("package");
+        await dialog.SearchPackagesForTestsAsync();
+        var stalePage = dialog.LoadMorePackagesForTestsAsync();
+        dialog.SetIncludePrereleaseForTests(true);
+        await prereleaseSearch.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        delayedPage.SetResult(new NuGetPackageSearchPage([new("Stale.Package", "1.0.0", null, null)], null));
+        await stalePage;
+
+        Assert.Equal([0, 50, 0], catalog.RequestedOffsets);
+        Assert.Equal("Preview.Package", Assert.Single(dialog.PackageSearchResultsForTests).Id);
+        Assert.True(catalog.LastSearchCancellationWasRequested);
+    }
+
     private ReferencesDialog CreateDialog(Func<INuGetPackageCatalog> catalogFactory)
     {
         var projectPath = Path.Combine(_root, "App.vbproj");
@@ -114,6 +208,20 @@ public sealed class ReferencesPackageBrowserTests : IDisposable
         public bool LastVersionsIncludedPrerelease { get; private set; }
         public bool LastSearchCancellationWasRequested { get; private set; }
         public Func<string, Task<IReadOnlyList<NuGetPackageSearchResult>>>? SearchOverride { get; set; }
+        public Func<string, bool, int, Task<NuGetPackageSearchPage>>? PageOverride { get; init; }
+        public List<int> RequestedOffsets { get; } = [];
+
+        public async Task<NuGetPackageSearchPage> SearchPageAsync(
+            string query, bool includePrerelease, int skip, int take, CancellationToken cancellationToken = default)
+        {
+            RequestedOffsets.Add(skip);
+            if (PageOverride is null)
+                return new NuGetPackageSearchPage(await SearchAsync(query, includePrerelease, cancellationToken), null);
+
+            var page = await PageOverride(query, includePrerelease, skip);
+            LastSearchCancellationWasRequested |= cancellationToken.IsCancellationRequested;
+            return page;
+        }
 
         public async Task<IReadOnlyList<NuGetPackageSearchResult>> SearchAsync(
             string query, bool includePrerelease, CancellationToken cancellationToken = default)

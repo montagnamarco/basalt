@@ -1686,6 +1686,7 @@
   <data name="Toolbox_NoDesign" xml:space="preserve"><value>Open a form or a XAML view in the designer to choose controls for it.</value></data>
   <data name="Ai_ActionReview" xml:space="preserve"><value>Review code</value></data>
   <data name="CodeCleanup_Title" xml:space="preserve"><value>Clean Up Document</value></data>
+  <data name="References_PackageLoadMore" xml:space="preserve"><value>Load more packages</value></data>
   <data name="References_PackageSearch" xml:space="preserve"><value>Search NuGet</value></data>
   <data name="References_PackageIncludePrerelease" xml:space="preserve"><value>Include prerelease</value></data>
   <data name="References_PackageBrowse" xml:space="preserve"><value>Browse packages on nuget.org</value></data>

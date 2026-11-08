@@ -464,6 +464,7 @@ public static class StringKeys
     public const string ReferencesPackageCentralSettingsUncertain = "References_PackageCentralSettingsUncertain";
     public const string ReferencesPackageMissingCentralVersion = "References_PackageMissingCentralVersion";
     public const string ReferencesPackageSearch = "References_PackageSearch";
+    public const string ReferencesPackageLoadMore = "References_PackageLoadMore";
     public const string ReferencesPackageIncludePrerelease = "References_PackageIncludePrerelease";
     public const string ReferencesPackageBrowse = "References_PackageBrowse";
     public const string ReferencesPackageSearchPrompt = "References_PackageSearchPrompt";

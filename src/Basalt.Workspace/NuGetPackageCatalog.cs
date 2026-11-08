@@ -6,11 +6,24 @@ namespace Basalt.Workspace;
 /// <summary>A package returned by a NuGet search source.</summary>
 public sealed record NuGetPackageSearchResult(string Id, string Version, string? Description, string? Authors);
 
+/// <summary>A page of package search results and the offset of the next page, if available.</summary>
+public sealed record NuGetPackageSearchPage(IReadOnlyList<NuGetPackageSearchResult> Results, int? NextSkip);
+
 /// <summary>Searches a NuGet V3 source and lists a package's versions.</summary>
 public interface INuGetPackageCatalog : IDisposable
 {
     Task<IReadOnlyList<NuGetPackageSearchResult>> SearchAsync(
         string query, bool includePrerelease, CancellationToken cancellationToken = default);
+
+    async Task<NuGetPackageSearchPage> SearchPageAsync(
+        string query, bool includePrerelease, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        if (skip != 0)
+            return new NuGetPackageSearchPage([], null);
+
+        var results = await SearchAsync(query, includePrerelease, cancellationToken);
+        return new NuGetPackageSearchPage(results, null);
+    }
 
     Task<IReadOnlyList<string>> GetVersionsAsync(
         string packageId, bool includePrerelease, CancellationToken cancellationToken = default);
@@ -53,27 +66,45 @@ public sealed class NuGetPackageCatalog : INuGetPackageCatalog
     public async Task<IReadOnlyList<NuGetPackageSearchResult>> SearchAsync(
         string query, bool includePrerelease, CancellationToken cancellationToken = default)
     {
+        var page = await SearchPageAsync(query, includePrerelease, 0, 50, cancellationToken);
+        return page.Results;
+    }
+
+    /// <inheritdoc />
+    public async Task<NuGetPackageSearchPage> SearchPageAsync(
+        string query, bool includePrerelease, int skip, int take, CancellationToken cancellationToken = default)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
 
         var searchEndpoint = await GetSearchEndpointAsync(cancellationToken);
         var encodedQuery = Uri.EscapeDataString(query.Trim());
         var prerelease = includePrerelease ? "true" : "false";
         var separator = searchEndpoint.Query.Length == 0 ? "?" : "&";
         var requestUri = new Uri(
-            $"{searchEndpoint}{separator}q={encodedQuery}&skip=0&take=50&prerelease={prerelease}&semVerLevel=2.0.0");
+            $"{searchEndpoint}{separator}q={encodedQuery}&skip={skip}&take={take}&prerelease={prerelease}&semVerLevel=2.0.0");
         using var response = await _httpClient.GetAsync(requestUri, cancellationToken);
         response.EnsureSuccessStatusCode();
 
         await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken);
         if (!document.RootElement.TryGetProperty("data", out var packages))
-            return [];
+            return new NuGetPackageSearchPage([], null);
 
-        return packages.EnumerateArray()
+        var packageCount = packages.GetArrayLength();
+        var results = packages.EnumerateArray()
             .Select(ReadSearchResult)
             .Where(package => package is not null)
             .Select(package => package!)
             .ToArray();
+
+        var nextOffset = checked(skip + packageCount);
+        var hasTotal = document.RootElement.TryGetProperty("totalHits", out var totalProperty)
+            && totalProperty.TryGetInt64(out var totalHits)
+            && totalHits >= 0;
+        var hasMore = packageCount > 0 && (hasTotal ? totalProperty.GetInt64() > nextOffset : packageCount == take);
+        return new NuGetPackageSearchPage(results, hasMore ? nextOffset : null);
     }
 
     /// <inheritdoc />
