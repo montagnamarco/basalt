@@ -1,0 +1,106 @@
+name: Windows reference conformance
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  record:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Record runner metadata
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/oracles/metadata" | Out-Null
+          $fontFile = Get-Item "$env:WINDIR/Fonts/micross.ttf"
+          $metadata = [ordered]@{
+            commit = $env:GITHUB_SHA
+            runId = $env:GITHUB_RUN_ID
+            runAttempt = $env:GITHUB_RUN_ATTEMPT
+            imageOS = $env:ImageOS
+            imageVersion = $env:ImageVersion
+            recordedUtc = [DateTime]::UtcNow.ToString('o')
+            windows = Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture
+            theme = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue | Select-Object AppsUseLightTheme, SystemUsesLightTheme
+            microsoftSansSerif = @{ path = $fontFile.FullName; version = $fontFile.VersionInfo.FileVersion; sha256 = (Get-FileHash $fontFile.FullName -Algorithm SHA256).Hash }
+            fonts = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' | Select-Object * -ExcludeProperty PSPath, PSParentPath, PSChildName, PSDrive, PSProvider
+          }
+          $metadata | ConvertTo-Json -Depth 5 | Set-Content "$env:RUNNER_TEMP/oracles/metadata/runner.json"
+          dotnet --info | Set-Content "$env:RUNNER_TEMP/oracles/metadata/dotnet-info.txt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and run Windows recorders
+        shell: pwsh
+        run: |
+          dotnet publish tests/Basalt.Forms.Goldens -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o "$env:RUNNER_TEMP/forms-recorder"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish tests/Basalt.Drawing.Goldens -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o "$env:RUNNER_TEMP/drawing-recorder"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/forms-recorder/Basalt.Forms.Goldens.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/drawing-recorder/Basalt.Drawing.Goldens.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $formsOutput = "$env:RUNNER_TEMP/forms-recorder/goldens"
+          $formsEnvironment = Get-Content "$formsOutput/environment.json" -Raw | ConvertFrom-Json
+          if ($formsEnvironment.DeviceDpi -ne 96) { throw "Forms recorder DPI must be 96; got $($formsEnvironment.DeviceDpi)." }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/oracles/forms/Visual", "$env:RUNNER_TEMP/oracles/drawing" | Out-Null
+          Copy-Item "$formsOutput/behaviour.json", "$formsOutput/environment.json" "$env:RUNNER_TEMP/oracles/forms/"
+          Copy-Item "$formsOutput/visual/*" "$env:RUNNER_TEMP/oracles/forms/Visual/" -Recurse
+          Copy-Item "$env:RUNNER_TEMP/drawing-recorder/goldens/*" "$env:RUNNER_TEMP/oracles/drawing/" -Recurse
+
+      - name: Archive Windows references and metadata
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-conformance-oracles
+          path: ${{ runner.temp }}/oracles
+          if-no-files-found: error
+          retention-days: 30
+
+  compare:
+    needs: record
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      BASALT_REQUIRE_FORMS_GOLDENS: '1'
+      BASALT_REQUIRE_DRAWING_GOLDENS: '1'
+      BASALT_FORMS_GOLDENS_DIRECTORY: ${{ runner.temp }}/oracles/forms
+      BASALT_DRAWING_GOLDENS_DIRECTORY: ${{ runner.temp }}/oracles/drawing
+      BASALT_FORMS_DIFF_DIRECTORY: ${{ runner.temp }}/conformance-results/forms-diffs
+      BASALT_DRAWING_DIFF_DIRECTORY: ${{ runner.temp }}/conformance-results/drawing-diffs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-conformance-oracles
+          path: ${{ runner.temp }}/oracles
+
+      - name: Compare Forms behaviour and visuals
+        run: dotnet test tests/Basalt.Forms.Tests --filter "FullyQualifiedName~BehaviourGoldenTests|FullyQualifiedName~VisualGoldenTests" --logger "trx;LogFileName=forms.trx" --results-directory "${{ runner.temp }}/conformance-results"
+
+      - name: Compare Drawing pixels
+        if: success() || failure()
+        run: dotnet test tests/Basalt.Drawing.Tests --filter "FullyQualifiedName~GoldenTests" --logger "trx;LogFileName=drawing.trx" --results-directory "${{ runner.temp }}/conformance-results"
+
+      - name: Archive comparison results and images
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conformance-results-${{ matrix.os }}
+          path: ${{ runner.temp }}/conformance-results
+          if-no-files-found: warn
+          retention-days: 30

@@ -65,3 +65,26 @@ In PowerShell, set the environment variable for the command like this:
 $env:BASALT_REQUIRE_FORMS_GOLDENS = "1"
 dotnet test tests/Basalt.Forms.Tests --filter "FullyQualifiedName~BehaviourGoldenTests|FullyQualifiedName~VisualGoldenTests"
 ```
+
+## CI conformance gate
+
+`.github/workflows/conformance.yml` records both Forms and Drawing references
+on a Windows runner for each run, then downloads that run's artifacts for
+comparison on Windows, macOS and Linux. It requires a 96 DPI Forms recording
+and sets both oracle requirement variables, so missing references fail the
+comparison. The artifact `windows-conformance-oracles` retains the recordings,
+recorder environment metadata, commit and runner image identifiers, installed
+Windows font registry, Windows theme settings and `dotnet --info` for 30 days.
+The recorder's environment file records its classic rendering theme; the
+runner's theme settings describe the host, not the mode used for painting.
+
+For a local comparison without copying files into the repository, set
+`BASALT_FORMS_GOLDENS_DIRECTORY` to a directory containing `behaviour.json`
+and a capitalized `Visual` directory containing the manifest and PNGs. The
+recorder writes `visual` in lowercase; preserve the capital `V` when copying to
+a case-sensitive filesystem. Set `BASALT_FORMS_DIFF_DIRECTORY` to retain the
+visual summaries and images. The CI artifacts `conformance-results-<os>` retain
+these and test results, including on failure. A passing gate covers the
+existing scenarios and their specified text exclusions; it does not establish
+full WinForms parity. Runner changes can alter the baseline, so compare the
+archived environment metadata when investigating differences.
