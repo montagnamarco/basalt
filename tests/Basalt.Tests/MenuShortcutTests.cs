@@ -28,6 +28,8 @@ public sealed class MenuShortcutTests
     [InlineData("Ctrl+0", KeyModifiers.Control, Key.D0, KeyModifiers.Control)]
     [InlineData("Ctrl+9", KeyModifiers.Control, Key.D9, KeyModifiers.Control)]
     [InlineData("Ctrl++", KeyModifiers.Control, Key.OemPlus, KeyModifiers.Control)]
+    [InlineData("Ctrl + +", KeyModifiers.Control, Key.OemPlus, KeyModifiers.Control)]
+    [InlineData("ctrl + s", KeyModifiers.Meta, Key.S, KeyModifiers.Meta)]
     public void AGestureReadsItsKeyAndModifiersWithTheCommandKeyFromThePlatform(
         string spelled, KeyModifiers commandModifier, Key key, KeyModifiers modifiers)
     {
@@ -41,6 +43,9 @@ public sealed class MenuShortcutTests
     [Theory]
     [InlineData("Ctrl+K, Ctrl+D")]
     [InlineData("Ctrl+M, Ctrl+O")]
+    [InlineData("Ctrl+A,B")]
+    [InlineData("Ctrl+K,Ctrl+D")]
+    [InlineData("Ctrl+,,Ctrl+D")]
     [InlineData("")]
     [InlineData(null)]
     public void AChordOrNoShortcutShowsNoGesture(string? spelled) =>

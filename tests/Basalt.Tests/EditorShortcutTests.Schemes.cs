@@ -136,8 +136,38 @@ public sealed class EditorShortcutSchemeTests
     [Theory]
     [InlineData("Ctrl+K, Ctrl+D", "Ctrl+K", "Ctrl+D")]
     [InlineData("Ctrl+M, Ctrl+M", "Ctrl+M", "Ctrl+M")]
+    [InlineData("Ctrl+K,Ctrl+D", "Ctrl+K", "Ctrl+D")]
+    [InlineData(" Ctrl+K ,  Ctrl+D ", "Ctrl+K", "Ctrl+D")]
+    [InlineData("Ctrl+,,Ctrl+D", "Ctrl+,", "Ctrl+D")]
+    [InlineData("Ctrl+K,Ctrl+,", "Ctrl+K", "Ctrl+,")]
+    [InlineData("Ctrl + +, Ctrl + F", "Ctrl + +", "Ctrl + F")]
     public void SplitReadsTheTwoHalvesOfAChord(string chord, string first, string second) =>
         Assert.Equal((first, second), ShortcutChords.Split(chord));
+
+    [Theory]
+    [InlineData("Ctrl+K,Ctrl+F")]
+    [InlineData("ctrl+k, ctrl+f")]
+    [InlineData("Ctrl + K, Ctrl + F")]
+    public void AUserAssignedChordUsesTheRegistrysCaseAndSpacingRules(string gesture)
+    {
+        var registry = IdeCommands.CreateRegistry(KeyboardScheme.Basalt);
+        registry.Assign(IdeCommands.EditFormatDocument, gesture);
+        var chords = new ShortcutChords();
+
+        Assert.Equal(ChordOutcome.Waiting, Press(chords, registry, "Ctrl+K").Outcome);
+        Assert.Equal(IdeCommands.EditFormatDocument, Press(chords, registry, "Ctrl+F").Command?.Id);
+    }
+
+    [Fact]
+    public void ASpacedPlusKeyStartsAUserAssignedChord()
+    {
+        var registry = IdeCommands.CreateRegistry(KeyboardScheme.Basalt);
+        registry.Assign(IdeCommands.EditFormatDocument, "Ctrl + +, Ctrl + F");
+        var chords = new ShortcutChords();
+
+        Assert.Equal(ChordOutcome.Waiting, Press(chords, registry, "Ctrl++").Outcome);
+        Assert.Equal(IdeCommands.EditFormatDocument, Press(chords, registry, "Ctrl+F").Command?.Id);
+    }
 
     [Theory]
     [InlineData("Ctrl+S")]

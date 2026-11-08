@@ -34,6 +34,8 @@ internal static class MenuShortcuts
         // followed by the next key, after a space.
         if (text.Contains(", ", StringComparison.Ordinal)) return null;
 
+        text = text.Replace(" ", "");
+
         // The key is what follows the last '+', except for the '+' key itself,
         // whose spelling ends in one ("Ctrl++").
         var lastPlus = text.LastIndexOf('+');
@@ -60,11 +62,11 @@ internal static class MenuShortcuts
         return new KeyGesture(key.Value, modifiers);
     }
 
-    private static KeyModifiers? ModifierFor(string name, KeyModifiers commandModifier) => name switch
+    private static KeyModifiers? ModifierFor(string name, KeyModifiers commandModifier) => name.Trim().ToUpperInvariant() switch
     {
-        "Ctrl" => commandModifier,
-        "Shift" => KeyModifiers.Shift,
-        "Alt" => KeyModifiers.Alt,
+        "CTRL" => commandModifier,
+        "SHIFT" => KeyModifiers.Shift,
+        "ALT" => KeyModifiers.Alt,
         _ => null
     };
 
@@ -75,6 +77,9 @@ internal static class MenuShortcuts
     /// </summary>
     private static Key? KeyFor(string name)
     {
+        name = name.Trim();
+        if (name.Length > 1 && name.Contains(',', StringComparison.Ordinal)) return null;
+
         if (name.Length == 1 && char.IsAsciiDigit(name[0]))
             return Key.D0 + (name[0] - '0');
 
@@ -88,6 +93,6 @@ internal static class MenuShortcuts
             case "`": return Key.Oem3;
         }
 
-        return Enum.TryParse<Key>(name, ignoreCase: false, out var key) ? key : null;
+        return Enum.TryParse<Key>(name, ignoreCase: true, out var key) ? key : null;
     }
 }

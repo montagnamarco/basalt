@@ -100,19 +100,26 @@ internal sealed class ShortcutChords
 
     /// <summary>
     /// The two halves of a chord spelling such as "Ctrl+K, Ctrl+D", or null for
-    /// a single key. The halves are separated by comma and space, the spelling
-    /// <see cref="MenuShortcuts"/> reads too, so that "Ctrl+," (Settings) is a
-    /// single key.
+    /// a single key. Both halves must be valid keys, so a comma used as a key
+    /// ("Ctrl+," for Settings) is not mistaken for a separator.
     /// </summary>
     public static (string First, string Second)? Split(string? gesture)
     {
         if (gesture is null) return null;
 
-        var index = gesture.IndexOf(Separator, StringComparison.Ordinal);
+        for (var separatorIndex = 0; separatorIndex < gesture.Length; separatorIndex++)
+        {
+            if (gesture[separatorIndex] != ',') continue;
 
-        return index < 0
-            ? null
-            : (gesture[..index].Trim(), gesture[(index + Separator.Length)..].Trim());
+            var first = gesture[..separatorIndex].Trim();
+            var second = gesture[(separatorIndex + 1)..].Trim();
+            if (MenuShortcuts.ToGesture(first, KeyModifiers.Control) is null) continue;
+            if (MenuShortcuts.ToGesture(second, KeyModifiers.Control) is null) continue;
+
+            return (first, second);
+        }
+
+        return null;
     }
 
     private static bool IsFirstHalf(CommandRegistry commands, string gesture)
