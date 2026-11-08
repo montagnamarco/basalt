@@ -90,16 +90,33 @@ public sealed class ImmediateWindowTests
     }
 
     [Fact]
-    public async Task AStatementWhileDebuggingIsRefusedWithoutAskingTheDebugger()
+    public async Task AnUnsupportedStatementWhileDebuggingIsRefusedWithoutAskingTheDebugger()
     {
         var debugger = new FakeImmediateDebugger { IsDebugging = true, IsPaused = true };
         var session = new ImmediateSession(debugger, new RecordingEvaluator());
 
-        var outcome = await session.SubmitAsync("x = 3");
+        var outcome = await session.SubmitAsync("Console.WriteLine(3)");
 
         Assert.Equal(ImmediateOutcomeKind.Refused, outcome.Kind);
-        Assert.Contains("Statements can't run while debugging", outcome.Text);
+        Assert.Equal(Basalt.Core.Localization.Localizer.Get(Basalt.Core.Localization.StringKeys.ImmediateNoStatements), outcome.Text);
         Assert.Empty(debugger.Asked);
+    }
+
+    [Theory]
+    [InlineData("x = 3", "x = 3", false)]
+    [InlineData("?x = 3", "x = 3", true)]
+    public async Task LiteralAssignmentAndEqualityKeepTheirDistinctDebuggerRoutes(
+        string line, string text, bool isExpression)
+    {
+        var debugger = new FakeImmediateDebugger { IsDebugging = true, IsPaused = true };
+        var designTime = new RecordingEvaluator();
+        var session = new ImmediateSession(debugger, designTime);
+
+        var outcome = await session.SubmitAsync(line);
+
+        Assert.Equal((text, isExpression), Assert.Single(debugger.Asked));
+        Assert.Equal(ImmediateOutcomeKind.Output, outcome.Kind);
+        Assert.Equal(0, designTime.Calls);
     }
 
     [Fact]
@@ -216,10 +233,10 @@ public sealed class ImmediateWindowTests
     {
         var (service, dap) = await LaunchedAndPausedAsync();
 
-        var answer = await service.EvaluateReplAsync("x = 3", isExpression: false, frameIndex: 0);
+        var answer = await service.EvaluateReplAsync("Console.WriteLine(3)", isExpression: false, frameIndex: 0);
 
         Assert.False(answer.Succeeded);
-        Assert.Contains("Statements can't run while debugging", answer.Text);
+        Assert.Equal(Basalt.Core.Localization.Localizer.Get(Basalt.Core.Localization.StringKeys.ImmediateNoStatements), answer.Text);
         Assert.Null(dap.ArgumentsOf("evaluate"));
     }
 
@@ -279,6 +296,46 @@ public sealed class ImmediateWindowTests
         Assert.False(answer.Succeeded);
         Assert.Contains("moved on", answer.Text);
         Assert.Null(dap.ArgumentsOf("evaluate"));
+    }
+
+    [Fact]
+    public async Task AResumeSubscriberThatStopsTheSessionPreventsDispatch()
+    {
+        var (service, dap) = await LaunchedAndPausedAsync();
+        Task? stopped = null;
+        service.Resumed += (_, _) => stopped = service.StopAsync();
+
+        await service.StepOverAsync();
+        Assert.NotNull(stopped);
+        await stopped;
+
+        Assert.NotNull(dap.ArgumentsOf("disconnect"));
+        Assert.Null(dap.ArgumentsOf("next"));
+    }
+
+    [Fact]
+    public async Task ResumeIsPublishedBeforeAnImmediateNextStop()
+    {
+        var (service, dap) = await LaunchedAndPausedAsync();
+        var events = new List<string>();
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.Resumed += (_, _) => events.Add("resumed");
+        service.Paused += (_, _) =>
+        {
+            events.Add("paused");
+            paused.TrySetResult();
+        };
+        dap.OnRequest = command =>
+        {
+            if (command == "next")
+                dap.Raise("stopped", new JsonObject { ["threadId"] = 1, ["reason"] = "step" });
+        };
+
+        await service.StepOverAsync();
+        await paused.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(new[] { "resumed", "paused" }, events);
+        Assert.NotNull(service.CurrentStopContext);
     }
 
     [Fact]

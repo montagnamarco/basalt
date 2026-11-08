@@ -7,6 +7,18 @@ public partial class MainWindow
 {
     private int _debugValueSelectionGeneration;
 
+    private async Task RefreshDebugValuesAfterAssignmentAsync()
+    {
+        var stop = _debug.CurrentFrame;
+        if (stop is null || !_debug.IsPaused) return;
+
+        var selectedFrame = _debug.SelectedFrame;
+        var generation = BeginDebugValueSelection();
+        _variables?.Clear();
+        _watch?.ClearValues();
+        await RefreshDebugValuesAsync(stop, selectedFrame, generation);
+    }
+
     private async Task OnCallStackFrameSelectedAsync(int selectedFrame)
     {
         if (_debug.SelectedFrame == selectedFrame) return;

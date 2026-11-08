@@ -978,6 +978,10 @@ public static class StringKeys
     public const string ImmediateOutputTruncated = "Immediate_OutputTruncated";
     public const string ImmediateSessionEnded = "Immediate_SessionEnded";
     public const string ImmediateNoStatements = "Immediate_NoStatements";
+    public const string ImmediateAssignmentUnavailable = "Immediate_AssignmentUnavailable";
+    public const string ImmediateAssignmentUncertain = "Immediate_AssignmentUncertain";
+    public const string ImmediateAssignmentInterrupted = "Immediate_AssignmentInterrupted";
+    public const string ImmediateEvaluationUncertain = "Immediate_EvaluationUncertain";
     public const string ImmediateBuildBusy = "Immediate_BuildBusy";
     public const string ImmediateStale = "Immediate_Stale";
     public const string ImmediateNoRuntime = "Immediate_NoRuntime";

@@ -929,7 +929,11 @@
   <data name="ObjectBrowser_TypesCapped" xml:space="preserve"><value>Types - showing the first {0} of {1}</value></data>
   <data name="Immediate_OutputTruncated" xml:space="preserve"><value>Output truncated: the line printed more than it can show and was stopped.</value></data>
   <data name="Immediate_SessionEnded" xml:space="preserve"><value>The debug session has ended.</value></data>
-  <data name="Immediate_NoStatements" xml:space="preserve"><value>Statements can't run while debugging yet. Use ?expression to evaluate a value.</value></data>
+  <data name="Immediate_NoStatements" xml:space="preserve"><value>While paused, use ?expression or assign a literal value to a local variable. Other statements are not supported.</value></data>
+  <data name="Immediate_AssignmentUnavailable" xml:space="preserve"><value>Local variable '{0}' is not uniquely writable in this frame.</value></data>
+  <data name="Immediate_AssignmentUncertain" xml:space="preserve"><value>The debugger did not confirm the assignment. The debug session has been stopped.</value></data>
+  <data name="Immediate_AssignmentInterrupted" xml:space="preserve"><value>The assignment was sent, but the session moved on before its value was confirmed. It may already have changed the program.</value></data>
+  <data name="Immediate_EvaluationUncertain" xml:space="preserve"><value>The debugger did not confirm the evaluation. The debug session has been stopped.</value></data>
   <data name="Immediate_BuildBusy" xml:space="preserve"><value>A build or run is in progress. Wait for it to finish, then try again.</value></data>
   <data name="Immediate_Stale" xml:space="preserve"><value>The program moved on before the line could be evaluated. Try again.</value></data>
   <data name="Immediate_NoRuntime" xml:space="preserve"><value>No installed .NET runtime was found (dotnet --list-runtimes), so the line cannot be compiled or run.</value></data>

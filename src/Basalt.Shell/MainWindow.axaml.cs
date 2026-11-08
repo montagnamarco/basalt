@@ -1052,6 +1052,8 @@ public partial class MainWindow : Window
         };
 
         _debug.BreakpointsChanged += (_, file) => RefreshBreakpointDisplay(file);
+        _debug.ValuesChanged += (_, _) => Guarded.Run(
+            RefreshDebugValuesAfterAssignmentAsync, ViewModel.WriteOutput, "debug");
         _debug.OutputReceived += (_, text) => ViewModel.WriteOutput(text);
 
         _debug.Failed += (_, message) =>
@@ -1062,6 +1064,11 @@ public partial class MainWindow : Window
             ShowTool(_factory.Output);
 
             _debugTarget = null;
+            if (!_debug.IsRunning)
+            {
+                OnDebuggerResumed();
+                _factory.ExitDebugLayout();
+            }
             ShowDebugState();
         };
     }

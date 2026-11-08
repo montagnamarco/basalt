@@ -230,7 +230,10 @@ builds first, then launches the startup project under the debugger.
   exception" and Output names the exception type and message. The locals of each
   of your frames in the call stack can be read.
 - **Immediate window** (Ctrl+Alt+I). `?expression` or `Print expression`
-  evaluates in the paused frame. Statements are refused while debugging. With no
+  evaluates in the paused frame. At an ordinary breakpoint, `total = 17` assigns
+  a literal to a uniquely writable local in the selected VB frame and refreshes
+  Variables and Watch. Calls, member assignments and other statements are refused.
+  With no
   debug session, the line is compiled and run in a separate process against
   your built project. Up and Down recall earlier lines. `Debug.Print` and
   `Debug.WriteLine` output from the program appears there too.
@@ -604,7 +607,7 @@ Format Document is Ctrl+Shift+I.
 | `Console.ReadLine` gets no input | Only a console program run in a Terminal tab (Ctrl+F5 or F5) can be typed to. A program with a window, or a web project, writes to Output and has no input. |
 | Launch settings are ignored | For a Visual Basic project the file is `My Project/launchSettings.json`, not `Properties/`. Basalt moves an older `Properties/launchSettings.json` there when it does not clash with an existing file. |
 | A watch says it cannot evaluate an expression | netcoredbg evaluates C#, so only the Visual Basic that Basalt can translate works. See the debugger entry in [Known limitations of the IDE](#known-limitations-of-the-ide); try a simpler expression, or a member of a local. |
-| Immediate says statements cannot run | Not while debugging. Use `?expression`, or stop the session to run a statement in a separate process. |
+| Immediate refuses a statement | While paused, use `?expression` or assign a literal to a local, such as `total = 17`. Other statements require a separate process with the debug session stopped. |
 | A key does nothing | Check Settings > Keyboard for conflicts and for the scheme in force; chords do not work (see above). |
 | Settings misbehave | Close the IDE and delete or fix `~/.basalt/settings.json`; an unreadable file is replaced by the defaults. |
 | API key not remembered on Linux | Keys are kept under `~/.basalt/keys`; check that folder is writable. |
@@ -622,14 +625,19 @@ adapter behaviour from unverified capabilities and platforms.
   colour and nothing else. `.csproj` and `.sln` / `.slnx` files do open.
 - **Terminal** shows text only: no colours, no full-screen programs. The Windows
   terminal is built on ConPTY.
-- **Immediate window** does not run statements while debugging.
+- **Immediate window** supports only literal assignments to uniquely writable
+  locals at ordinary VB breakpoints. Exception stops, members, indexed targets,
+  computed right-hand sides and other statements are refused. Cancelling after
+  an assignment is sent cannot undo it; execution waits for acknowledgement and
+  readback, and an unresolved write stops the session with an explicit warning.
 - **Debugger.** These were measured on netcoredbg 3.2.0.
   - netcoredbg evaluates C#, so Basalt translates Visual Basic expressions
     before it sends them. Many forms work (member access, calls, arithmetic,
-    comparisons, `Mod`, `Not`, `AndAlso`, indexing, `Me`), but `If(...)`
-    ternaries, `Is Nothing` comparisons, casts, `TypeOf`,
-    LINQ and the members of arrays cannot be evaluated in watches. When the
-    debugger refuses an expression it says so.
+    comparisons, `Mod`, `Not`, `AndAlso`, indexing, `Me`). Selected Nothing
+    comparisons, casts and default properties also have measured examples;
+    these do not establish full VB semantics. `TypeOf`, LINQ and other forms
+    remain limited or unverified; see the [measured capability table](docs/debugger-capabilities.md).
+    When the debugger refuses an expression it says so.
   - After an unhandled exception the program's exit code is reported as 0.
   - Breakpoint conditions go through a simpler translator than watches do. It
     rewrites the comparisons people usually type (`i = 4`, `<>`, `AndAlso`) and

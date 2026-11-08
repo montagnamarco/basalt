@@ -7,6 +7,9 @@ namespace Basalt.Core.Services;
 /// <param name="WhenUserUnhandled">Stop at an exception the program's own code does not handle.</param>
 public readonly record struct ExceptionBreaks(bool WhenThrown, bool WhenUserUnhandled);
 
+/// <summary>Identifies the session, generation and thread of one published debugger stop.</summary>
+public sealed record DebugStopContext(Guid SessionId, int Generation, int ThreadId);
+
 /// <summary>
 /// How a program is started for debugging beyond where it is: the arguments and the environment its launch
 /// profile gives it.
@@ -40,6 +43,14 @@ public interface IDebugSessionService : IDebugService, IDisposable
 
     /// <summary>Whether the program is stopped somewhere.</summary>
     bool IsPaused { get; }
+
+    /// <summary>The published stop, or null when the adapter cannot bind operations to a specific stop.</summary>
+    DebugStopContext? CurrentStopContext => null;
+
+    /// <summary>Evaluates only in the captured stop; implementations without stop identities refuse it.</summary>
+    Task<ReplEvaluation> EvaluateReplAtStopAsync(
+        string text, bool isExpression, int frameIndex, DebugStopContext context, CancellationToken ct = default) =>
+        Task.FromResult(new ReplEvaluation(false, ""));
 
     /// <summary>
     /// The exception the program is stopped on, as its type and message, or null when the stop is not one.

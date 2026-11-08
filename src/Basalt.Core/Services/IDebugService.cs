@@ -14,7 +14,11 @@ public sealed record Breakpoint(
     string? Condition = null,
     int? HitCount = null);
 
-public sealed record StackFrame(string Method, string? FilePath, int Line);
+public sealed record StackFrame(string Method, string? FilePath, int Line)
+{
+    /// <summary>The published stop this event frame belongs to; ordinary stack-list entries may omit it.</summary>
+    public DebugStopContext? StopContext { get; init; }
+}
 public sealed record VariableValue(string Name, string Value, string Type, bool HasChildren)
 {
     /// <summary>

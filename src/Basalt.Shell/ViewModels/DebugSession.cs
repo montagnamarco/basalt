@@ -14,12 +14,13 @@ namespace Basalt.Shell.ViewModels;
 /// must still stop there. The panels read from this; the editor margin reports
 /// into it.
 /// </summary>
-public sealed class DebugSession : IDisposable, IImmediateDebugger
+public sealed partial class DebugSession : IDisposable, IImmediateDebugger
 {
     private readonly Dictionary<string, List<Breakpoint>> _breakpoints =
         new(StringComparer.Ordinal);
 
     private IDebugSessionService? _service;
+    private DebugStopContext? _displayedStopContext;
 
     /// <summary>Which exceptions stop the program; null until the window says, so a session nobody configured sends nothing.</summary>
     private ExceptionBreaks? _exceptionBreaks;
@@ -53,6 +54,8 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
 
     public event EventHandler<StackFrame>? Paused;
     public event EventHandler? Resumed;
+    /// <summary>A confirmed assignment changed values in the currently displayed stop.</summary>
+    public event EventHandler? ValuesChanged;
     public event EventHandler<int>? Exited;
     public event EventHandler<string>? OutputReceived;
 
@@ -304,15 +307,40 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
         // empty (the session was just stopped) the end of a service that raises Exited as it is disposed is still how the
         // window learns the session is over, but a late Exited must not end
         // the layout of the session that replaced it.
-        _service.Paused += (_, frame) => OnUiThread(() => { if (ReferenceEquals(_service, service)) OnPaused(this, frame); });
-        _service.Resumed += (_, _) => OnUiThread(() => { if (ReferenceEquals(_service, service)) OnResumed(this, EventArgs.Empty); });
+        _service.Paused += (_, frame) =>
+        {
+            var stopContext = frame.StopContext ?? service.CurrentStopContext;
+            OnUiThread(() =>
+            {
+                if (!ReferenceEquals(_service, service) || !service.IsPaused) return;
+                if (stopContext is not null && !ReferenceEquals(service.CurrentStopContext, stopContext)) return;
+
+                _displayedStopContext = stopContext;
+                OnPaused(this, frame);
+            });
+        };
+        _service.Resumed += (_, _) => OnUiThread(() =>
+        {
+            if (ReferenceEquals(_service, service) && !service.IsPaused)
+                OnResumed(this, EventArgs.Empty);
+        });
         _service.Exited += (_, code) => OnUiThread(() => { if (IsCurrentOrNone(service)) OnExited(this, code); });
         _service.OutputReceived += (_, text) => OnUiThread(() => OutputReceived?.Invoke(this, text));
         _service.Started += (_, _) => OnUiThread(() => { if (IsCurrentOrNone(service)) Started?.Invoke(this, EventArgs.Empty); });
 
         if (_service is NetCoreDebugService netCore)
             netCore.DebugOutputReceived += (_, text) => OnUiThread(() => DebugOutputReceived?.Invoke(this, text));
-        _service.Faulted += (_, ex) => OnUiThread(() => { if (IsCurrentOrNone(service)) Failed?.Invoke(this, ex.Message); });
+        _service.Faulted += (_, ex) => OnUiThread(() =>
+        {
+            if (!IsCurrentOrNone(service)) return;
+            if (!service.IsRunning)
+            {
+                CurrentFrame = null;
+                _displayedStopContext = null;
+            }
+
+            Failed?.Invoke(this, ex.Message);
+        });
 
         foreach (var (file, list) in _breakpoints)
             await _service.SetBreakpointsAsync(file, list, ct).ConfigureAwait(true);
@@ -377,12 +405,14 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
 
     private void OnResumed(object? sender, EventArgs e)
     {
+        _displayedStopContext = null;
         CurrentFrame = null;
         Resumed?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnExited(object? sender, int code)
     {
+        _displayedStopContext = null;
         CurrentFrame = null;
         Exited?.Invoke(this, code);
     }
@@ -454,14 +484,8 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
     /// the call.
     /// </summary>
     public Task<ReplEvaluation> EvaluateReplAsync(
-        string text, bool isExpression, CancellationToken ct = default)
-    {
-        var service = _service;
-
-        return service is null || !service.IsPaused
-            ? Task.FromResult(new ReplEvaluation(false, ""))
-            : service.EvaluateReplAsync(text, isExpression, SelectedFrame, ct);
-    }
+        string text, bool isExpression, CancellationToken ct = default) =>
+        CaptureEvaluationContext().EvaluateAsync(text, isExpression, ct);
 
     Task<ReplEvaluation> IImmediateDebugger.EvaluateAsync(
         string text, bool isExpression, CancellationToken ct) =>
@@ -480,6 +504,7 @@ public sealed class DebugSession : IDisposable, IImmediateDebugger
         if (service is null) return;
 
         _service = null;
+        _displayedStopContext = null;
         CurrentFrame = null;
 
         try

@@ -1,5 +1,6 @@
 using Basalt.Core.Localization;
 using Basalt.Core.Services;
+using Basalt.Workspace.Debugging;
 
 namespace Basalt.Workspace.Immediate;
 
@@ -13,7 +14,16 @@ public interface IImmediateDebugger
     bool IsPaused { get; }
 
     Task<ReplEvaluation> EvaluateAsync(string text, bool isExpression, CancellationToken ct = default);
+
+    /// <summary>Captures routing and frame binding before evaluation is queued on a worker.</summary>
+    ImmediateDebugContext CaptureEvaluationContext() => new(IsDebugging, IsPaused, EvaluateAsync);
 }
+
+/// <summary>The debug route and evaluator selected when an Immediate line is submitted.</summary>
+public sealed record ImmediateDebugContext(
+    bool IsDebugging,
+    bool IsPaused,
+    Func<string, bool, CancellationToken, Task<ReplEvaluation>> EvaluateAsync);
 
 /// <summary>
 /// The Immediate window's brain: what a typed line goes to, and what is kept.
@@ -50,31 +60,30 @@ public sealed class ImmediateSession
             return Task.FromResult(new ImmediateOutcome(ImmediateOutcomeKind.Empty, ""));
 
         History.Add(line);
+        var debugContext = _debugger?.CaptureEvaluationContext();
 
         // On the pool whichever way it goes: see the type's remarks.
-        return Task.Run(() => EvaluateAsync(input, ct), ct);
+        return Task.Run(() => EvaluateAsync(input, debugContext, ct), ct);
     }
 
-    private async Task<ImmediateOutcome> EvaluateAsync(ImmediateInput input, CancellationToken ct)
+    private async Task<ImmediateOutcome> EvaluateAsync(
+        ImmediateInput input, ImmediateDebugContext? debugContext, CancellationToken ct)
     {
-        if (_debugger is { IsDebugging: true })
+        if (debugContext is { IsDebugging: true })
         {
-            if (!_debugger.IsPaused)
+            if (!debugContext.IsPaused)
             {
                 return new ImmediateOutcome(
                     ImmediateOutcomeKind.Refused, Localizer.Get(StringKeys.ImmediateRunning));
             }
 
-            // Said before asking: the debugger evaluates values, and running a
-            // Visual Basic statement through an evaluator that speaks C# would
-            // change what the line means.
-            if (input.Kind == ImmediateKind.Statement)
+            if (input.Kind == ImmediateKind.Statement && DebugLocalAssignment.Parse(input.Text) is null)
             {
                 return new ImmediateOutcome(
                     ImmediateOutcomeKind.Refused, Localizer.Get(StringKeys.ImmediateNoStatements));
             }
 
-            var answer = await _debugger
+            var answer = await debugContext
                 .EvaluateAsync(input.Text, input.Kind == ImmediateKind.Print, ct)
                 .ConfigureAwait(false);
 

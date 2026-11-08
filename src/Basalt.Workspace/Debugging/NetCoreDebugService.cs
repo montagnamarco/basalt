@@ -11,7 +11,7 @@ namespace Basalt.Workspace.Debugging;
 /// The same adapter serves Visual Basic and C#: it works from the debug symbols
 /// the compiler emits, so nothing here is language-specific.
 /// </summary>
-public sealed class NetCoreDebugService : IDebugSessionService
+public sealed partial class NetCoreDebugService : IDebugSessionService
 {
     private readonly Func<IDapConnection> _connect;
     private IDapConnection? _client;
@@ -291,17 +291,29 @@ public sealed class NetCoreDebugService : IDebugSessionService
 
         _hits.Clear();
 
-        Volatile.Write(ref _debuggeeExited, 0);
-        _client = _connect();
+        var connectedClient = _connect();
+        lock (_stopStateGate)
+        {
+            Volatile.Write(ref _debuggeeExited, 0);
+            _sessionLifetime = new CancellationTokenSource();
+            _sessionId = Guid.NewGuid();
+            _client = connectedClient;
+        }
         _client.EventReceived += OnEvent;
         _client.Exited += (_, code) =>
         {
-            Interlocked.Increment(ref _stopGeneration);
-            IsPaused = false;
+            bool reportExit;
+            lock (_stopStateGate)
+            {
+                if (!ReferenceEquals(_client, connectedClient)) return;
+                AdvanceStopGeneration(paused: false);
+                _sessionLifetime.Cancel();
+                reportExit = MarkExited();
+            }
 
             // The program's own "exited" already said it ended; the adapter
             // closing afterwards is not a second ending to report.
-            if (MarkExited()) Exited?.Invoke(this, code);
+            if (reportExit) Exited?.Invoke(this, code);
         };
 
         // netcoredbg raises "initialized" while it is still answering
@@ -609,6 +621,7 @@ public sealed class NetCoreDebugService : IDebugSessionService
     private async Task SelectThreadRunningTheProgramAsync()
     {
         if (_client is not { } client) return;
+        var generation = Volatile.Read(ref _stopGeneration);
 
         // The thread named is kept when it is in the program's code already (Debugger.Break, VB's Stop).
         if (_currentThread != 0)
@@ -639,20 +652,22 @@ public sealed class NetCoreDebugService : IDebugSessionService
 
             if (frames.OfType<JsonObject>().Any(f => SourcePathOf(f).Length > 0))
             {
-                _currentThread = id;
+                TrySelectThread(client, generation, id);
                 return;
             }
         }
 
-        if (withFrames is { } some) _currentThread = some;
+        if (withFrames is { } some) TrySelectThread(client, generation, some);
     }
 
     /// <summary>Takes the first thread the adapter admits to having.</summary>
     private async Task AdoptAThreadAsync(CancellationToken ct)
     {
-        if (_client is null) return;
+        var client = _client;
+        if (client is null) return;
+        var generation = Volatile.Read(ref _stopGeneration);
 
-        var answer = await _client
+        var answer = await client
             .SendAsync("threads", new JsonObject(), ct)
             .ConfigureAwait(false);
 
@@ -662,7 +677,7 @@ public sealed class NetCoreDebugService : IDebugSessionService
         {
             if (thread?["id"]?.GetValue<int>() is { } id and not 0)
             {
-                _currentThread = id;
+                TrySelectThread(client, generation, id);
                 return;
             }
         }
@@ -677,25 +692,17 @@ public sealed class NetCoreDebugService : IDebugSessionService
     public Task StepOutAsync(CancellationToken ct = default) =>
         ResumeAsync("stepOut", ct);
 
-    private async Task ResumeAsync(string command, CancellationToken ct)
-    {
-        if (_client is null || !IsPaused) return;
-
-        Interlocked.Increment(ref _stopGeneration);
-        IsPaused = false;
-        Resumed?.Invoke(this, EventArgs.Empty);
-
-        await _client.SendAsync(command, new JsonObject
-        {
-            ["threadId"] = _currentThread
-        }, ct).ConfigureAwait(false);
-    }
+    private Task ResumeAsync(string command, CancellationToken ct) =>
+        CaptureExecutionStop() is { } stop
+            ? ResumeAtStopAsync(command, stop, reportResume: true, ct)
+            : Task.CompletedTask;
 
     public async Task<IReadOnlyList<StackFrame>> GetCallStackAsync(CancellationToken ct = default)
     {
-        if (_client is null || !IsPaused) return [];
+        var client = _client;
+        if (client is null || !IsPaused) return [];
 
-        var response = await _client.SendAsync("stackTrace", new JsonObject
+        var response = await client.SendAsync("stackTrace", new JsonObject
         {
             ["threadId"] = _currentThread
         }, ct).ConfigureAwait(false);
@@ -1136,31 +1143,25 @@ public sealed class NetCoreDebugService : IDebugSessionService
     /// trace instead of the shared list of ids, because this runs on whatever
     /// thread the Immediate window used and the list is rewritten by others.
     /// </summary>
-    public async Task<ReplEvaluation> EvaluateReplAsync(
-        string text, bool isExpression, int frameIndex, CancellationToken ct = default)
+    private async Task<ReplEvaluation> EvaluateReplCoreAsync(
+        string text, int frameIndex, ExecutionStop stop, DebugStopContext context, CancellationToken ct)
     {
-        // Only values: a Visual Basic statement cannot be handed to an
-        // evaluator that speaks C# without being translated, and a wrong
-        // translation would change the program being debugged. Said plainly
-        // instead.
-        if (!isExpression) return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateNoStatements));
-
-        var client = _client;
-        var generation = Volatile.Read(ref _stopGeneration);
-
-        if (client is null || !IsPaused || !IsStopShown) return new ReplEvaluation(false, "");
+        var client = stop.Client;
+        var generation = stop.Generation;
+        if (!IsCurrentAssignment(stop, context)) return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateStale));
 
         try
         {
             var trace = await client.SendAsync("stackTrace", new JsonObject
             {
-                ["threadId"] = _currentThread
+                ["threadId"] = context.ThreadId
             }, ct).ConfigureAwait(false);
 
             var frames = trace["body"]?["stackFrames"] as JsonArray;
             var frame = frames is not null && frameIndex >= 0 && frameIndex < frames.Count
                 ? frames[frameIndex] as JsonObject
                 : null;
+            if (frame?["id"] is null) return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateNoValue));
 
             // The evaluator speaks C#: a value asked for in a Visual Basic file is tried in each of its C#
             // readings, as a watch is.
@@ -1197,10 +1198,9 @@ public sealed class NetCoreDebugService : IDebugSessionService
                 // The frame id belongs to the stop it was read in. If the program
                 // ran on while the stack was fetched, the id names nothing (or
                 // another frame) and the answer would be about the wrong place.
-                if (generation != Volatile.Read(ref _stopGeneration) || !IsPaused || !IsStopShown)
-                    return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateStale));
-
-                var response = await client.SendAsync("evaluate", arguments, ct).ConfigureAwait(false);
+                var dispatched = await DispatchCapturedReplAsync(stop, context, arguments, ct).ConfigureAwait(false);
+                if (dispatched.Failure is not null) return dispatched.Failure;
+                var response = dispatched.Response!;
 
                 if (response["success"]?.GetValue<bool>() == true)
                 {
@@ -1263,6 +1263,12 @@ public sealed class NetCoreDebugService : IDebugSessionService
 
         if (client is null) return;
 
+        await CompleteStopAsync(client, answer, ct).ConfigureAwait(false);
+    }
+
+    private async Task CompleteStopAsync(
+        IDapConnection client, Task<JsonObject>? answer, CancellationToken ct)
+    {
         try
         {
             // The answer is waited for: DapClient kills the adapter a second after its input closes, and an adapter
@@ -1305,12 +1311,22 @@ public sealed class NetCoreDebugService : IDebugSessionService
     /// </summary>
     private Task<JsonObject>? BeginStop(out IDapConnection? client)
     {
-        client = _client;
+        bool terminateDebuggee;
+        lock (_stopStateGate)
+        {
+            client = _client;
+            if (client is null) return null;
 
-        if (client is null) return null;
-
-        // The program has been given up, not lost: whatever the adapter reports as it closes is no "exit" to report.
-        MarkExited();
+            // Invalidate before disconnecting so a prepared mutation cannot
+            // be dispatched after the session has been given up.
+            MarkExited();
+            _client = null;
+            AdvanceStopGeneration(paused: false);
+            _sessionLifetime.Cancel();
+            StoppedException = null;
+            StoppedOnThrow = false;
+            terminateDebuggee = !_detachOnStop;
+        }
 
         Task<JsonObject>? answer = null;
 
@@ -1318,7 +1334,7 @@ public sealed class NetCoreDebugService : IDebugSessionService
         {
             // A dead adapter drops the request and never answers: asking would only make every Stop wait out the timeout.
             if (client.IsRunning)
-                answer = client.SendAsync("disconnect", new JsonObject { ["terminateDebuggee"] = !_detachOnStop });
+                answer = client.SendAsync("disconnect", new JsonObject { ["terminateDebuggee"] = terminateDebuggee });
 
             // Observed whatever happens: an adapter closed before it answers faults the wait with nobody left to hear.
             _ = answer?.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
@@ -1328,34 +1344,34 @@ public sealed class NetCoreDebugService : IDebugSessionService
             // Already gone.
         }
 
-        _client = null;
-        Interlocked.Increment(ref _stopGeneration);
-        IsPaused = false;
-        StoppedException = null;
-        StoppedOnThrow = false;
-
         return answer;
     }
 
     private void OnEvent(object? sender, DapEvent dapEvent)
     {
+        if (!ReferenceEquals(sender, _client)) return;
+
         switch (dapEvent.Name)
         {
             case "stopped":
-                _currentThread = dapEvent.Body?["threadId"]?.GetValue<int>() ?? 0;
-                _stopReason = dapEvent.Body?["reason"]?.GetValue<string>();
-
-                // Whatever was thrown at the last stop is not what this one is about.
-                StoppedException = null;
-                StoppedOnThrow = false;
-                Interlocked.Increment(ref _stopGeneration);
-                IsPaused = true;
+                lock (_stopStateGate)
+                {
+                    if (!ReferenceEquals(sender, _client)) return;
+                    _currentThread = dapEvent.Body?["threadId"]?.GetValue<int>() ?? 0;
+                    _stopReason = dapEvent.Body?["reason"]?.GetValue<string>();
+                    StoppedException = null;
+                    StoppedOnThrow = false;
+                    AdvanceStopGeneration(paused: true);
+                }
                 _ = OnStoppedAsync();
                 break;
 
             case "continued":
-                Interlocked.Increment(ref _stopGeneration);
-                IsPaused = false;
+                lock (_stopStateGate)
+                {
+                    if (!ReferenceEquals(sender, _client)) return;
+                    AdvanceStopGeneration(paused: false);
+                }
                 Resumed?.Invoke(this, EventArgs.Empty);
                 break;
 
@@ -1381,9 +1397,15 @@ public sealed class NetCoreDebugService : IDebugSessionService
                 break;
 
             case "exited":
-                Interlocked.Increment(ref _stopGeneration);
-                IsPaused = false;
-                if (MarkExited()) Exited?.Invoke(this, dapEvent.Body?["exitCode"]?.GetValue<int>() ?? 0);
+                bool reportExit;
+                lock (_stopStateGate)
+                {
+                    if (!ReferenceEquals(sender, _client)) return;
+                    AdvanceStopGeneration(paused: false);
+                    _sessionLifetime.Cancel();
+                    reportExit = MarkExited();
+                }
+                if (reportExit) Exited?.Invoke(this, dapEvent.Body?["exitCode"]?.GetValue<int>() ?? 0);
                 break;
 
             case "output":
@@ -1411,8 +1433,9 @@ public sealed class NetCoreDebugService : IDebugSessionService
     /// </summary>
     private async Task OnStoppedAsync()
     {
-        // The stop this call is about, before anything can move the counter.
-        var generation = Volatile.Read(ref _stopGeneration);
+        var stop = CaptureExecutionStop();
+        if (stop is null) return;
+        var generation = stop.Generation;
 
         try
         {
@@ -1424,30 +1447,31 @@ public sealed class NetCoreDebugService : IDebugSessionService
 
             var frame = frames.Count > 0 ? frames[0] : new StackFrame("", null, 0);
 
-            if (ShouldSkip(frame))
+            bool skip;
+            lock (_stopStateGate)
             {
-                // Sent directly rather than through ContinueAsync, which
-                // refuses to act unless IsPaused is still set — and clearing
-                // it first is what makes it refuse. No Resumed either: the
-                // panels were never told this stop happened.
-                Interlocked.Increment(ref _stopGeneration);
-                IsPaused = false;
+                if (!IsCurrentExecutionStop(stop)) return;
+                skip = ShouldSkip(frame);
+            }
 
-                if (_client is not null)
-                {
-                    await _client.SendAsync("continue", new JsonObject
-                    {
-                        ["threadId"] = _currentThread
-                    }).ConfigureAwait(false);
-                }
-
+            if (skip)
+            {
+                await ResumeAtStopAsync("continue", stop, reportResume: false, CancellationToken.None).ConfigureAwait(false);
                 return;
             }
 
             // Read before the stop is shown, so the interface finds it when it is told.
-            StoppedException = _stopReason == "exception" ? await ReadExceptionAsync().ConfigureAwait(false) : null;
+            var exception = _stopReason == "exception" ? await ReadExceptionAsync().ConfigureAwait(false) : null;
+            lock (_stopStateGate)
+            {
+                if (!IsCurrentExecutionStop(stop)) return;
 
-            Volatile.Write(ref _shownGeneration, generation);
+                StoppedException = exception;
+                Volatile.Write(ref _shownGeneration, generation);
+                var context = new DebugStopContext(_sessionId, generation, _currentThread);
+                Volatile.Write(ref _currentStopContext, context);
+                frame = frame with { StopContext = context };
+            }
             Paused?.Invoke(this, frame);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)

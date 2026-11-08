@@ -22,16 +22,17 @@ unless a CI artifact identifies another environment.
 | Workflow | State and runnable evidence | Remaining acceptance work |
 | --- | --- | --- |
 | VB completion, signatures and diagnostics | Existing Roslyn implementation; `RoslynProviderTests`, editor completion and semantic-context tests. | Expand the agreed language corpus and record latency under solution reload and large-solution typing. |
-| Chord shortcuts | Existing editor journeys plus `EditorShortcutSchemeTests`; custom case/spacing and comma keys are included. | Record native desktop keyboard/layout checks on Windows and Linux. |
+| Chord shortcuts | Editor journeys, custom case/spacing and comma keys, prefix conflict warnings and two-key recording in Settings; `EditorShortcutSchemeTests`, `ShortcutSettingsTests`, `KeyboardShortcutRowTests`. | Record native desktop keyboard/layout checks on Windows and Linux. |
 | Source F12 | Existing `RoslynProviderTests.FindsWhereASymbolIsDeclared` and Razor navigation journeys. | Source Link and external source retrieval remain separate work. |
 | Metadata F12 | Read-only VB declarations, with `MetadataNavigationTests` and `MetadataNavigationJourneyTests` resolving actual positions. | No decompilation or original method implementation is claimed; document API edge cases and reference-version changes. |
 | Refactorings and cleanup | Existing preview, transaction and code cleanup tests. | Expand multi-project, linked-file and undo journeys using actual solution changes. |
 | SDK project build and test discovery | Existing build, project-context and `TestExplorerRefreshFixTests` journeys. | Full matrix of target frameworks, conditional imports and configurations. |
 | Basic managed debugging | Real netcoredbg watch and handled-exception probes; see [measurements](debugger-capabilities.md). | Broader VB semantics, mutation, threads, external sources and per-exception rules. |
+| Paused Immediate assignment | Literal assignment to an unambiguous writable local in a selected VB frame; `ImmediateLocalAssignmentTests` and real delayed-reply `ImmediateAssignmentLifetimeTests`. | Exception stops, computed values, members, indexed targets and general statements remain unsupported; other platforms and runtime versions need evidence. |
 | Normal-run Hot Reload | Existing `HotReloadRunTests` and `HotReloadSessionTests`; supported method-body updates only. | Separate debugger Edit and Continue work with active statement and PDB evidence. |
 | WinForms design and portable runtime | Existing designer save/round-trip tests, behavioural and pixel regression tests. | Full native Windows conformance corpus and third-party control compatibility. |
 | Windows conformance oracle | Dedicated `conformance.yml` records references on Windows and requires them on Windows, macOS and Linux. Missing references must fail. | The workflow's successful Windows recording and actual cross-platform comparisons must be established from CI artifacts. |
-| NuGet references | Package search, version selection and reference editing are present. | Configured/private sources, pagination, solution updates/consolidation, central versions and audit UI. |
+| NuGet references | Package search, additional result pages, version selection and reference editing; `NuGetPackageCatalogTests` and package browser tests. | Configured/private sources, solution updates/consolidation, central versions and audit UI. |
 | Settings and resources | Compatibility tests cover generated VB settings, resources and application framework scenarios. | A complete Settings/Data Sources/typed DataSet designer workflow is not established. |
 | Distribution and diagnostics | Existing executable publishing and local package/archive generation. | Installers, signing, updates, profiling, dump analysis and target-specific deployment profiles. |
 
