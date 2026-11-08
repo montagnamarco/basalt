@@ -32,7 +32,9 @@ public sealed partial class MainWindowViewModel
     /// <summary>Recomputes the problems of the given documents shown in the text editor.</summary>
     private async Task RefreshDiagnosticsOfAsync(IEnumerable<EditorDocumentViewModel> documents)
     {
-        var checkable = documents.Where(document => !document.OpenInDesigner).ToArray();
+        var checkable = documents
+            .Where(document => !document.OpenInDesigner && !document.IsReadOnly)
+            .ToArray();
 
         foreach (var document in checkable)
         {

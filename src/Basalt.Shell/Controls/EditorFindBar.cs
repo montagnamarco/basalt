@@ -68,6 +68,8 @@ public sealed class EditorFindBar : Border
 
         _replaceOne = new Button { Content = Localizer.Get(StringKeys.SearchReplaceOne) };
         _replaceAll = new Button { Content = Localizer.Get(StringKeys.SearchReplaceAll) };
+        _replaceOne.IsEnabled = !editor.IsReadOnly;
+        _replaceAll.IsEnabled = !editor.IsReadOnly;
         _replaceOne.Click += (_, _) => ReplaceOne();
         _replaceAll.Click += (_, _) => ReplaceAll();
 
@@ -230,6 +232,7 @@ public sealed class EditorFindBar : Border
     /// </remarks>
     public static void ApplyAsOneEdit(TextEditor editor, IReadOnlyList<TextReplacement> plan)
     {
+        if (editor.IsReadOnly) return;
         if (plan.Count == 0) return;
 
         var document = editor.Document;

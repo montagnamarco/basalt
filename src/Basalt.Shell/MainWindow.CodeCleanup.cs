@@ -16,7 +16,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (document.Language != SourceLanguage.VisualBasic
+        if (document.IsReadOnly
+            || document.Language != SourceLanguage.VisualBasic
             || DesignerInFront is not null
             || WinFormsDesignerInFront is not null
             || CurrentCodeEditor() is null)

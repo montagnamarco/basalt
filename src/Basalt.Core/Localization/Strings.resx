@@ -1701,4 +1701,5 @@
   <data name="References_PackageCentralSettingsUncertain" xml:space="preserve"><value>Central package settings cannot be determined from this project text. Edit the reference and its version in the MSBuild files.</value></data>
   <data name="Editor_SmartTagAddImport" xml:space="preserve"><value>Imports {0}</value></data>
   <data name="Build_LegacyWindowsFormsProject" xml:space="preserve"><value>The Windows Forms project {0} uses the legacy .NET Framework project format. Migrate it to an SDK-style project targeting modern .NET before building or running it on this system.</value></data>
+  <data name="Metadata_SourceHeader" xml:space="preserve"><value>Assembly: {0}. Read-only declarations from metadata; method implementations are not shown.</value></data>
 </root>

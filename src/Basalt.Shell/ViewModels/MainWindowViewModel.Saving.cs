@@ -38,6 +38,8 @@ public sealed partial class MainWindowViewModel
 
     private async Task SaveDocumentAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
     {
+        if (document.IsReadOnly) return;
+
         var prepared = await PrepareDocumentForSaveAsync(document, applySaveRules: true)
             .ConfigureAwait(true);
         if (prepared is null) return;

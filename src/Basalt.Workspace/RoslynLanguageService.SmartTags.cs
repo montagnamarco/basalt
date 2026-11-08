@@ -23,6 +23,8 @@ public sealed partial class RoslynLanguageService
 
     private async Task<Document?> SmartTagDocumentAsync(string filePath, string? currentText, CancellationToken ct)
     {
+        if (IsMetadataSource(filePath)) return null;
+
         var document = await DocumentWhenLoadedAsync(filePath, ct).ConfigureAwait(false);
         if (document is not null)
             return currentText is null ? document : document.WithText(SourceText.From(currentText));

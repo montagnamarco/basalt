@@ -167,13 +167,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public SolutionSession CaptureSession() => new()
     {
         SolutionPath = SolutionPath ?? "",
-        OpenFiles = [.. OpenDocuments.Select(d => d.FilePath)],
-        OpenTabs = [.. OpenDocuments.Select(d => new OpenDocumentSession
+        OpenFiles = [.. OpenDocuments.Where(d => !d.IsReadOnly).Select(d => d.FilePath)],
+        OpenTabs = [.. OpenDocuments.Where(d => !d.IsReadOnly).Select(d => new OpenDocumentSession
         {
             Path = d.FilePath,
             InDesigner = d.OpenInDesigner
         }), .. ExtraOpenTabs?.Invoke() ?? []],
-        ActiveFile = ActiveDocument?.FilePath,
+        ActiveFile = ActiveDocument is { IsReadOnly: false } active ? active.FilePath : null,
         ActiveInDesigner = ActiveDocument?.OpenInDesigner ?? false,
         InDesigner = [.. OpenDocuments.Where(d => d.OpenInDesigner).Select(d => d.FilePath)],
         ExpandedFolders = [.. ReadExpandedFolders?.Invoke() ?? []],
@@ -416,11 +416,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var text = await File.ReadAllTextAsync(path).ConfigureAwait(true);
-        var document = new EditorDocumentViewModel(path, text, inDesigner);
+        var document = new EditorDocumentViewModel(path, text, inDesigner,
+            isReadOnly: _languageService.IsMetadataSource(path));
         OpenDocuments.Add(document);
         ActivateDocument(document);
 
-        Opened?.Invoke(this, (path, false));
+        if (!document.IsReadOnly) Opened?.Invoke(this, (path, false));
 
         // While a solution loads, its end checks every open file at once.
         if (!_loadingSolution) _ = RefreshDiagnosticsOfAsync([document]);
@@ -1009,6 +1010,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Formats a given document in place, active or not.</summary>
     private async Task FormatDocumentAsync(EditorDocumentViewModel document)
     {
+        if (document.IsReadOnly) return;
         if (document.Language is not SourceLanguage.VisualBasic) return;
 
         // Formatting runs off the interface thread, so the user may type while
@@ -1153,8 +1155,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         string filePath, string text, int position) =>
         RoutedProviderFor(filePath) is { } provider
             ? ProviderDefinitionAsync(provider, filePath, position, text)
-            : WithUpdatedDocumentAsync(filePath, text,
-                () => _languageService.GoToDefinitionAsync(filePath, position));
+            : Task.Run(() => _languageService.GoToDefinitionAsync(filePath, position, text));
 
     /// <summary>Everywhere the symbol at a position is used.</summary>
     public Task<IReadOnlyList<Extensibility.SourceLocation>> FindReferencesAsync(

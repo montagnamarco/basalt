@@ -33,6 +33,10 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private MSBuildWorkspace? _workspace;
+    private readonly MetadataSourceNavigation _metadataSource = new();
+
+    /// <summary>Whether a path belongs to this session's generated metadata declarations.</summary>
+    public bool IsMetadataSource(string path) => _metadataSource.Contains(path);
 
     /// <summary>The path last given to <see cref="OpenSolutionAsync"/>, for <see cref="ReloadAsync"/>.</summary>
     private string? _openedPath;
@@ -386,7 +390,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     public async Task<(string FilePath, int Line, int Column)?> GoToDefinitionAsync(
         string filePath, int position, string? currentText, CancellationToken ct = default)
     {
-        var document = GetDocument(filePath)
+        var document = _metadataSource.GetDocument(filePath) ?? GetDocument(filePath)
                     ?? (currentText is null ? null : ScratchDocument(currentText));
 
         if (document is null) return null;
@@ -397,10 +401,9 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         var symbol = await SymbolFinder.FindSymbolAtPositionAsync(document, position, ct).ConfigureAwait(false);
         if (symbol is null) return null;
 
-        // Source is preferred; for symbols coming from metadata there is no
-        // file to open (a decompiler would be needed).
         var location = symbol.Locations.FirstOrDefault(l => l.IsInSource);
-        if (location is null) return null;
+        if (location is null)
+            return await _metadataSource.NavigateAsync(document, symbol, ct).ConfigureAwait(false);
 
         var lineSpan = location.GetLineSpan();
         return (lineSpan.Path,
@@ -2347,6 +2350,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 
     public void Dispose()
     {
+        _metadataSource.Dispose();
         _editorConfigWatch?.Dispose();
         _workspace?.Dispose();
         _gate.Dispose();

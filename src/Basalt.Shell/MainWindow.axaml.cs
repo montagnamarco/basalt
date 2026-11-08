@@ -4623,6 +4623,7 @@ public partial class MainWindow : Window
     {
         if (CurrentEditor() is not { } editor) return;
         if (ActingDocument is not { } document) return;
+        if (document.IsReadOnly) return;
 
         var prefix = document.Language == SourceLanguage.VisualBasic ? "'" : "//";
 

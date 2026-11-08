@@ -68,6 +68,7 @@ public sealed partial class CodeEditor : UserControl
         _editor = new TextEditor
         {
             Document = new TextDocument(document.Text),
+            IsReadOnly = document.IsReadOnly,
             FontFamily = new FontFamily("Menlo,Consolas,DejaVu Sans Mono,monospace"),
             FontSize = 13,
             ShowLineNumbers = true,
@@ -143,7 +144,7 @@ public sealed partial class CodeEditor : UserControl
         // Roslyn's first formatting call costs a few hundred milliseconds while
         // it builds its caches. Paying that here keeps the first Enter as quick
         // as every later one.
-        if (_document.Language is SourceLanguage.VisualBasic)
+        if (!_document.IsReadOnly && _document.Language is SourceLanguage.VisualBasic)
             _ = WarmUpFormattingAsync();
     }
 
@@ -473,6 +474,8 @@ public sealed partial class CodeEditor : UserControl
     /// </summary>
     private async Task FormatLineOnLeavingAsync(int lineNumber)
     {
+        if (_document.IsReadOnly) return;
+
         if (_snippets.IsActive) return;
         if (!AutoFormatWhileTyping) return;
         if (_document.Language is not SourceLanguage.VisualBasic) return;
@@ -556,6 +559,8 @@ public sealed partial class CodeEditor : UserControl
     /// </summary>
     private void OnTextInputForBrackets(object? sender, TextInputEventArgs e)
     {
+        if (_document.IsReadOnly) return;
+
         if (_document.Language == SourceLanguage.VisualBasic)
             VisualBasicCompletionInput.HandleText(_completionWindow, e, _completionSuggestionMode, _completionHighlightMoved);
 
@@ -856,6 +861,8 @@ public sealed partial class CodeEditor : UserControl
 
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_document.IsReadOnly) return;
+
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             _completionDebounce?.Cancel();
@@ -970,6 +977,8 @@ public sealed partial class CodeEditor : UserControl
     /// </summary>
     internal async Task FormatSelectionAsync()
     {
+        if (_document.IsReadOnly) return;
+
         if (_editor.SelectionLength <= 0) return;
 
         var start = _editor.SelectionStart;
@@ -1003,6 +1012,8 @@ public sealed partial class CodeEditor : UserControl
 
     internal async Task FormatCurrentLineAsync()
     {
+        if (_document.IsReadOnly) return;
+
         if (!AutoFormatWhileTyping) return;
         if (_document.Language is not SourceLanguage.VisualBasic) return;
 

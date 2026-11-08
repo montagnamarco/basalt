@@ -11,17 +11,21 @@ public sealed partial class EditorDocumentViewModel : ObservableObject
     [ObservableProperty] private bool _isModified;
     [ObservableProperty] private int _caretOffset;
 
-    public EditorDocumentViewModel(string filePath, string text, bool openInDesigner = false)
+    public EditorDocumentViewModel(string filePath, string text, bool openInDesigner = false, bool isReadOnly = false)
     {
         FilePath = filePath;
         _text = text;
         OriginalText = text;
         OpenInDesigner = openInDesigner;
+        IsReadOnly = isReadOnly;
     }
 
     public string FilePath { get; private set; }
     public string FileName => Path.GetFileName(FilePath);
     public SourceLanguage Language => SourceLanguageExtensions.FromPath(FilePath);
+
+    /// <summary>Generated reference declarations can be read and copied, but never edited or saved.</summary>
+    public bool IsReadOnly { get; }
 
     /// <summary>
     /// Follows a rename or move made in Solution Explorer: the tab keeps its
@@ -94,6 +98,12 @@ public sealed partial class EditorDocumentViewModel : ObservableObject
 
     partial void OnTextChanged(string value)
     {
+        if (IsReadOnly && value != OriginalText)
+        {
+            Text = OriginalText;
+            return;
+        }
+
         IsModified = !string.Equals(value, OriginalText, StringComparison.Ordinal);
         OnPropertyChanged(nameof(Title));
     }
@@ -111,6 +121,8 @@ public sealed partial class EditorDocumentViewModel : ObservableObject
 
     public async Task SaveAsync(CancellationToken ct = default)
     {
+        if (IsReadOnly) return;
+
         var text = Text;
 
         for (var attempt = 1; ; attempt++)

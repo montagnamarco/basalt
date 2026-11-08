@@ -24,6 +24,8 @@ internal static class CodeEditorLineCommands
     /// </remarks>
     public static void DuplicateLine(TextEditor editor)
     {
+        if (editor.IsReadOnly) return;
+
         var undo = editor.Document.UndoStack;
 
         undo.StartUndoGroup();

@@ -34,7 +34,7 @@ public sealed partial class CodeEditor
 
     private void InstallSmartTags()
     {
-        if (_document.Language != SourceLanguage.VisualBasic)
+        if (_document.IsReadOnly || _document.Language != SourceLanguage.VisualBasic)
         {
             return;
         }

@@ -437,6 +437,7 @@ public static class StringKeys
     public const string StatusFormatted = "Status_Formatted";
     public const string StatusPropertiesSaved = "Status_PropertiesSaved";
     public const string StatusNoDefinition = "Status_NoDefinition";
+    public const string MetadataSourceHeader = "Metadata_SourceHeader";
     public const string StatusNoSymbolHere = "Status_NoSymbolHere";
     public const string StatusApplicationExited = "Status_ApplicationExited";
     public const string StatusRunExited = "Status_RunExited";
