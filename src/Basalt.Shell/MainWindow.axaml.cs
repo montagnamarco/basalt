@@ -2013,8 +2013,9 @@ public partial class MainWindow : Window
     /// While already stopped this continues instead, which is what F5 does in
     /// Visual Basic and what the key is muscle memory for.
     /// </summary>
-    private async Task StartOrContinueDebuggingAsync()
+    private async Task StartOrContinueDebuggingAsync(DebugSession.RunToHereLease? lease = null)
     {
+        if (!_debug.IsCurrentRunToHere(lease)) return;
         if (_debug.IsPaused)
         {
             await _debug.ContinueAsync();
@@ -2057,6 +2058,7 @@ public partial class MainWindow : Window
         // the one asked for before returning an assembly; a second check
         // here would be the same race checked twice.
         var assembly = await ViewModel.BuildForDebuggingAsync();
+        if (!_debug.IsCurrentRunToHere(lease)) return;
 
         if (assembly is null)
         {
@@ -2070,21 +2072,24 @@ public partial class MainWindow : Window
         }
 
         _debugTarget = Path.GetFileName(assembly);
-        if (await ViewModel.RunWithoutDebuggerIfUnavailableAsync(startupProject!, configuration))
+        if (lease is null && await ViewModel.RunWithoutDebuggerIfUnavailableAsync(startupProject!, configuration))
         {
             _debugTarget = null;
             ShowDebugState();
             return;
         }
+        if (!_debug.IsCurrentRunToHere(lease)) return;
         ViewModel.WriteOutput($"[debug] {Localizer.Get(StringKeys.DebugStarting, _debugTarget)}");
         ShowStartingBanner();
 
         // A console program runs in a Terminal tab, so what it reads can be typed; anything else is launched
         // by the debugger as before.
         var launch = await ReadLaunchOptionsAsync(startupProject!);
+        if (!_debug.IsCurrentRunToHere(lease)) return;
 
-        if (!await TryDebugInTerminalAsync(startupProject!, assembly, launch))
-            await _debug.StartAsync(assembly, launch);
+        if (!await TryDebugInTerminalAsync(startupProject!, assembly, launch, lease)
+            && _debug.IsCurrentRunToHere(lease))
+            await _debug.StartAsync(assembly, launch, lease);
 
         // StartAsync reports a failure through Failed rather than throwing,
         // so the banner is settled from what actually came up, not from
@@ -3843,27 +3848,12 @@ public partial class MainWindow : Window
     /// again unless the user had one there already — which is what "run to
     /// here" means everywhere else.
     /// </summary>
-    private async Task RunToLineAsync(string filePath, int line)
-    {
-        var alreadyThere = _debug.BreakpointsIn(filePath).Any(b => b.Line == line);
-
-        if (!alreadyThere) await _debug.ToggleBreakpointAsync(filePath, line);
-
-        if (_debug.IsPaused) await _debug.ContinueAsync();
-        else await StartOrContinueDebuggingAsync();
-
-        if (alreadyThere) return;
-
-        // Removed once execution has stopped, so the temporary breakpoint does
-        // not linger in the list.
-        void Remove(object? sender, StackFrame frame)
+    private Task RunToLineAsync(string filePath, int line) =>
+        _debug.RunToHereAsync(filePath, line, async lease =>
         {
-            _debug.Paused -= Remove;
-            _ = _debug.ToggleBreakpointAsync(filePath, line);
-        }
-
-        _debug.Paused += Remove;
-    }
+            if (_debug.IsPaused) await _debug.ContinueAsync();
+            else await StartOrContinueDebuggingAsync(lease);
+        });
 
     /// <summary>Sets or clears a breakpoint on the line the caret is in.</summary>
     private async Task ToggleBreakpointAtCaretAsync()

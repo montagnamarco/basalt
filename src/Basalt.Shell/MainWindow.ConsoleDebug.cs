@@ -1,6 +1,7 @@
 using Basalt.Core.Localization;
 using Basalt.Core.Services;
 using Basalt.Shell.Controls;
+using Basalt.Shell.ViewModels;
 using Basalt.Workspace;
 using Basalt.Workspace.Debugging;
 using Basalt.Workspace.Immediate;
@@ -29,7 +30,8 @@ public partial class MainWindow
     /// when what that needs (a runtime to build the wait hook for) is not there: the caller then launches it
     /// as before.
     /// </summary>
-    private async Task<bool> TryDebugInTerminalAsync(string project, string assembly, LaunchOptions launch)
+    private async Task<bool> TryDebugInTerminalAsync(
+        string project, string assembly, LaunchOptions launch, DebugSession.RunToHereLease? lease = null)
     {
         string? hook;
 
@@ -51,6 +53,7 @@ public partial class MainWindow
             return false;
         }
 
+        if (!_debug.IsCurrentRunToHere(lease)) return true;
         if (hook is null) return false;
 
         // The profile's variables first, the hook's after them: the hook must be the one that holds the program. Hooks
@@ -82,6 +85,12 @@ public partial class MainWindow
             return true;
         }
 
+        if (!_debug.IsCurrentRunToHere(lease))
+        {
+            if (lease?.Completed != true) program.Stop();
+            return true;
+        }
+
         // The terminal could not start the program: there is nothing to attach to.
         if (program.ProcessId < 0)
         {
@@ -92,7 +101,13 @@ public partial class MainWindow
 
         _debuggedProgram = program;
 
-        await _debug.AttachAsync(program.ProcessId, assembly);
+        await _debug.AttachAsync(program.ProcessId, assembly, detachOnStop: false, lease);
+        if (!_debug.IsCurrentRunToHere(lease) && !_debug.RunToHereCompletedOnCurrentService(lease))
+        {
+            program.Stop();
+            if (ReferenceEquals(_debuggedProgram, program)) _debuggedProgram = null;
+            return true;
+        }
 
         // The attach was refused, or the session failed as it started: the program would wait out its hook
         // and then run undebugged, out of reach of Stop. It is ended instead; the failure is already reported.

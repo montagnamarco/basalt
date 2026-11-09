@@ -95,7 +95,15 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
         if (!_breakpoints.Remove(oldPath, out var list)) return;
 
         for (var i = 0; i < list.Count; i++)
-            list[i] = list[i] with { FilePath = newPath };
+        {
+            var previous = list[i];
+            list[i] = previous with { FilePath = newPath };
+            if (_runToHere is { } lease && ReferenceEquals(lease.OwnedBreakpoint, previous))
+            {
+                lease.FilePath = newPath;
+                lease.OwnedBreakpoint = list[i];
+            }
+        }
 
         _breakpoints[newPath] = list;
 
@@ -218,10 +226,17 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
         StartAsync(assemblyPath, LaunchOptions.In(workingDirectory), ct);
 
     /// <summary>Starts debugging with the arguments and environment of the project's launch profile.</summary>
-    public async Task StartAsync(
-        string assemblyPath, LaunchOptions options, CancellationToken ct = default)
+    public Task StartAsync(
+        string assemblyPath, LaunchOptions options, CancellationToken ct = default) =>
+        StartAsync(assemblyPath, options, lease: null, ct);
+
+    internal async Task StartAsync(
+        string assemblyPath, LaunchOptions options, RunToHereLease? lease, CancellationToken ct = default)
     {
-        await StopAsync(ct).ConfigureAwait(true);
+        if (!IsCurrentRunToHere(lease)) return;
+        var generation = _runToHereGeneration + (lease is null ? 1 : 0);
+        await StopForStartAsync(lease, ct).ConfigureAwait(true);
+        if (generation != _runToHereGeneration || !IsCurrentRunToHere(lease) || _service is not null) return;
 
         var adapter = DebugAdapterLocator.Find();
 
@@ -236,9 +251,9 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
             return;
         }
 
-        _service = new NetCoreDebugService(adapter);
-
-        await StartWithOptionsAsync(_service, assemblyPath, options, ct).ConfigureAwait(true);
+        var service = new NetCoreDebugService(adapter);
+        await StartWithAsync(service, (debugger, token) => debugger.LaunchAsync(assemblyPath, options, token), ct, lease)
+            .ConfigureAwait(true);
     }
 
     /// <summary>
@@ -250,9 +265,15 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
     /// True for a process the user chose to attach to: stopping the session then lets it go on running. False for a
     /// program the IDE started and ends itself.
     /// </param>
-    public async Task AttachAsync(int processId, string? programPath, bool detachOnStop = false, CancellationToken ct = default)
+    public Task AttachAsync(int processId, string? programPath, bool detachOnStop = false, CancellationToken ct = default) =>
+        AttachAsync(processId, programPath, detachOnStop, lease: null, ct);
+
+    internal async Task AttachAsync(int processId, string? programPath, bool detachOnStop, RunToHereLease? lease, CancellationToken ct = default)
     {
-        await StopAsync(ct).ConfigureAwait(true);
+        if (!IsCurrentRunToHere(lease)) return;
+        var generation = _runToHereGeneration + (lease is null ? 1 : 0);
+        await StopForStartAsync(lease, ct).ConfigureAwait(true);
+        if (generation != _runToHereGeneration || !IsCurrentRunToHere(lease) || _service is not null) return;
 
         var adapter = DebugAdapterLocator.Find();
 
@@ -266,7 +287,7 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
 
         var service = new NetCoreDebugService(adapter);
 
-        await StartWithAsync(service, (s, token) => ((NetCoreDebugService)s).AttachAsync(processId, programPath, detachOnStop, token), ct)
+        await StartWithAsync(service, (s, token) => ((NetCoreDebugService)s).AttachAsync(processId, programPath, detachOnStop, token), ct, lease)
             .ConfigureAwait(true);
     }
 
@@ -287,9 +308,27 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
 
     /// <summary>Connects a service to the session's events, sends the breakpoints and starts it the given way.</summary>
     private async Task StartWithAsync(
-        IDebugSessionService service, Func<IDebugSessionService, CancellationToken, Task> start, CancellationToken ct)
+        IDebugSessionService service, Func<IDebugSessionService, CancellationToken, Task> start, CancellationToken ct,
+        RunToHereLease? lease = null)
     {
+        var previousService = _service;
+        if (lease is null)
+        {
+            var generation = ++_runToHereGeneration;
+            if (_runToHere is { } pending) RetireRunToHere(pending, completed: false);
+            if (generation != _runToHereGeneration || !ReferenceEquals(_service, previousService))
+            {
+                service.Dispose();
+                return;
+            }
+        }
+        if (!IsCurrentRunToHere(lease))
+        {
+            service.Dispose();
+            return;
+        }
         _service = service;
+        if (lease is not null) lease.Service = service;
 
         // Every one of these arrives on the reader thread that pumps the
         // debug adapter, and every subscriber is a control. Touching Avalonia
@@ -315,6 +354,9 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
                 if (!ReferenceEquals(_service, service) || !service.IsPaused) return;
                 if (stopContext is not null && !ReferenceEquals(service.CurrentStopContext, stopContext)) return;
 
+                RetireRunToHereForService(service, completed: true, stopContext);
+                if (!ReferenceEquals(_service, service) || !service.IsPaused) return;
+                if (stopContext is not null && !ReferenceEquals(service.CurrentStopContext, stopContext)) return;
                 _displayedStopContext = stopContext;
                 OnPaused(this, frame);
             });
@@ -324,7 +366,11 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
             if (ReferenceEquals(_service, service) && !service.IsPaused)
                 OnResumed(this, EventArgs.Empty);
         });
-        _service.Exited += (_, code) => OnUiThread(() => { if (IsCurrentOrNone(service)) OnExited(this, code); });
+        _service.Exited += (_, code) => OnUiThread(() =>
+        {
+            RetireRunToHereForService(service);
+            if (IsCurrentOrNone(service)) OnExited(this, code);
+        });
         _service.OutputReceived += (_, text) => OnUiThread(() => OutputReceived?.Invoke(this, text));
         _service.Started += (_, _) => OnUiThread(() => { if (IsCurrentOrNone(service)) Started?.Invoke(this, EventArgs.Empty); });
 
@@ -335,6 +381,8 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
             if (!IsCurrentOrNone(service)) return;
             if (!service.IsRunning)
             {
+                RetireRunToHereForService(service);
+                if (!IsCurrentOrNone(service)) return;
                 CurrentFrame = null;
                 _displayedStopContext = null;
             }
@@ -342,21 +390,27 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
             Failed?.Invoke(this, ex.Message);
         });
 
-        foreach (var (file, list) in _breakpoints)
-            await _service.SetBreakpointsAsync(file, list, ct).ConfigureAwait(true);
-
-        // Stored by the service now and sent when the adapter is configured, with the breakpoints.
+        foreach (var (file, list) in _breakpoints.ToArray())
+        {
+            if (!ReferenceEquals(_service, service) || !IsCurrentRunToHere(lease)) return;
+            await service.SetBreakpointsAsync(file, list.ToArray(), ct).ConfigureAwait(true);
+        }
+        if (!ReferenceEquals(_service, service) || !IsCurrentRunToHere(lease)) return;
         if (_exceptionBreaks is { } exceptionBreaks)
-            await _service.SetExceptionBreaksAsync(exceptionBreaks, ct).ConfigureAwait(true);
+        {
+            await service.SetExceptionBreaksAsync(exceptionBreaks, ct).ConfigureAwait(true);
+            if (!ReferenceEquals(_service, service) || !IsCurrentRunToHere(lease)) return;
+        }
 
         try
         {
-            await start(_service, ct).ConfigureAwait(true);
+            await start(service, ct).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException)
         {
+            if (!ReferenceEquals(_service, service)) return;
             Failed?.Invoke(this, ex.Message);
-            await StopAsync(ct).ConfigureAwait(true);
+            if (ReferenceEquals(_service, service)) await StopAsync(ct).ConfigureAwait(true);
         }
     }
 
@@ -494,19 +548,25 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
     /// <summary>Whether no session is held or the held one is this service: an event of a replaced service is stale.</summary>
     private bool IsCurrentOrNone(IDebugSessionService service) => _service is null || ReferenceEquals(_service, service);
 
-    public async Task StopAsync(CancellationToken ct = default)
+    public Task StopAsync(CancellationToken ct = default) => StopCoreAsync(preserved: null, ct);
+
+    private Task StopForStartAsync(RunToHereLease? lease, CancellationToken ct) => StopCoreAsync(lease, ct);
+
+    private async Task StopCoreAsync(RunToHereLease? preserved, CancellationToken ct)
     {
-        // Taken and cleared before anything is awaited: stopping waits for the adapter to answer, and a second Stop
-        // (Shift+F5 twice, a failed start) or a session started meanwhile must find the field as it will stay, not
-        // this session's service to stop or dispose again.
+        // Detach the captured service before notification: a subscriber may start its replacement.
+        if (preserved is null) _runToHereGeneration++;
         var service = _service;
-
-        if (service is null) return;
-
         _service = null;
         _displayedStopContext = null;
         CurrentFrame = null;
 
+        if (_runToHere is { } current)
+        {
+            if (ReferenceEquals(current, preserved)) current.Service = null;
+            else RetireRunToHere(current, completed: false);
+        }
+        if (service is null) return;
         try
         {
             await service.StopAsync(ct).ConfigureAwait(true);
@@ -519,7 +579,10 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
 
     public void Dispose()
     {
-        _service?.Dispose();
+        _runToHereGeneration++;
+        var service = _service;
         _service = null;
+        if (_runToHere is { } lease) RetireRunToHere(lease, completed: false);
+        service?.Dispose();
     }
 }
