@@ -49,6 +49,12 @@ public sealed class NuGetPackageCatalog : INuGetPackageCatalog
     {
     }
 
+    /// <summary>Creates a catalog for the specified V3 package source.</summary>
+    public NuGetPackageCatalog(Uri serviceIndex)
+        : this(new HttpClient(), serviceIndex, ownsHttpClient: true)
+    {
+    }
+
     /// <summary>Creates a catalog for tests or another V3 package source.</summary>
     public NuGetPackageCatalog(HttpClient httpClient, Uri serviceIndex)
         : this(httpClient, serviceIndex, ownsHttpClient: false)
@@ -168,6 +174,8 @@ public sealed class NuGetPackageCatalog : INuGetPackageCatalog
             {
                 if (!resource.TryGetProperty("@id", out var idProperty)
                     || !Uri.TryCreate(idProperty.GetString(), UriKind.Absolute, out var resourceUri)
+                    || (_serviceIndex.Scheme == Uri.UriSchemeHttps
+                        && (resourceUri.Scheme != Uri.UriSchemeHttps || resourceUri.UserInfo.Length != 0))
                     || !resource.TryGetProperty("@type", out var typeProperty))
                     continue;
 

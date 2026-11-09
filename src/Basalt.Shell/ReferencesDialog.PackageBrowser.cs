@@ -21,7 +21,6 @@ public sealed partial class ReferencesDialog
     private readonly TextBlock _packageSearchMessage = new();
     private ScrollViewer _packageScrollViewer = null!;
     private readonly List<NuGetPackageSearchResult> _searchResults = [];
-    private INuGetPackageCatalog? _packageCatalog;
     private CancellationTokenSource? _searchCancellation;
     private CancellationTokenSource? _versionCancellation;
     private int _searchGeneration;
@@ -136,6 +135,7 @@ public sealed partial class ReferencesDialog
             {
                 _packages,
                 _packageMessage,
+                BuildPackageSourceControls(),
                 searchRow,
                 _includePrerelease,
                 _packageSearchResults,
@@ -204,6 +204,9 @@ public sealed partial class ReferencesDialog
 
     private async Task SearchPackagesAsync()
     {
+        if (!HasPackageSource)
+            return;
+
         _hasSearchedPackages = true;
         _searchedPackageQuery = _packageSearchQuery.Text ?? "";
         _searchedIncludePrerelease = _includePrerelease.IsChecked == true;
@@ -238,8 +241,8 @@ public sealed partial class ReferencesDialog
 
         try
         {
-            var catalog = GetPackageCatalog();
-            var page = await catalog.SearchPageAsync(
+            using var lease = AcquirePackageCatalog();
+            var page = await lease.Catalog.SearchPageAsync(
                 _searchedPackageQuery,
                 _searchedIncludePrerelease,
                 skip,
@@ -256,12 +259,10 @@ public sealed partial class ReferencesDialog
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             if (generation == _searchGeneration && !cancellation.IsCancellationRequested)
-                _packageSearchMessage.Text = Localizer.Get(
-                    StringKeys.ReferencesPackageSearchFailed,
-                    SanitizeErrorMessage(exception.Message));
+                _packageSearchMessage.Text = Localizer.Get(StringKeys.ReferencesPackageSourceRequestFailed);
         }
         finally
         {
@@ -322,8 +323,8 @@ public sealed partial class ReferencesDialog
 
         try
         {
-            var catalog = GetPackageCatalog();
-            var versions = await catalog.GetVersionsAsync(
+            using var lease = AcquirePackageCatalog();
+            var versions = await lease.Catalog.GetVersionsAsync(
                 package.Id,
                 _includePrerelease.IsChecked == true,
                 cancellation.Token);
@@ -341,22 +342,17 @@ public sealed partial class ReferencesDialog
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             if (generation == _versionGeneration && !cancellation.IsCancellationRequested)
-                _packageSearchMessage.Text = Localizer.Get(
-                    StringKeys.ReferencesPackageSearchFailed,
-                    SanitizeErrorMessage(exception.Message));
+                _packageSearchMessage.Text = Localizer.Get(StringKeys.ReferencesPackageSourceRequestFailed);
         }
-    }
-
-    private static string SanitizeErrorMessage(string errorMessage)
-    {
-        var singleLineMessage = string.Join(" ", errorMessage.Split(
-            ['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
-        return singleLineMessage.Length <= 240
-            ? singleLineMessage
-            : singleLineMessage[..240];
+        finally
+        {
+            if (ReferenceEquals(_versionCancellation, cancellation))
+                _versionCancellation = null;
+            cancellation.Dispose();
+        }
     }
 
     private void HandlePackageSearchKeyDown(object? sender, KeyEventArgs e)
@@ -367,8 +363,6 @@ public sealed partial class ReferencesDialog
         e.Handled = true;
         _ = SearchPackagesAsync();
     }
-
-    private INuGetPackageCatalog GetPackageCatalog() => _packageCatalog ??= _packageCatalogFactory();
 
     private bool HasCentralPackageVersion(string packageId)
     {
@@ -452,8 +446,7 @@ public sealed partial class ReferencesDialog
         _versionGeneration++;
         CancelSearchRequest();
         CancelVersionRequest();
-        _packageCatalog?.Dispose();
-        _packageCatalog = null;
+        DisposePackageSources();
     }
 
     internal Button PackageSearchButtonForTests => _packageSearchButton;

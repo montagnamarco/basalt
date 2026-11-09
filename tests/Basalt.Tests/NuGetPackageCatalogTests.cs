@@ -159,6 +159,63 @@ public sealed class NuGetPackageCatalogTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => search);
     }
 
+    [Fact]
+    public async Task IndependentConfiguredIndexesRouteSearchPagesAndVersionsToTheirOwnResources()
+    {
+        var handler = new RecordingHandler(request =>
+        {
+            var source = request.RequestUri!.Host;
+            return request.RequestUri.AbsolutePath switch
+            {
+                "/index" => Json($$"""
+                    { "resources": [
+                      { "@id": "https://{{source}}/query", "@type": "SearchQueryService/3.0.0" },
+                      { "@id": "https://{{source}}/flat/", "@type": "PackageBaseAddress/3.0.0" }
+                    ] }
+                    """),
+                "/query" => Json("{ \"totalHits\": 0, \"data\": [] }"),
+                "/flat/package/index.json" => Json("{ \"versions\": [\"1.0.0\"] }"),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+            };
+        });
+        using var client = new HttpClient(handler);
+        using var first = new NuGetPackageCatalog(client, new Uri("https://first.invalid/index"));
+        using var second = new NuGetPackageCatalog(client, new Uri("https://second.invalid/index"));
+        await first.SearchPageAsync("package", false, 50, 10);
+        await second.SearchPageAsync("package", false, 50, 10);
+        await first.GetVersionsAsync("package", false);
+        await second.GetVersionsAsync("package", false);
+        foreach (var host in new[] { "first.invalid", "second.invalid" })
+        {
+            Assert.Contains(handler.Requests, uri => uri.Host == host && uri.AbsolutePath == "/index");
+            Assert.Contains(handler.Requests, uri => uri.Host == host && uri.AbsolutePath == "/query" && uri.Query.Contains("skip=50"));
+            Assert.Contains(handler.Requests, uri => uri.Host == host && uri.AbsolutePath == "/flat/package/index.json");
+        }
+    }
+
+    [Theory]
+    [InlineData("http://packages.test/query", "https://packages.test/flat/")]
+    [InlineData("https://user:secret@packages.test/query", "https://packages.test/flat/")]
+    [InlineData("https://packages.test/query", "http://packages.test/flat/")]
+    [InlineData("https://packages.test/query", "https://user:secret@packages.test/flat/")]
+    public async Task HttpsIndexCannotAdvertiseInsecureOrCredentialBearingResources(string search, string content)
+    {
+        var handler = new RecordingHandler(request => request.RequestUri!.AbsolutePath == "/v3/index.json"
+            ? Json($$"""
+                { "resources": [
+                  { "@id": "{{search}}", "@type": "SearchQueryService/3.0.0" },
+                  { "@id": "{{content}}", "@type": "PackageBaseAddress/3.0.0" }
+                ] }
+                """)
+            : Json("{ \"data\": [], \"versions\": [] }"));
+        using var client = new HttpClient(handler);
+        using var catalog = new NuGetPackageCatalog(client, ServiceIndex);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => catalog.SearchAsync("example", false));
+        Assert.Single(handler.Requests);
+        Assert.Equal(ServiceIndex, handler.Requests[0]);
+    }
+
     private static RecordingHandler CreateHandler(string versionsJson) => new(request => request.RequestUri!.AbsolutePath switch
     {
         "/v3/index.json" => Json("""

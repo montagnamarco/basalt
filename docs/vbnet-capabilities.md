@@ -37,9 +37,11 @@ unless a CI artifact identifies another environment.
 | Normal-run Hot Reload | Existing `HotReloadRunTests` and `HotReloadSessionTests`; supported method-body updates only. | Separate debugger Edit and Continue work with active statement and PDB evidence. |
 | WinForms design and portable runtime | Existing designer save/round-trip tests, behavioural and pixel regression tests. | Full native Windows conformance corpus and third-party control compatibility. |
 | Windows conformance oracle | Dedicated `conformance.yml` records references on Windows and requires them on Windows, macOS and Linux. Missing references must fail. | The workflow's successful Windows recording and actual cross-platform comparisons must be established from CI artifacts. |
-| NuGet references | Package search, additional result pages, version selection and reference editing; `NuGetPackageCatalogTests` and package browser tests. | Configured/private sources, solution updates/consolidation, central versions and audit UI. |
+| NuGet references | Package search, paging, versions and reference editing. Configured enabled anonymous HTTPS V3 sources have a selector; `NuGetConfiguredSourcesTests` uses an explicit synthetic CLI configuration, and `ReferencesPackageSourcesTests` covers switching, stale replies and catalog lifetime. HTTPS indexes reject insecure or credential-bearing resource URLs. | Authenticated, V2 and local feeds; effective restore overrides/source mapping; solution updates/consolidation, central versions and audit UI. |
 | Settings and resources | Compatibility tests cover generated VB settings, resources and application framework scenarios. | A complete Settings/Data Sources/typed DataSet designer workflow is not established. |
 | Distribution and diagnostics | Existing executable publishing and local package/archive generation. | Installers, signing, updates, profiling, dump analysis and target-specific deployment profiles. |
+
+Package browsing lists configured sources from the project directory using the [NuGet CLI configuration hierarchy](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-list-source). It does not rewrite restore settings or silently add nuget.org when discovery fails or no supported source is enabled. Project/solution restore context and MSBuild overrides can differ; no live private-feed or user-configuration-hierarchy test is claimed.
 
 ## Required conformance artifacts
 

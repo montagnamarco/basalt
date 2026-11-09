@@ -471,6 +471,11 @@ public static class StringKeys
     public const string ReferencesPackageSearchPrompt = "References_PackageSearchPrompt";
     public const string ReferencesPackageNoResults = "References_PackageNoResults";
     public const string ReferencesPackageSearchFailed = "References_PackageSearchFailed";
+    public const string ReferencesPackageSource = "References_PackageSource";
+    public const string ReferencesPackageSourceScope = "References_PackageSourceScope";
+    public const string ReferencesPackageNoSources = "References_PackageNoSources";
+    public const string ReferencesPackageSourcesFailed = "References_PackageSourcesFailed";
+    public const string ReferencesPackageSourceRequestFailed = "References_PackageSourceRequestFailed";
     public const string ReferencesPackageVersionSelect = "References_PackageVersionSelect";
     public const string PropertiesNoDesign = "Properties_NoDesign";
     public const string ToolboxNoDesign = "Toolbox_NoDesign";

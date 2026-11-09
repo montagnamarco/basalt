@@ -36,7 +36,9 @@ public sealed partial class ReferencesDialog : Window
     private readonly TextBlock _packageMessage;
     private readonly bool _centralPackageManagement;
     private readonly bool _centralPackageManagementUncertain;
-    private readonly Func<INuGetPackageCatalog> _packageCatalogFactory;
+    private readonly Func<INuGetPackageCatalog>? _packageCatalogFactory;
+    private readonly Func<Uri, INuGetPackageCatalog> _sourceCatalogFactory;
+    private readonly Func<string, CancellationToken, Task<IReadOnlyList<Uri>>> _sourceDiscovery;
 
     /// <summary>
     /// The project file's text as OK left it, for a caller that wants to
@@ -60,7 +62,9 @@ public sealed partial class ReferencesDialog : Window
     /// <summary>For tests: the project's text handed in directly, so no file has to exist on disk.</summary>
     internal ReferencesDialog(
         string projectPath, IReadOnlyList<string> otherProjectPaths, string projectXml,
-        Action<string>? applyXml = null, Func<INuGetPackageCatalog>? packageCatalogFactory = null)
+        Action<string>? applyXml = null, Func<INuGetPackageCatalog>? packageCatalogFactory = null,
+        Func<string, CancellationToken, Task<IReadOnlyList<Uri>>>? sourceDiscovery = null,
+        Func<Uri, INuGetPackageCatalog>? sourceCatalogFactory = null)
     {
         _projectPath = projectPath;
         _workingXml = projectXml;
@@ -68,7 +72,10 @@ public sealed partial class ReferencesDialog : Window
         var centralSetting = ReadEffectiveCentralPackageManagement(projectPath, projectXml);
         _centralPackageManagement = centralSetting.Value == true;
         _centralPackageManagementUncertain = centralSetting.IsDeclared && centralSetting.Value is null;
-        _packageCatalogFactory = packageCatalogFactory ?? (() => new NuGetPackageCatalog());
+        _packageCatalogFactory = packageCatalogFactory;
+        _sourceCatalogFactory = sourceCatalogFactory ?? (source => new NuGetPackageCatalog(source));
+        _sourceDiscovery = sourceDiscovery ?? ((directory, cancellation) =>
+            new NuGetConfiguredSources().ListAsync(directory, cancellation));
 
         Title = Localizer.Get(StringKeys.ReferencesTitle, Path.GetFileNameWithoutExtension(projectPath));
         Width = 700;
@@ -92,6 +99,7 @@ public sealed partial class ReferencesDialog : Window
         _packageId.KeyDown += HandlePackageFieldKeyDown;
         _packageVersion.KeyDown += HandlePackageFieldKeyDown;
         Closed += (_, _) => DisposePackageBrowser();
+        Opened += (_, _) => StartPackageSourceDiscovery();
         _packageMessage = new TextBlock
         {
             Text = Localizer.Get(_centralPackageManagementUncertain

@@ -1739,4 +1739,9 @@
   <data name="Rename_PreviewTitle" xml:space="preserve"><value>Rename '{0}' to '{1}'</value></data>
   <data name="Refactoring_ConflictingLinkedEdits" xml:space="preserve"><value>The refactoring proposes conflicting edits to the linked file {0}.</value></data>
   <data name="Breakpoint_ConditionPreviewFailed" xml:space="preserve"><value>The condition preview could not be calculated.</value></data>
+  <data name="References_PackageSource" xml:space="preserve"><value>Package source</value></data>
+  <data name="References_PackageSourceScope" xml:space="preserve"><value>Configured for this project directory. Anonymous HTTPS V3 sources only; restore settings may differ.</value></data>
+  <data name="References_PackageNoSources" xml:space="preserve"><value>No enabled anonymous HTTPS package sources are configured for this project directory.</value></data>
+  <data name="References_PackageSourcesFailed" xml:space="preserve"><value>Could not load configured package sources.</value></data>
+  <data name="References_PackageSourceRequestFailed" xml:space="preserve"><value>Could not load packages from this source. Only anonymous HTTPS V3 sources are supported.</value></data>
 </root>
