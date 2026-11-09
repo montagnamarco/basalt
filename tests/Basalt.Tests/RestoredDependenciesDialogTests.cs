@@ -15,7 +15,7 @@ using Basalt.Workspace;
 
 namespace Basalt.Tests;
 
-public sealed class RestoredDependenciesDialogTests : IDisposable
+public sealed partial class RestoredDependenciesDialogTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("basalt-restored-dependencies-").FullName;
 
@@ -68,6 +68,26 @@ public sealed class RestoredDependenciesDialogTests : IDisposable
             {
                 snapshotWindow.Close();
             }
+        }
+        finally
+        {
+            dialog.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task SnapshotSourceActionsAreAvailableOnTheRealDialog()
+    {
+        var projectPath = Path.Combine(_root, "App.vbproj");
+        var dialog = new RestoredDependenciesDialog(projectPath, (_, _) => Task.FromResult(
+            Result(projectPath, Target("net10.0", "Example.Package"))));
+        dialog.Show();
+        try
+        {
+            await dialog.CurrentLoadForTests;
+            var buttons = dialog.GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.Contains(buttons, button => AutomationProperties.GetAutomationId(button) == "ChooseSnapshot");
+            Assert.Contains(buttons, button => AutomationProperties.GetAutomationId(button) == "DefaultSnapshot");
         }
         finally
         {
@@ -224,6 +244,17 @@ public sealed class RestoredDependenciesDialogTests : IDisposable
             Assert.True(textBounds.Right <= packageBounds.Right && textBounds.Bottom <= packageBounds.Bottom);
             Assert.True(raster.BestContrastAgainst(textBounds, Colors.White) > 1.05);
             Assert.True(raster.BestContrastAgainst(targetBounds, Colors.White) > 1.05);
+            var chooseBounds = Raster.BoundsIn(dialog.ChooseSnapshotButtonForTests, dialog);
+            var defaultBounds = Raster.BoundsIn(dialog.DefaultSnapshotButtonForTests, dialog);
+            Assert.True(chooseBounds.X >= 0 && chooseBounds.Y >= 0 && chooseBounds.Right <= 520 && chooseBounds.Bottom <= 400);
+            Assert.True(defaultBounds.X >= 0 && defaultBounds.Y >= 0 && defaultBounds.Right <= 520 && defaultBounds.Bottom <= 400);
+            Assert.Equal(Localizer.Get(StringKeys.RestoredDependenciesChooseSnapshot), AutomationProperties.GetName(dialog.ChooseSnapshotButtonForTests));
+            var chooseText = Assert.Single(dialog.ChooseSnapshotButtonForTests.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == Localizer.Get(StringKeys.RestoredDependenciesChooseSnapshot));
+            var chooseTextBounds = Raster.BoundsIn(chooseText, dialog);
+            Assert.True(chooseTextBounds.Width > 0 && chooseTextBounds.Height > 0);
+            Assert.True(chooseTextBounds.X >= chooseBounds.X && chooseTextBounds.Right <= chooseBounds.Right);
+            Assert.True(raster.BestContrastAgainst(chooseTextBounds, Colors.White) > 1.05);
             using var bitmap = new RenderTargetBitmap(new PixelSize(520, 400));
             bitmap.Render(dialog);
             bitmap.Save(Path.Combine(Path.GetTempPath(), "basalt-restored-dependencies.png"));

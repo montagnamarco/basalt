@@ -481,6 +481,11 @@ public static class StringKeys
     public const string ReferencesPackageSourceRequestFailed = "References_PackageSourceRequestFailed";
     public const string ReferencesPackageEditAmbiguous = "References_PackageEditAmbiguous";
     public const string ReferencesRestoredDependencies = "References_RestoredDependencies";
+    public const string RestoredDependenciesChooseSnapshot = "RestoredDependencies_ChooseSnapshot";
+    public const string RestoredDependenciesUseDefault = "RestoredDependencies_UseDefault";
+    public const string RestoredDependenciesDefaultSource = "RestoredDependencies_DefaultSource";
+    public const string RestoredDependenciesCustomSource = "RestoredDependencies_CustomSource";
+    public const string RestoredDependenciesInvalidSource = "RestoredDependencies_InvalidSource";
     public const string RestoredDependenciesTitle = "RestoredDependencies_Title";
     public const string RestoredDependenciesSnapshotNote = "RestoredDependencies_SnapshotNote";
     public const string RestoredDependenciesTarget = "RestoredDependencies_Target";

@@ -9,10 +9,10 @@ using Basalt.Workspace;
 
 namespace Basalt.Shell;
 
-internal sealed class RestoredDependenciesDialog : Window
+internal sealed partial class RestoredDependenciesDialog : Window
 {
     private readonly string _projectPath;
-    private readonly Func<string, CancellationToken, Task<RestoredPackageSnapshotResult>> _readSnapshot;
+    private readonly Func<string, string?, CancellationToken, Task<RestoredPackageSnapshotResult>> _readSnapshot;
     private readonly ComboBox _targets = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ListBox _packages = new();
     private readonly ListBox _dependencies = new();
@@ -24,11 +24,15 @@ internal sealed class RestoredDependenciesDialog : Window
     private bool _closed;
 
     internal RestoredDependenciesDialog(string projectPath,
-        Func<string, CancellationToken, Task<RestoredPackageSnapshotResult>>? readSnapshot = null)
+        Func<string, CancellationToken, Task<RestoredPackageSnapshotResult>>? readSnapshot = null,
+        Func<Task<string?>>? chooseSnapshot = null,
+        Func<string, string?, CancellationToken, Task<RestoredPackageSnapshotResult>>? readSnapshotWithPath = null)
     {
         _projectPath = projectPath;
-        _readSnapshot = readSnapshot ?? ((path, cancellationToken) =>
-            RestoredPackageSnapshotReader.ReadAsync(path, cancellationToken: cancellationToken));
+        _readSnapshot = readSnapshotWithPath ?? (readSnapshot is null
+            ? RestoredPackageSnapshotReader.ReadAsync
+            : (path, _, cancellationToken) => readSnapshot(path, cancellationToken));
+        _chooseSnapshot = chooseSnapshot ?? ChooseNativeSnapshotAsync;
         Title = Localizer.Get(StringKeys.RestoredDependenciesTitle);
         Width = 760;
         Height = 560;
@@ -54,7 +58,7 @@ internal sealed class RestoredDependenciesDialog : Window
         var content = new Grid
         {
             Margin = new Thickness(12),
-            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto,Auto"),
             RowSpacing = 8
         };
         content.Children.Add(new TextBlock
@@ -62,10 +66,11 @@ internal sealed class RestoredDependenciesDialog : Window
             Text = Localizer.Get(StringKeys.RestoredDependenciesSnapshotNote),
             TextWrapping = TextWrapping.Wrap
         });
-        AddRow(content, BuildTargetRow(), 1);
-        AddRow(content, BuildPackageLists(), 2);
-        AddRow(content, _status, 3);
-        AddRow(content, BuildCloseButton(), 4);
+        AddRow(content, BuildSnapshotSource(), 1);
+        AddRow(content, BuildTargetRow(), 2);
+        AddRow(content, BuildPackageLists(), 3);
+        AddRow(content, _status, 4);
+        AddRow(content, BuildCloseButton(), 5);
         return content;
     }
 
@@ -169,12 +174,12 @@ internal sealed class RestoredDependenciesDialog : Window
         _loadCancellation?.Cancel();
         var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         _loadCancellation = cancellation;
-        var selectedTarget = _targets.SelectedItem as string;
+        var selectedTarget = _targets.SelectedItem as string ?? _preferredTarget;
         ClearSnapshot();
         _status.Text = Localizer.Get(StringKeys.RestoredDependenciesLoading);
         try
         {
-            var result = await _readSnapshot(_projectPath, cancellation.Token);
+            var result = await _readSnapshot(_projectPath, _assetsPath, cancellation.Token);
             if (!LoadIsCurrent(generation, cancellation)) return;
             if (result.Snapshot is not { } snapshot)
             {
@@ -223,6 +228,7 @@ internal sealed class RestoredDependenciesDialog : Window
     private void ShowSelectedTarget()
     {
         var targetName = _targets.SelectedItem as string;
+        if (targetName is not null) _preferredTarget = targetName;
         var target = _snapshot?.Targets.FirstOrDefault(candidate => candidate.Name == targetName);
         _packages.ItemsSource = target?.Packages;
         _dependencies.ItemsSource = null;
@@ -249,6 +255,9 @@ internal sealed class RestoredDependenciesDialog : Window
     {
         _closed = true;
         _loadGeneration++;
+        _pickerGeneration++;
+        _chooseButton.IsEnabled = false;
+        _defaultButton.IsEnabled = false;
         _loadCancellation?.Cancel();
         _refresh.IsEnabled = false;
     }

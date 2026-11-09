@@ -1750,12 +1750,17 @@
   <data name="References_PackageEditAmbiguous" xml:space="preserve"><value>This package reference cannot be edited safely here. Check its conditions, version metadata and layout in the project file.</value></data>
   <data name="References_PackageLoadVersions" xml:space="preserve"><value>Load versions</value></data>
   <data name="References_RestoredDependencies" xml:space="preserve"><value>Restored dependencies...</value></data>
+  <data name="RestoredDependencies_ChooseSnapshot" xml:space="preserve"><value>Choose snapshot...</value></data>
+  <data name="RestoredDependencies_UseDefault" xml:space="preserve"><value>Use default</value></data>
+  <data name="RestoredDependencies_DefaultSource" xml:space="preserve"><value>Default: {0}</value></data>
+  <data name="RestoredDependencies_CustomSource" xml:space="preserve"><value>Selected: {0}</value></data>
+  <data name="RestoredDependencies_InvalidSource" xml:space="preserve"><value>Choose a local project.assets.json file.</value></data>
   <data name="RestoredDependencies_Title" xml:space="preserve"><value>Restored package dependencies</value></data>
-  <data name="RestoredDependencies_SnapshotNote" xml:space="preserve"><value>Default snapshot from the last restore: obj/project.assets.json. It can differ from the current project.</value></data>
+  <data name="RestoredDependencies_SnapshotNote" xml:space="preserve"><value>This snapshot reflects a previous restore and can differ from the current project.</value></data>
   <data name="RestoredDependencies_Target" xml:space="preserve"><value>Target</value></data>
   <data name="RestoredDependencies_Refresh" xml:space="preserve"><value>Refresh snapshot</value></data>
   <data name="RestoredDependencies_Loading" xml:space="preserve"><value>Loading the restore snapshot...</value></data>
-  <data name="RestoredDependencies_Missing" xml:space="preserve"><value>No snapshot was found at the default restore location.</value></data>
+  <data name="RestoredDependencies_Missing" xml:space="preserve"><value>The selected restore snapshot was not found.</value></data>
   <data name="RestoredDependencies_Unsupported" xml:space="preserve"><value>This restore snapshot format or size is not supported.</value></data>
   <data name="RestoredDependencies_NotOwned" xml:space="preserve"><value>The restore snapshot belongs to a different project.</value></data>
   <data name="RestoredDependencies_Unreadable" xml:space="preserve"><value>The restore snapshot could not be read.</value></data>
