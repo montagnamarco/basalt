@@ -61,7 +61,7 @@ public partial class MainWindow
                     break;
 
                 case EditorCommand.FormatDocument:
-                    await ViewModel.FormatDocumentCommand.ExecuteAsync(null);
+                    await ViewModel.FormatDocumentAsync(editor.Document);
                     break;
 
                 case EditorCommand.FormatSelection:

@@ -984,9 +984,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     internal Func<Task>? FormattingGateForTests { get; set; }
 
     /// <summary>Formats a given document in place, active or not.</summary>
-    private async Task FormatDocumentAsync(EditorDocumentViewModel document)
+    internal async Task FormatDocumentAsync(EditorDocumentViewModel document)
     {
-        if (document.IsReadOnly) return;
+        if (!OpenDocuments.Contains(document) || document.OpenInDesigner || document.IsReadOnly)
+            return;
         if (document.Language is not SourceLanguage.VisualBasic) return;
 
         // Formatting runs off the interface thread, so the user may type while
@@ -994,13 +995,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // it back would erase what was typed. The result is discarded instead, and
         // Format on Save then saves the text the user has.
         var input = document.Text;
+        var filePath = document.FilePath;
         var result = await _formattingService
-            .ForFile(document.FilePath)
+            .ForFile(filePath)
             .FormatAsync(input, document.Language)
             .ConfigureAwait(true);
 
         if (FormattingGateForTests is { } gate) await gate().ConfigureAwait(true);
 
+        if (!OpenDocuments.Contains(document) || !string.Equals(document.FilePath, filePath, StringComparison.Ordinal))
+            return;
         if (!result.Changed || !string.Equals(document.Text, input, StringComparison.Ordinal)) return;
 
         document.Text = result.Text;
