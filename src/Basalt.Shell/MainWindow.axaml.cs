@@ -2165,10 +2165,12 @@ public partial class MainWindow : Window
             new ToolbarAction(IconKind.Save, Localizer.Get(StringKeys.MenuFileSave), () => { })
                 { Command = ViewModel.SaveCommand, CommandId = IdeCommands.FileSave },
 
-            new ToolbarAction(IconKind.Undo, Localizer.Get(StringKeys.MenuEditUndo), () => { })
-                { Command = ViewModel.UndoCommand, StartsGroup = true, CommandId = IdeCommands.EditUndo },
-            new ToolbarAction(IconKind.Redo, Localizer.Get(StringKeys.MenuEditRedo), () => { })
-                { Command = ViewModel.RedoCommand, CommandId = IdeCommands.EditRedo },
+            new ToolbarAction(IconKind.Undo, Localizer.Get(StringKeys.MenuEditUndo),
+                () => _ = RunCommandAsync(IdeCommands.EditUndo))
+                { StartsGroup = true, CommandId = IdeCommands.EditUndo },
+            new ToolbarAction(IconKind.Redo, Localizer.Get(StringKeys.MenuEditRedo),
+                () => _ = RunCommandAsync(IdeCommands.EditRedo))
+                { CommandId = IdeCommands.EditRedo },
             new ToolbarAction(IconKind.Find, Localizer.Get(StringKeys.MenuEditFind), () => ShowFind(replace: false))
                 { CommandId = IdeCommands.EditFind },
             new ToolbarAction(IconKind.Back, Localizer.Get(StringKeys.MenuNavigateBack),
