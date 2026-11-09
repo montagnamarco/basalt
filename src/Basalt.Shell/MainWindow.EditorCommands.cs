@@ -72,8 +72,8 @@ public partial class MainWindow
                     await ToggleBreakpointAtCaretAsync();
                     break;
 
-                case EditorCommand.RunToHere when ViewModel.ActiveDocument is { } document:
-                    await RunToLineAsync(document.FilePath, text.TextArea.Caret.Line);
+                case EditorCommand.RunToHere when ViewModel.OpenDocuments.Contains(editor.Document):
+                    await RunToLineAsync(editor.FilePath, text.TextArea.Caret.Line);
                     break;
 
                 case EditorCommand.ExplainWithAssistant:
