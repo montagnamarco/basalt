@@ -26,8 +26,9 @@ namespace Basalt.Workspace.Debugging;
 /// </para>
 /// <para>
 /// An expression the parser does not accept whole, or that uses syntax with no C# the evaluator understands
-/// (a date literal, TypeOf, a lambda), is returned untranslated, as the single candidate: C# typed by
-/// someone used to it keeps working, and the rest fails as it did before.
+/// (a date literal or a lambda), is returned untranslated, as the single candidate: C# typed by
+/// someone used to it keeps working, and the rest fails as it did before. Runtime casts and type
+/// tests are refused explicitly because neither a passthrough nor an operand read preserves their semantics.
 /// </para>
 /// </remarks>
 public static class VbExpressionTranslator
@@ -73,7 +74,7 @@ public static class VbExpressionTranslator
         _ => false
     };
 
-    /// <summary>The C# readings of a Visual Basic expression, likeliest first, never empty for non-empty text.</summary>
+    /// <summary>The C# readings, likeliest first; empty when runtime type semantics cannot be preserved.</summary>
     public static IReadOnlyList<string> Candidates(string expression)
     {
         var text = expression.Trim();
@@ -84,6 +85,12 @@ public static class VbExpressionTranslator
 
         // A partial parse ("a = = b", "i == 4") is not the user's VB: what they typed goes to the evaluator as it is.
         if (syntax.ContainsDiagnostics || syntax.FullSpan.Length != text.Length) return [text];
+
+        // The adapter has no runtime casts or type tests. Passing these through can call a method
+        // with the same name, and stripping a cast silently accepts an incompatible runtime value.
+        if (syntax.DescendantNodesAndSelf().Any(node => node is
+            DirectCastExpressionSyntax or TryCastExpressionSyntax or CTypeExpressionSyntax
+            or TypeOfExpressionSyntax)) return [];
 
         try
         {
@@ -118,10 +125,6 @@ public static class VbExpressionTranslator
         MemberAccessExpressionSyntax access => MemberAccess(access, withGetter: true),
         InvocationExpressionSyntax invocation => Invocation(invocation),
         PredefinedCastExpressionSyntax cast => PredefinedCast(cast),
-        // DirectCast leaves the value as it is; the evaluator has no casts, so the operand alone is read, grouped
-        // so that "DirectCast(a + b, Object).ToString()" stays (a + b).ToString(). TryCast also tests the type,
-        // which nothing here can write, so it is not translated.
-        DirectCastExpressionSyntax cast => [.. Translate(cast.Expression).Select(Grouped)],
         TernaryConditionalExpressionSyntax ternary => Combine(
             [Translate(ternary.Condition), Translate(ternary.WhenTrue), Translate(ternary.WhenFalse)],
             parts => $"({Grouped(parts[0])} ? {Grouped(parts[1])} : {Grouped(parts[2])})"),

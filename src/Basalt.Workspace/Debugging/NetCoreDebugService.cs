@@ -1038,7 +1038,7 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
 
         // Text the translator could not read is still Visual Basic: sent as it is, "n = x" would be a C#
         // assignment in the Immediate window. The comparison translation turns its "=" into "==" first.
-        return candidates.Count == 0 || (candidates.Count == 1 && candidates[0] == expression.Trim())
+        return candidates.Count == 1 && candidates[0] == expression.Trim()
             ? [VbConditionTranslator.ToEvaluatorSyntax(expression.Trim())]
             : candidates;
     }

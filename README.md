@@ -634,9 +634,10 @@ adapter behaviour from unverified capabilities and platforms.
   - netcoredbg evaluates C#, so Basalt translates Visual Basic expressions
     before it sends them. Many forms work (member access, calls, arithmetic,
     comparisons, `Mod`, `Not`, `AndAlso`, indexing, `Me`). Selected Nothing
-    comparisons, casts and default properties also have measured examples;
-    these do not establish full VB semantics. `TypeOf`, LINQ and other forms
-    remain limited or unverified; see the [measured capability table](docs/debugger-capabilities.md).
+    comparisons and default properties also have measured examples;
+    these do not establish full VB semantics. Runtime casts (`DirectCast`,
+    `TryCast`, `CType`) and `TypeOf` are refused because the adapter cannot
+    preserve their semantics. LINQ and other forms remain limited or unverified; see the [measured capability table](docs/debugger-capabilities.md).
     When the debugger refuses an expression it says so.
   - After an unhandled exception the program's exit code is reported as 0.
   - Direct breakpoint conditions share the watch expression parser and operator

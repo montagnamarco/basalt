@@ -42,13 +42,14 @@ public class VbExpressionTranslatorTests
     public void ConvertsTrueToMinusOneAsVbDoes() =>
         Assert.Equal("System.Convert.ToInt32(-1)", First("CInt(True)"));
 
-    [Fact]
-    public void LeavesTryCastUntranslated() =>
-        Assert.Equal(["TryCast(o, String)"], All("TryCast(o, String)"));
-
-    [Fact]
-    public void ReadsADirectCastAsItsOperandKeptTogether() =>
-        Assert.Equal("(a + b).ToString()", First("DirectCast(a + b, Object).ToString()"));
+    [Theory]
+    [InlineData("TryCast(o, String)")]
+    [InlineData("DirectCast(a + b, Object).ToString()")]
+    [InlineData("CType(o, String)")]
+    [InlineData("TypeOf o Is String")]
+    [InlineData("1 + If(TypeOf o Is String, 1, 0)")]
+    public void RefusesUnsupportedRuntimeTypeSemantics(string expression) =>
+        Assert.Empty(All(expression));
 
     [Fact]
     public void KnowsWhichReadingsCallSomething()
@@ -199,7 +200,6 @@ public class VbExpressionTranslatorTests
     [InlineData("i == 4")]
     [InlineData("a = = b")]
     [InlineData("#1/1/2020#")]
-    [InlineData("TypeOf x Is String")]
     [InlineData(".Name")]
     public void PassesThroughWhatItCannotTranslate(string text) => Assert.Equal([text], All(text));
 
