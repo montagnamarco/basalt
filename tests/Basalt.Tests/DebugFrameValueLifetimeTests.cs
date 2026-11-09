@@ -11,6 +11,43 @@ namespace Basalt.Tests;
 public sealed class DebugFrameValueLifetimeTests
 {
     [AvaloniaFact]
+    public async Task ConfirmedImmediateAssignmentRefreshesVariablesAndWatch()
+    {
+        using var host = new TestWindow();
+        await host.SettleAsync(2);
+
+        var debug = PrivateField<DebugSession>(host.Window, "_debug");
+        var variables = PrivateField<VariablesPanel>(host.Window, "_variables");
+        var watch = PrivateField<WatchPanel>(host.Window, "_watch");
+        var fake = new FrameValueDebugService();
+        var total = "6";
+        fake.Locals = _ => Task.FromResult<IReadOnlyList<VariableValue>>(
+            [new VariableValue("total", total, "Integer", false)]);
+        fake.Evaluate = (_, _) => Task.FromResult<string?>(total);
+        fake.Repl = (text, isExpression, frameIndex) =>
+        {
+            Assert.Equal("total = 17", text);
+            Assert.False(isExpression);
+            Assert.Equal(0, frameIndex);
+            total = "17";
+            return Task.FromResult(new ReplEvaluation(true, total));
+        };
+
+        watch.Add("total");
+        await debug.StartWithAsync(fake, "fake.dll", null);
+        fake.RaisePaused(new StackFrame("Top", null, 0));
+        await WaitUntilAsync(host, () => watch.Entries.Single().Value == "6");
+        Assert.Equal("6", Assert.Single(variables.Nodes).Value.Value);
+
+        var answer = await debug.EvaluateReplAsync("total = 17", isExpression: false);
+        await WaitUntilAsync(host, () => watch.Entries.Single().Value == "17");
+
+        Assert.True(answer.Succeeded);
+        Assert.Equal("17", Assert.Single(variables.Nodes).Value.Value);
+        Assert.Equal(2, fake.Evaluations.Count);
+    }
+
+    [AvaloniaFact]
     public async Task WatchStopsABatchWhenItsFrameIsNoLongerWanted()
     {
         var panel = new WatchPanel();
@@ -255,6 +292,9 @@ public sealed class DebugFrameValueLifetimeTests
 
         public Func<string, int, Task<string?>> Evaluate { get; set; } = (_, _) => Task.FromResult<string?>(null);
 
+        public Func<string, bool, int, Task<ReplEvaluation>> Repl { get; set; } = (_, _, _) =>
+            Task.FromResult(new ReplEvaluation(false, ""));
+
         public Func<int, Task<IReadOnlyList<VariableValue>>> Expand { get; set; } = _ =>
             Task.FromResult<IReadOnlyList<VariableValue>>([]);
 
@@ -317,7 +357,7 @@ public sealed class DebugFrameValueLifetimeTests
 
         public Task<ReplEvaluation> EvaluateReplAsync(
             string text, bool isExpression, int frameIndex, CancellationToken ct = default) =>
-            Task.FromResult(new ReplEvaluation(false, ""));
+            Repl(text, isExpression, frameIndex);
 
         public Task StopAsync(CancellationToken ct = default)
         {
