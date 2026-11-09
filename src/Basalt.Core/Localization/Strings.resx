@@ -1736,4 +1736,5 @@
   <data name="Rename_NoChanges" xml:space="preserve"><value>Renaming '{0}' would change nothing.</value></data>
   <data name="Rename_PreviewTitle" xml:space="preserve"><value>Rename '{0}' to '{1}'</value></data>
   <data name="Refactoring_ConflictingLinkedEdits" xml:space="preserve"><value>The refactoring proposes conflicting edits to the linked file {0}.</value></data>
+  <data name="Breakpoint_ConditionPreviewFailed" xml:space="preserve"><value>The condition preview could not be calculated.</value></data>
 </root>

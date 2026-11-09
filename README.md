@@ -639,11 +639,12 @@ adapter behaviour from unverified capabilities and platforms.
     remain limited or unverified; see the [measured capability table](docs/debugger-capabilities.md).
     When the debugger refuses an expression it says so.
   - After an unhandled exception the program's exit code is reported as 0.
-  - Breakpoint conditions go through a simpler translator than watches do. It
-    rewrites the comparisons people usually type (`i = 4`, `<>`, `AndAlso`) and
-    passes anything else through untouched.
-  - Edit and Continue is not available, and the value of a variable cannot be
-    changed in a compiled program.
+  - Direct breakpoint conditions share the watch expression parser and operator
+    writer, including VB `Not` precedence and integer `And`. Invocation/index
+    binding and unsupported forms retain a limited compatibility path. Full
+    typed VB condition semantics, including `MyClass`, remain unsupported.
+  - Edit and Continue is not available. Value editing is limited to literal
+    assignments to writable locals in the paused Immediate window.
   - The Terminal run and debug of console programs was verified on the
     macOS and Linux (pseudo-terminal) paths. Windows uses ConPTY for the same
     thing, but it has not been run in this round.

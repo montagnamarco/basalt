@@ -35,6 +35,44 @@ public static class VbExpressionTranslator
     /// <summary>The most candidates returned: each one is a round trip to the debugger.</summary>
     public const int MaxCandidates = 8;
 
+    /// <summary>Uses the shared parser for direct conditions without guessing call or index binding.</summary>
+    internal static bool TryTranslateCondition(string expression, out string translated)
+    {
+        translated = "";
+        var text = expression.Trim();
+        if (text.Length == 0) return false;
+
+        var syntax = SyntaxFactory.ParseExpression(text);
+        if (syntax.ContainsDiagnostics || syntax.FullSpan.Length != text.Length
+            || !IsDirectConditionExpression(syntax)) return false;
+
+        try
+        {
+            var candidates = Translate(syntax);
+            if (candidates.Count == 0) return false;
+
+            translated = candidates[0];
+            return true;
+        }
+        catch (UnsupportedSyntaxException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsDirectConditionExpression(ExpressionSyntax expression) => expression switch
+    {
+        IdentifierNameSyntax or MeExpressionSyntax
+            or MyBaseExpressionSyntax or LiteralExpressionSyntax => true,
+        ParenthesizedExpressionSyntax parenthesized => IsDirectConditionExpression(parenthesized.Expression),
+        UnaryExpressionSyntax unary => IsDirectConditionExpression(unary.Operand),
+        BinaryExpressionSyntax binary => IsDirectConditionExpression(binary.Left)
+            && IsDirectConditionExpression(binary.Right),
+        MemberAccessExpressionSyntax { Expression: { } receiver, Name: IdentifierNameSyntax } =>
+            IsDirectConditionExpression(receiver),
+        _ => false
+    };
+
     /// <summary>The C# readings of a Visual Basic expression, likeliest first, never empty for non-empty text.</summary>
     public static IReadOnlyList<string> Candidates(string expression)
     {

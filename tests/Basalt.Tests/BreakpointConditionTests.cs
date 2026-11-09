@@ -71,33 +71,36 @@ public class BreakpointConditionDialogTests
     }
 
     [AvaloniaFact]
-    public void ShowsWhatTheDebuggerWillActuallyEvaluate()
+    public async Task ShowsWhatTheDebuggerWillActuallyEvaluate()
     {
         // Its evaluator reads C# whatever the program is written in, so
         // "i = 4" becomes "i == 4". A surprising result should be explainable.
         var dialog = new BreakpointConditionDialog(At(6));
 
         dialog.ConditionText = "i = 4";
+        await dialog.PreviewRefreshForTests;
 
         Assert.Contains("i == 4", dialog.PreviewText);
     }
 
     [AvaloniaFact]
-    public void SaysNothingWhenTheConditionNeedsNoTranslation()
+    public async Task SaysNothingWhenTheConditionNeedsNoTranslation()
     {
         var dialog = new BreakpointConditionDialog(At(6));
 
         dialog.ConditionText = "i > 4";
+        await dialog.PreviewRefreshForTests;
 
         Assert.Equal("", dialog.PreviewText);
     }
 
     [AvaloniaFact]
-    public void SaysNothingForALanguageThatIsNotBasic()
+    public async Task SaysNothingForALanguageThatIsNotBasic()
     {
         var dialog = new BreakpointConditionDialog(new Breakpoint("/src/Program.cs", 6));
 
         dialog.ConditionText = "i = 4";
+        await dialog.PreviewRefreshForTests;
 
         Assert.Equal("", dialog.PreviewText);
     }

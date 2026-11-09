@@ -43,6 +43,8 @@ asserted capabilities.
 | VB watch expressions | The probe returned the expected values for a local, `Mod`, `<>`, array indexing, `Not`, `AndAlso`, string concatenation, `CStr` and string `Length`. |
 | Additional VB expressions | `missing Is Nothing` returned `True`, `DirectCast(boxed, String)` returned `"hello"`, the default property `holder(1)` returned `41`, and escaped identifier `[Class]` returned `9`. `TypeOf boxed Is String` returned unavailable through the combined Basalt path; this does not establish whether the translator or adapter is responsible. |
 | Value editing and Immediate statements | Direct DAP probes measured integer mutation through `setVariable` and `setExpression`. Basalt Immediate now uses one `setVariable` request for a literal assignment to a uniquely writable local in the selected VB frame, followed by independent readback. Real adapter tests cover integer, string and Boolean locals, cancellation after dispatch, concurrent Continue, stale session and timeout. Exception stops, members, indexing, computed values and arbitrary statements remain unsupported. This is not evidence for every frame, type or runtime. |
+| Breakpoint conditions | `ParserBackedBreakpointConditionTests` checks `Not i < 4` and `(i And 1) = 0 AndAlso i > 2` against a real five-pass loop. Both stop at `i = 4`, `total = 6`, matching direct C# adapter controls. Direct expressions share the watch parser/writer; invocation binding and unsupported syntax retain the compatibility path. `MyClass` is excluded from the new direct subset because `this` would change nonvirtual dispatch semantics. Full typed VB conditions remain incomplete. |
+| Breakpoint preparation and startup | Real delayed-preparation tests verify that an old condition cannot replace a newer one and that startup waits for the latest choices before `configurationDone`. Real delayed-event/adapter-exit/attach-refusal tests check initialization ordering, termination after adapter exit and preservation of a replacement session. These are the recorded local adapter/platform results, not a cross-platform guarantee. |
 | Exceptions | Enabling break-on-thrown stopped at a handled `InvalidOperationException` and reported its type and message in the existing UI journey. Per-exception rules and other filter behavior remain unprobed. Basalt exposes broad thrown and user-unhandled settings. |
 | Threads and source loading | `threads` returned three entries, including the stopped main thread and the named worker, while the worker was waiting. Thread switching, source retrieval and external symbols are unverified. |
 | Runtime, architecture and OS | Only combinations explicitly recorded above are measured. Windows, Linux, other macOS architectures and other runtimes/adapters are unverified. |
@@ -54,7 +56,8 @@ Compare`, late binding, asynchronous frames, iterators and closures need
 separate real-program probes. Exception filters, mutation of other value kinds
 and thread switching also need measurements across runtime, OS and architecture.
 
-The measured adapter can mutate this ordinary local, so guarded IDE integration
-and stale-frame handling are the next feasibility work before choosing an
-alternative backend for value editing. VB semantic coverage remains partial;
-this result does not select an evaluator strategy for the unsupported forms.
+Guarded literal-local editing and direct-condition parsing are integrated with
+the limits above. The condition and startup measurements were added on
+2026-11-09 in the same recorded environment, from the working tree based on
+`9f274b0`. VB semantic coverage remains partial; these results do not select an
+evaluator strategy for the unsupported forms.

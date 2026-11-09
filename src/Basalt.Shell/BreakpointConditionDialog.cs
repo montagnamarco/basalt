@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Basalt.Core.Services;
 using Basalt.Core.Localization;
 using Basalt.Shell.Controls;
@@ -20,6 +21,11 @@ public sealed class BreakpointConditionDialog : Window
     private readonly TextBox _hitCount;
     private readonly TextBlock _preview;
     private readonly TextBlock _validation;
+    private CancellationTokenSource? _previewCancellation;
+    private Task _previewRefresh = Task.CompletedTask;
+    private string? _lastPreviewCondition;
+    private int _previewGeneration;
+    private bool _closed;
 
     /// <summary>The breakpoint as the user left it, or null if they cancelled.</summary>
     public Breakpoint? Result { get; private set; }
@@ -53,7 +59,7 @@ public sealed class BreakpointConditionDialog : Window
             TextWrapping = TextWrapping.Wrap
         };
 
-        _condition.TextChanged += (_, _) => UpdatePreview(breakpoint.FilePath);
+        _condition.TextChanged += (_, _) => QueuePreview();
 
         _hitCount = new TextBox
         {
@@ -64,7 +70,7 @@ public sealed class BreakpointConditionDialog : Window
         _validation.Themed(TextBlock.ForegroundProperty, "ErrorForegroundBrush");
         _hitCount.TextChanged += (_, _) => ClearHitCountValidation();
 
-        UpdatePreview(breakpoint.FilePath);
+        QueuePreview();
 
         var ok = new Button { Content = Localizer.Get(StringKeys.ButtonOk), IsDefault = true };
         ok.Click += (_, _) => Accept(breakpoint);
@@ -98,6 +104,12 @@ public sealed class BreakpointConditionDialog : Window
         // Focused when the dialog opens, so it can be used without
         // reaching for the mouse first.
         Opened += (_, _) => _condition.Focus();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _previewGeneration++;
+            _previewCancellation?.Cancel();
+        };
     }
 
     /// <summary>The file this breakpoint is in, which decides the translation.</summary>
@@ -112,7 +124,7 @@ public sealed class BreakpointConditionDialog : Window
 
             // TextChanged does not fire for a programmatic change, so the
             // preview would otherwise show the previous condition.
-            UpdatePreview(_filePath);
+            QueuePreview();
         }
     }
 
@@ -128,39 +140,84 @@ public sealed class BreakpointConditionDialog : Window
 
     internal string PreviewText => _preview.Text ?? "";
 
-    /// <summary>
-    /// Shows what the debugger will actually evaluate.
-    ///
-    /// Its expression evaluator reads C# whatever the program is written in,
-    /// so "i = 4" becomes "i == 4". Showing the translation means a surprising
-    /// result is explainable rather than mysterious.
-    /// </summary>
-    private void UpdatePreview(string filePath)
+    internal Task PreviewRefreshForTests => _previewRefresh;
+
+    internal Func<string, Task>? PreviewTranslatedForTests { get; set; }
+
+    private void QueuePreview()
     {
+        if (_closed)
+            return;
+
         var condition = (_condition.Text ?? "").Trim();
+        if (string.Equals(condition, _lastPreviewCondition, StringComparison.Ordinal))
+            return;
 
-        if (condition.Length == 0)
+        _lastPreviewCondition = condition;
+        var generation = ++_previewGeneration;
+        _previewCancellation?.Cancel();
+        _previewCancellation = null;
+        _preview.Text = "";
+
+        if (condition.Length == 0 || !IsBasic(_filePath))
         {
-            _preview.Text = "";
+            _previewRefresh = Task.CompletedTask;
             return;
         }
 
-        if (!IsBasic(filePath))
-        {
-            _preview.Text = "";
-            return;
-        }
-
-        var translated = Basalt.Workspace.Debugging.VbConditionTranslator
-            .ToEvaluatorSyntax(condition);
-
-        _preview.Text = translated == condition
-            ? ""
-            : Localizer.Get(StringKeys.BreakpointConditionEvaluates, translated);
+        var cancellation = new CancellationTokenSource();
+        _previewCancellation = cancellation;
+        _previewRefresh = TranslatePreviewAsync(condition, generation, cancellation);
     }
 
+    private async Task TranslatePreviewAsync(string condition, int generation, CancellationTokenSource cancellation)
+    {
+        try
+        {
+            var translated = await Task.Run(
+                () => Basalt.Workspace.Debugging.VbConditionTranslator.ToEvaluatorSyntax(condition),
+                cancellation.Token).ConfigureAwait(false);
+
+            if (PreviewTranslatedForTests is { } afterTranslation)
+                await afterTranslation(translated).ConfigureAwait(false);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!PreviewIsCurrent(generation, cancellation))
+                    return;
+
+                _preview.Text = translated == condition
+                    ? ""
+                    : Localizer.Get(StringKeys.BreakpointConditionEvaluates, translated);
+            });
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (PreviewIsCurrent(generation, cancellation))
+                    _preview.Text = Localizer.Get(StringKeys.BreakpointConditionPreviewFailed);
+            });
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_previewCancellation, cancellation))
+                    _previewCancellation = null;
+            });
+            cancellation.Dispose();
+        }
+    }
+
+    private bool PreviewIsCurrent(int generation, CancellationTokenSource cancellation) =>
+        !_closed && generation == _previewGeneration && !cancellation.IsCancellationRequested;
+
     private static bool IsBasic(string filePath) =>
-        Path.GetExtension(filePath).ToLowerInvariant() is ".vb" or ".vbhtml" or ".bas";
+        Path.GetExtension(filePath).ToLowerInvariant() is ".vb" or ".vbhtml" or ".vbrazor" or ".bas";
 
     internal void Accept(Breakpoint breakpoint)
     {

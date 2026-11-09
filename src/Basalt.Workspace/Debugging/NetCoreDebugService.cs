@@ -154,16 +154,16 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     public async Task LaunchAsync(
         string assemblyPath, LaunchOptions options, CancellationToken ct = default)
     {
-        _prefixAsGiven = LinkedPrefix(Path.GetFullPath(assemblyPath));
-
-        await StartAdapterAsync(ct).ConfigureAwait(false);
-
-        // Taken once: a Stop on another thread clears the field, and the session it ended is not ours to go on with.
-        var client = _client;
-
+        var prefix = LinkedPrefix(Path.GetFullPath(assemblyPath));
+        var client = await StartAdapterAsync(ct).ConfigureAwait(false);
         if (client is null) return;
 
-        _detachOnStop = false;
+        lock (_stopStateGate)
+        {
+            if (!ReferenceEquals(_client, client)) return;
+            _prefixAsGiven = prefix;
+            _detachOnStop = false;
+        }
 
         var launch = new JsonObject
         {
@@ -186,11 +186,12 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
         {
             client.Send("launch", launch);
 
-            await ReadyForBreakpointsAsync(ct).ConfigureAwait(false);
-            await ResendBreakpointsAsync(ct).ConfigureAwait(false);
+            await ReadyForBreakpointsAsync(client, ct).ConfigureAwait(false);
+            await ResendBreakpointsAsync(client, ct).ConfigureAwait(false);
             await SendExceptionBreaksAsync(ct).ConfigureAwait(false);
 
-            client.Send("configurationDone");
+            await ConfigureBreakpointsAndDispatchAsync(
+                client, () => client.Send("configurationDone"), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (StoppedMeanwhile(client, ex))
         {
@@ -203,7 +204,7 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     /// used has been taken off the service, and what it throws (a closed pipe, a disposed client) is not news.
     /// </summary>
     private bool StoppedMeanwhile(IDapConnection client, Exception ex) =>
-        ex is IOException or InvalidOperationException or ObjectDisposedException && !ReferenceEquals(_client, client);
+        ex is IOException or InvalidOperationException or OperationCanceledException && SessionEnded(client);
 
     public Task AttachAsync(int processId, CancellationToken ct = default) => AttachAsync(processId, programPath: null, ct);
 
@@ -222,18 +223,16 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     /// </param>
     public async Task AttachAsync(int processId, string? programPath, bool detachOnStop, CancellationToken ct = default)
     {
-        _prefixAsGiven = programPath is null ? null : LinkedPrefix(Path.GetFullPath(programPath));
-
-        await StartAdapterAsync(ct).ConfigureAwait(false);
-
-        // After the adapter is up (Stop, which starting one runs, resets it) and before anything can fail: a refused
-        // attach stops the session, and that stop must not kill a process this session never owned.
-        _detachOnStop = detachOnStop;
-
-        // Taken once, as in a launch: a Stop on another thread clears the field while the attach is under way.
-        var client = _client;
-
+        var prefix = programPath is null ? null : LinkedPrefix(Path.GetFullPath(programPath));
+        var client = await StartAdapterAsync(ct).ConfigureAwait(false);
         if (client is null) return;
+
+        lock (_stopStateGate)
+        {
+            if (!ReferenceEquals(_client, client)) return;
+            _prefixAsGiven = prefix;
+            _detachOnStop = detachOnStop;
+        }
 
         // Answered, unlike a launch's requests: a refused attach must end the session with the adapter's reason,
         // not leave it reported as running over a program nobody debugs. Measured on netcoredbg 3.2.0, "attach"
@@ -246,8 +245,8 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
         {
             var attach = client.SendAsync("attach", new JsonObject { ["processId"] = processId }, ct);
 
-            await ReadyForBreakpointsAsync(ct).ConfigureAwait(false);
-            await ResendBreakpointsAsync(ct).ConfigureAwait(false);
+            await ReadyForBreakpointsAsync(client, ct).ConfigureAwait(false);
+            await ResendBreakpointsAsync(client, ct).ConfigureAwait(false);
             await SendExceptionBreaksAsync(ct).ConfigureAwait(false);
 
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -255,12 +254,16 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
 
             try
             {
-                configured = await client.SendAsync("configurationDone", null, limit.Token).ConfigureAwait(false);
+                Task<JsonObject>? configuration = null;
+                await ConfigureBreakpointsAndDispatchAsync(client,
+                    () => configuration = client.SendAsync("configurationDone", null, limit.Token), limit.Token)
+                    .ConfigureAwait(false);
+                configured = await configuration!.ConfigureAwait(false);
                 attached = await attach.WaitAsync(limit.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested && ReferenceEquals(_client, client))
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                Stop();
+                if (!Stop(client)) return;
                 throw new TimeoutException(Localizer.Get(StringKeys.DebugAttachTimedOut, processId));
             }
         }
@@ -274,7 +277,7 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
 
         if (refusal is not null)
         {
-            Stop();
+            if (!Stop(client)) return;
             throw new InvalidOperationException(refusal["message"]?.GetValue<string>() ?? "attach");
         }
     }
@@ -285,11 +288,9 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     /// </summary>
     internal TimeSpan AttachTimeout { get; set; } = TimeSpan.FromSeconds(20);
 
-    private async Task StartAdapterAsync(CancellationToken ct)
+    private async Task<IDapConnection?> StartAdapterAsync(CancellationToken ct)
     {
         Stop();
-
-        _hits.Clear();
 
         var connectedClient = _connect();
         lock (_stopStateGate)
@@ -297,15 +298,20 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
             Volatile.Write(ref _debuggeeExited, 0);
             _sessionLifetime = new CancellationTokenSource();
             _sessionId = Guid.NewGuid();
+            _hits.Clear();
+            _completedBreakpointRequests.Clear();
+            _breakpointsReady = false;
+            _initialized = null;
             _client = connectedClient;
         }
-        _client.EventReceived += OnEvent;
-        _client.Exited += (_, code) =>
+        connectedClient.EventReceived += OnEvent;
+        connectedClient.Exited += (_, code) =>
         {
             bool reportExit;
             lock (_stopStateGate)
             {
                 if (!ReferenceEquals(_client, connectedClient)) return;
+                _breakpointsReady = false;
                 AdvanceStopGeneration(paused: false);
                 _sessionLifetime.Cancel();
                 reportExit = MarkExited();
@@ -319,16 +325,31 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
         // netcoredbg raises "initialized" while it is still answering
         // "initialize", so the watch is armed before the request goes out.
         // Waiting for it afterwards would wait for an event already past.
-        _initialized = WaitForEventAsync("initialized", CancellationToken.None);
-
-        await _client.SendAsync("initialize", new JsonObject
+        var initialized = WaitForEventAsync(connectedClient, "initialized", CancellationToken.None);
+        lock (_stopStateGate)
         {
-            ["adapterID"] = "basalt",
-            ["linesStartAt1"] = true,
-            ["columnsStartAt1"] = true,
-            ["pathFormat"] = "path",
-            ["supportsVariableType"] = true
-        }, ct).ConfigureAwait(false);
+            if (!ReferenceEquals(_client, connectedClient)) return null;
+            _initialized = initialized;
+        }
+
+        try
+        {
+            await connectedClient.SendAsync("initialize", new JsonObject
+            {
+                ["adapterID"] = "basalt",
+                ["linesStartAt1"] = true,
+                ["columnsStartAt1"] = true,
+                ["pathFormat"] = "path",
+                ["supportsVariableType"] = true
+            }, ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (StoppedMeanwhile(connectedClient, exception))
+        {
+            return null;
+        }
+
+        lock (_stopStateGate)
+            return SessionEnded(connectedClient) ? null : connectedClient;
     }
 
     /// <summary>
@@ -339,29 +360,25 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     /// </summary>
     private Task? _initialized;
 
-    private async Task ReadyForBreakpointsAsync(CancellationToken ct)
+    private async Task ReadyForBreakpointsAsync(IDapConnection client, CancellationToken ct)
     {
-        if (_initialized is null) return;
+        Task initialized;
+        CancellationToken lifetime;
+        lock (_stopStateGate)
+        {
+            if (SessionEnded(client)) throw new ObjectDisposedException(nameof(NetCoreDebugService));
+            initialized = _initialized ?? throw new InvalidOperationException();
+            lifetime = _sessionLifetime.Token;
+        }
 
-        await _initialized.WaitAsync(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
-    }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        await initialized.WaitAsync(TimeSpan.FromSeconds(30), linked.Token).ConfigureAwait(false);
 
-    public async Task SetBreakpointsAsync(
-        string filePath, IReadOnlyList<Breakpoint> breakpoints, CancellationToken ct = default)
-    {
-        _breakpoints[filePath] = breakpoints;
-
-        // Breakpoints can be set before a session starts; they are sent to the
-        // adapter once there is one.
-        if (_client is null || !_client.IsRunning) return;
-
-        await SendBreakpointsAsync(filePath, breakpoints, ct).ConfigureAwait(false);
-    }
-
-    private async Task ResendBreakpointsAsync(CancellationToken ct)
-    {
-        foreach (var (file, breakpoints) in _breakpoints)
-            await SendBreakpointsAsync(file, breakpoints, ct).ConfigureAwait(false);
+        lock (_stopStateGate)
+        {
+            if (SessionEnded(client)) throw new ObjectDisposedException(nameof(NetCoreDebugService));
+            _breakpointsReady = true;
+        }
     }
 
     /// <inheritdoc />
@@ -512,51 +529,6 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
         return resolvedParent == directory
             ? fullPath
             : Path.Combine(resolvedParent, Path.GetFileName(fullPath));
-    }
-
-    /// <summary>
-    /// Prepares a condition for the debugger's evaluator.
-    ///
-    /// The evaluator only speaks C#, so a condition on a Visual Basic file is
-    /// translated first. Without it "i = 4" is taken as an assignment and the
-    /// breakpoint stops on every pass.
-    /// </summary>
-    private static string TranslateCondition(string condition, string filePath)
-    {
-        return IsBasicSource(filePath) ? VbConditionTranslator.ToEvaluatorSyntax(condition) : condition;
-    }
-
-    private async Task SendBreakpointsAsync(
-        string filePath, IReadOnlyList<Breakpoint> breakpoints, CancellationToken ct)
-    {
-        var lines = new JsonArray();
-
-        foreach (var breakpoint in breakpoints.Where(b => b.Enabled))
-        {
-            var entry = new JsonObject { ["line"] = breakpoint.Line };
-
-            if (breakpoint.Condition is { Length: > 0 } condition)
-                entry["condition"] = TranslateCondition(condition, filePath);
-
-            // "hitCondition" is deliberately not sent: netcoredbg ignores it in
-            // every spelling. Verified by sending "3", ">= 3", "== 3" and ">2",
-            // all of which stopped on the first pass. The passes are counted
-            // here instead, in OnStopped.
-
-            lines.Add(entry);
-        }
-
-        var resolved = ResolvePath(filePath);
-        if (resolved != filePath) _pathsAsGiven[resolved] = filePath;
-
-        // Stopped on another thread since the caller looked: nothing left to send to.
-        if (_client is not { } client) return;
-
-        await client.SendAsync("setBreakpoints", new JsonObject
-        {
-            ["source"] = new JsonObject { ["path"] = resolved },
-            ["breakpoints"] = lines
-        }, ct).ConfigureAwait(false);
     }
 
     public Task ContinueAsync(CancellationToken ct = default) =>
@@ -731,11 +703,14 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     {
         if (path is null) return null;
 
-        if (_pathsAsGiven.TryGetValue(path, out var original)) return original;
+        lock (_stopStateGate)
+        {
+            if (_pathsAsGiven.TryGetValue(path, out var original)) return original;
 
-        return _prefixAsGiven is var (resolved, given) && path.StartsWith(resolved, StringComparison.Ordinal)
-            ? given + path[resolved.Length..]
-            : path;
+            return _prefixAsGiven is var (resolved, given) && path.StartsWith(resolved, StringComparison.Ordinal)
+                ? given + path[resolved.Length..]
+                : path;
+        }
     }
 
     /// <summary>
@@ -1285,11 +1260,11 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
         }
     }
 
-    private void Stop()
+    private bool Stop(IDapConnection? expectedClient = null)
     {
-        var answer = BeginStop(out var client);
+        var answer = BeginStop(out var client, expectedClient);
 
-        if (client is null) return;
+        if (client is null) return false;
 
         try
         {
@@ -1303,24 +1278,32 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
         {
             client.Dispose();
         }
+
+        return true;
     }
 
     /// <summary>
     /// Gives the session up and asks the adapter to disconnect, without waiting: the connection is taken off the
     /// service first, so nothing sends to it again. Null client when there was no session.
     /// </summary>
-    private Task<JsonObject>? BeginStop(out IDapConnection? client)
+    private Task<JsonObject>? BeginStop(out IDapConnection? client, IDapConnection? expectedClient = null)
     {
         bool terminateDebuggee;
         lock (_stopStateGate)
         {
             client = _client;
             if (client is null) return null;
+            if (expectedClient is not null && !ReferenceEquals(client, expectedClient))
+            {
+                client = null;
+                return null;
+            }
 
             // Invalidate before disconnecting so a prepared mutation cannot
             // be dispatched after the session has been given up.
             MarkExited();
             _client = null;
+            _breakpointsReady = false;
             AdvanceStopGeneration(paused: false);
             _sessionLifetime.Cancel();
             StoppedException = null;
@@ -1599,11 +1582,8 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     }
 
     /// <summary>Waits for a named event, used to follow the protocol's order.</summary>
-    private Task WaitForEventAsync(string name, CancellationToken ct)
+    private Task WaitForEventAsync(IDapConnection client, string name, CancellationToken ct)
     {
-        // Taken once: a Stop on another thread clears the field, and the handler runs on the adapter's reader thread.
-        if (_client is not { } client) return Task.CompletedTask;
-
         var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         void Handler(object? sender, DapEvent dapEvent)

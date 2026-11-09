@@ -10,9 +10,10 @@ namespace Basalt.Workspace.Debugging;
 /// is always true, so the breakpoint stops on the first pass instead of the
 /// one asked for — wrong in a way that looks like the debugger is broken.
 ///
-/// This is a translation of the comparison syntax people actually type in a
-/// breakpoint condition, not a VB parser. Anything it does not recognise is
-/// passed through untouched.
+/// Direct expressions use the same Roslyn parser and operator writer as
+/// watches. Invocation binding still needs runtime types, so those forms use
+/// the compatibility rewriting below. The fallback also keeps a VB equality
+/// from reaching the C# evaluator as an assignment when syntax is unsupported.
 /// </summary>
 public static class VbConditionTranslator
 {
@@ -20,6 +21,9 @@ public static class VbConditionTranslator
     public static string ToEvaluatorSyntax(string condition)
     {
         if (condition.Length == 0) return condition;
+
+        if (VbExpressionTranslator.TryTranslateCondition(condition, out var translated))
+            return translated;
 
         var result = new StringBuilder(condition.Length + 8);
         var index = 0;

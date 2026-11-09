@@ -44,18 +44,18 @@ public class VbConditionTranslatorTests
     [Fact]
     public void TranslatesTheLogicalOperators()
     {
-        Assert.Equal("a == 1 && b == 2", Translate("a = 1 AndAlso b = 2"));
-        Assert.Equal("a == 1 || b == 2", Translate("a = 1 OrElse b = 2"));
-        Assert.Equal("a == 1 && b == 2", Translate("a = 1 And b = 2"));
-        Assert.Equal("a == 1 || b == 2", Translate("a = 1 Or b = 2"));
+        Assert.Equal("(a == 1) && (b == 2)", Translate("a = 1 AndAlso b = 2"));
+        Assert.Equal("(a == 1) || (b == 2)", Translate("a = 1 OrElse b = 2"));
+        Assert.Equal("(a == 1) & (b == 2)", Translate("a = 1 And b = 2"));
+        Assert.Equal("(a == 1) | (b == 2)", Translate("a = 1 Or b = 2"));
     }
 
     [Fact]
     public void TranslatesRegardlessOfHowTheKeywordIsCased()
     {
         // VB is case-insensitive, so all of these are the same keyword.
-        Assert.Equal("a == 1 && b == 2", Translate("a = 1 andalso b = 2"));
-        Assert.Equal("a == 1 && b == 2", Translate("a = 1 ANDALSO b = 2"));
+        Assert.Equal("(a == 1) && (b == 2)", Translate("a = 1 andalso b = 2"));
+        Assert.Equal("(a == 1) && (b == 2)", Translate("a = 1 ANDALSO b = 2"));
     }
 
     [Fact]
@@ -73,13 +73,13 @@ public class VbConditionTranslatorTests
     [Fact]
     public void TranslatesNot()
     {
-        Assert.Equal("! found", Translate("Not found"));
+        Assert.Equal("!found", Translate("Not found"));
     }
 
     [Fact]
     public void TranslatesMod()
     {
-        Assert.Equal("i % 2 == 0", Translate("i Mod 2 = 0"));
+        Assert.Equal("(i % 2) == 0", Translate("i Mod 2 = 0"));
     }
 
     [Fact]
@@ -132,4 +132,22 @@ public class VbConditionTranslatorTests
         // In Visual Basic "C:\temp" has no escapes; copied as it was, C# read \t as a tab.
         Assert.Equal("path == \"C:\\\\temp\\\\x\"", Translate("path = \"C:\\temp\\x\""));
     }
+
+    [Theory]
+    [InlineData("Not i < 4", "!(i < 4)")]
+    [InlineData("(i And 1) = 0 AndAlso i > 2", "((i & 1) == 0) && (i > 2)")]
+    public void PreservesVisualBasicPrecedenceAndIntegerBitwiseOperators(string condition, string expected) =>
+        Assert.Equal(expected, Translate(condition));
+
+    [Fact]
+    public void KeepsExistingMethodCallBindingWhenRuntimeTypesAreUnavailable() =>
+        Assert.Equal("Predicate(i) == true", Translate("Predicate(i) = True"));
+
+    [Fact]
+    public void UnsupportedSyntaxStillCannotSendAnEqualityAsACSharpAssignment() =>
+        Assert.Equal("name == $\"new {suffix}\"", Translate("name = $\"new {suffix}\""));
+
+    [Fact]
+    public void DoesNotAdmitMyClassAsAnOrdinaryVirtualReceiver() =>
+        Assert.Equal("MyClass.Flag == true", Translate("MyClass.Flag = True"));
 }

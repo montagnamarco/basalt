@@ -1466,6 +1466,7 @@ public static class StringKeys
     public const string RenameNoChanges = "Rename_NoChanges";
     public const string RenamePreviewTitle = "Rename_PreviewTitle";
     public const string RefactoringConflictingLinkedEdits = "Refactoring_ConflictingLinkedEdits";
+    public const string BreakpointConditionPreviewFailed = "Breakpoint_ConditionPreviewFailed";
 
     public const string RefactorExtractMethodYield = "Refactor_ExtractMethod_Yield";
     public const string RefactorExtractMethodAsyncByRef = "Refactor_ExtractMethod_AsyncByRef";
