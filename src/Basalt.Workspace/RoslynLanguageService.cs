@@ -78,10 +78,14 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     /// </summary>
     public event EventHandler? DocumentTextChanged;
 
-    public async Task OpenSolutionAsync(string solutionOrProjectPath, CancellationToken ct = default)
+    public Task OpenSolutionAsync(string solutionOrProjectPath, CancellationToken ct = default)
     {
         MsBuildEnvironment.EnsureInitialized();
+        return OpenSolutionCoreAsync(solutionOrProjectPath, ct);
+    }
 
+    private async Task OpenSolutionCoreAsync(string solutionOrProjectPath, CancellationToken ct)
+    {
         // Read in the background before taking the gate. The session is only
         // switched to this solution under the gate, together with the workspace.
         var retargeting = await Compatibility.ResolveAsync(solutionOrProjectPath, ct).ConfigureAwait(false);
@@ -113,16 +117,23 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
             // from opening: they are collected and surfaced.
             var warnings = new List<string>();
             _workspace.RegisterWorkspaceFailedHandler(e => warnings.Add(e.Diagnostic.Message));
+            using var compilerConstants = new VisualBasicProjectConstants();
 
             if (Path.GetExtension(solutionOrProjectPath).Equals(".sln", StringComparison.OrdinalIgnoreCase)
                 || Path.GetExtension(solutionOrProjectPath).Equals(".slnx", StringComparison.OrdinalIgnoreCase))
             {
-                await _workspace.OpenSolutionAsync(solutionOrProjectPath, cancellationToken: ct).ConfigureAwait(false);
+                await _workspace.OpenSolutionAsync(solutionOrProjectPath, compilerConstants.Logger,
+                    progress: null, cancellationToken: ct).ConfigureAwait(false);
             }
             else
             {
-                await _workspace.OpenProjectAsync(solutionOrProjectPath, cancellationToken: ct).ConfigureAwait(false);
+                await _workspace.OpenProjectAsync(solutionOrProjectPath, compilerConstants.Logger,
+                    progress: null, cancellationToken: ct).ConfigureAwait(false);
             }
+
+            _edited = await Task.Run(() => compilerConstants.Apply(_workspace.CurrentSolution, ct), ct).ConfigureAwait(false);
+            foreach (var projectPath in compilerConstants.UnrecoveredProjects)
+                warnings.Add(Localizer.Get(StringKeys.WorkspaceConstantsUnavailable, projectPath));
 
             LoadWarnings = warnings;
 

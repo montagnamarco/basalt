@@ -438,6 +438,7 @@ public static class StringKeys
     public const string StatusPropertiesSaved = "Status_PropertiesSaved";
     public const string StatusNoDefinition = "Status_NoDefinition";
     public const string MetadataSourceHeader = "Metadata_SourceHeader";
+    public const string WorkspaceConstantsUnavailable = "Workspace_ConstantsUnavailable";
     public const string StatusNoSymbolHere = "Status_NoSymbolHere";
     public const string StatusApplicationExited = "Status_ApplicationExited";
     public const string StatusRunExited = "Status_RunExited";

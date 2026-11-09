@@ -1727,4 +1727,5 @@
   <data name="Editor_SmartTagAddImport" xml:space="preserve"><value>Imports {0}</value></data>
   <data name="Build_LegacyWindowsFormsProject" xml:space="preserve"><value>The Windows Forms project {0} uses the legacy .NET Framework project format. Migrate it to an SDK-style project targeting modern .NET before building or running it on this system.</value></data>
   <data name="Metadata_SourceHeader" xml:space="preserve"><value>Assembly: {0}. Read-only declarations from metadata; method implementations are not shown.</value></data>
+  <data name="Workspace_ConstantsUnavailable" xml:space="preserve"><value>Visual Basic compiler constants could not be recovered for {0}. Conditional compilation in the editor may differ from the build.</value></data>
 </root>

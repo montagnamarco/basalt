@@ -1,0 +1,82 @@
+{
+  "CorpusVersion": 1,
+  "TimestampUtc": "2026-11-09T05:31:18.081179+00:00",
+  "OperatingSystem": "macOS 27.0.0",
+  "Architecture": "Arm64",
+  "Runtime": ".NET 10.0.12",
+  "LogicalProcessorCount": 18,
+  "Revision": "71c89e2-plus-reviewed-constants-corpus-working-tree",
+  "Machine": "Apple M5 Pro, 48 GiB RAM",
+  "Sdk": "10.0.401",
+  "WarmSampleCount": 10,
+  "Results": [
+    {
+      "Name": "small",
+      "Projects": 1,
+      "DocumentsPerProject": 10,
+      "OpenMilliseconds": 802.9346,
+      "FirstCompletionMilliseconds": 319.5155,
+      "WarmCompletionMilliseconds": [
+        26.7981,
+        12.0513,
+        9.807,
+        9.4702,
+        8.9613,
+        8.7387,
+        8.4697,
+        8.4679,
+        11.8334,
+        8.0609
+      ],
+      "DiagnosticsMilliseconds": 43.01,
+      "LoadWarnings": []
+    },
+    {
+      "Name": "medium",
+      "Projects": 5,
+      "DocumentsPerProject": 50,
+      "OpenMilliseconds": 1050.1862,
+      "FirstCompletionMilliseconds": 85.5255,
+      "WarmCompletionMilliseconds": [
+        18.085,
+        14.0437,
+        9.8878,
+        9.525,
+        8.9632,
+        8.741,
+        8.3224,
+        8.4742,
+        8.4098,
+        8.1881
+      ],
+      "DiagnosticsMilliseconds": 4.3484,
+      "LoadWarnings": []
+    },
+    {
+      "Name": "large",
+      "Projects": 20,
+      "DocumentsPerProject": 100,
+      "OpenMilliseconds": 3105.8334,
+      "FirstCompletionMilliseconds": 107.1951,
+      "WarmCompletionMilliseconds": [
+        12.1081,
+        14.8013,
+        18.9786,
+        10.6011,
+        10.6042,
+        10.6557,
+        11.4232,
+        9.8468,
+        9.8793,
+        9.2684
+      ],
+      "DiagnosticsMilliseconds": 4.4136,
+      "LoadWarnings": []
+    }
+  ],
+  "SourceBlobIds": {
+    "src/Basalt.Workspace/RoslynLanguageService.cs": "45e3bdc2de59eae193825cbe2abe5f33868549df",
+    "src/Basalt.Workspace/VisualBasicProjectConstants.cs": "df95183d13f685a10199d3672368b69f937e8b40",
+    "tests/Basalt.Tests/LanguageServicePerformanceTests.cs": "82417810cde51e19bcb0dc68fa94b5b9e8e1e228"
+  }
+}
