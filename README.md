@@ -316,6 +316,12 @@ can compile without changes. The package consumer also saves a user setting
 and reloads it from the default file provider on macOS. Custom providers,
 roaming behavior and encrypted Windows data still need separate validation.
 
+Saving a supported `.settings` file can regenerate scalar properties in its
+existing standard VB designer while preserving the surrounding generated code
+and file encoding. This first authoring subset refuses unsupported project
+configuration, dependencies, custom code and open output tabs; see the
+[measured capabilities and scope](docs/vbnet-capabilities.md).
+
 ### The Avalonia designer
 
 `.axaml` files open with a **Designer** and a **XAML** view. The preview is

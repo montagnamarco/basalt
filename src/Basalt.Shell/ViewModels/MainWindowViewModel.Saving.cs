@@ -13,8 +13,8 @@ public sealed partial class MainWindowViewModel
         if (document is null) return;
 
         var savedPaths = new HashSet<string>(PathIdentity.Comparer);
-        await SaveDocumentAsync(document, savedPaths).ConfigureAwait(true);
-        SetSaveStatus(savedPaths);
+        var generationFailed = await SaveDocumentAsync(document, savedPaths).ConfigureAwait(true);
+        SetSaveStatus(savedPaths, generationFailed);
     }
 
     /// <summary>Saves every document that has unsaved changes.</summary>
@@ -24,31 +24,34 @@ public sealed partial class MainWindowViewModel
             .Where(document => document.IsModified)
             .ToList();
         var savedPaths = new HashSet<string>(PathIdentity.Comparer);
+        var generationFailed = false;
 
         foreach (var pendingDocument in pending)
         {
             var document = CurrentDocumentForSave(pendingDocument);
             if (document is null || !document.IsModified) continue;
 
-            await SaveDocumentAsync(document, savedPaths).ConfigureAwait(true);
+            generationFailed |= await SaveDocumentAsync(document, savedPaths).ConfigureAwait(true);
         }
 
-        SetSaveStatus(savedPaths);
+        SetSaveStatus(savedPaths, generationFailed);
     }
 
-    private async Task SaveDocumentAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
+    private async Task<bool> SaveDocumentAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
     {
-        if (document.IsReadOnly) return;
+        if (document.IsReadOnly) return false;
 
         var prepared = await PrepareDocumentForSaveAsync(document, applySaveRules: true)
             .ConfigureAwait(true);
-        if (prepared is null) return;
+        if (prepared is null) return false;
 
         var path = prepared.FilePath;
+        var text = prepared.Text;
         await prepared.SaveAsync().ConfigureAwait(true);
         savedPaths.Add(path);
         await UpdateSavedDocumentAsync(prepared).ConfigureAwait(true);
         await SaveWinFormsCompanionAsync(prepared, savedPaths).ConfigureAwait(true);
+        return await RegenerateSavedVisualBasicSettingsAsync(prepared, path, text).ConfigureAwait(true);
     }
 
     private async Task<EditorDocumentViewModel?> PrepareDocumentForSaveAsync(
@@ -111,8 +114,15 @@ public sealed partial class MainWindowViewModel
         return _languageService.UpdateDocumentAsync(current.FilePath, current.Text);
     }
 
-    private void SetSaveStatus(IReadOnlyCollection<string> savedPaths)
+    private void SetSaveStatus(IReadOnlyCollection<string> savedPaths, bool generationFailed)
     {
+        if (generationFailed)
+        {
+            StatusMessage = Localizer.Get(StringKeys.SettingsDesignerNotRegenerated);
+            AppendOutput(StatusMessage);
+            return;
+        }
+
         StatusMessage = savedPaths.Count switch
         {
             0 => Localizer.Get(StringKeys.StatusNothingToSave),

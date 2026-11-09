@@ -6,7 +6,8 @@ namespace Basalt.Shell.ViewModels;
 public sealed partial class MainWindowViewModel
 {
     /// <summary>Synchronizes the open buffers that a rename preview may need.</summary>
-    internal async Task<(Func<bool> IsCurrent, IReadOnlyDictionary<string, string> Targets)?> SynchronizeRenameBuffersAsync()
+    internal async Task<(Func<bool> IsCurrent, IReadOnlyDictionary<string, string> Targets)?> SynchronizeRenameBuffersAsync(
+        CancellationToken cancellationToken = default)
     {
         var solutionPath = SolutionPath;
         var configuration = Configuration;
@@ -23,7 +24,7 @@ public sealed partial class MainWindowViewModel
                 && buffer.Document.FilePath == buffer.Path
                 && buffer.Document.Text == buffer.Text);
 
-        await _languageServiceReloadGate.WaitAsync().ConfigureAwait(true);
+        await _languageServiceReloadGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
             if (!Current())
@@ -31,13 +32,16 @@ public sealed partial class MainWindowViewModel
 
             var solution = _languageService.CurrentSolution;
             var bufferPaths = buffers.Select(buffer => buffer.Path).ToArray();
-            var targets = await Task.Run(() => ResolveRenameBufferTargets(bufferPaths, solution)).ConfigureAwait(true);
+            var targets = await Task.Run(() => ResolveRenameBufferTargets(bufferPaths, solution), cancellationToken).ConfigureAwait(true);
             if (targets is null || !Current())
                 return null;
 
             for (var index = 0; index < buffers.Length; index++)
             {
-                await _languageService.UpdateDocumentAsync(targets[index], buffers[index].Text).ConfigureAwait(true);
+                var target = targets[index];
+                var text = buffers[index].Text;
+                await Task.Run(() => _languageService.UpdateDocumentAsync(target, text, cancellationToken), cancellationToken)
+                    .ConfigureAwait(true);
                 if (!Current())
                     return null;
             }

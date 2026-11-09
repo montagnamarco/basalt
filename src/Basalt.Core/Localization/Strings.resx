@@ -1744,4 +1744,6 @@
   <data name="References_PackageNoSources" xml:space="preserve"><value>No enabled anonymous HTTPS package sources are configured for this project directory.</value></data>
   <data name="References_PackageSourcesFailed" xml:space="preserve"><value>Could not load configured package sources.</value></data>
   <data name="References_PackageSourceRequestFailed" xml:space="preserve"><value>Could not load packages from this source. Only anonymous HTTPS V3 sources are supported.</value></data>
+  <data name="SettingsDesigner_NotRegenerated" xml:space="preserve"><value>Settings were saved, but the generated settings class was not updated. Check the project and generated file before building.</value></data>
+  <data name="SettingsDesigner_RefreshRequired" xml:space="preserve"><value>The generated settings class was updated, but the editor project could not be refreshed. Reload the project before continuing.</value></data>
 </root>

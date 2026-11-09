@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.VisualBasic;
 using Microsoft.CodeAnalysis.CodeActions;
@@ -100,13 +101,16 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         var retargeting = await Compatibility.ResolveAsync(solutionOrProjectPath, ct).ConfigureAwait(false);
         // MSBuildWorkspace takes global properties as MSBuild-escaped text, as
         // the command line does ("%41" in a path would otherwise arrive as "A").
-        var properties = retargeting.Properties.ToDictionary(
+        var rawProperties = retargeting.Properties.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase)
+            .SetItem("Configuration", configuration);
+        var properties = rawProperties.ToDictionary(
             p => p.Key, p => WindowsDesktopProjectCompatibility.Escape(p.Value));
-        properties["Configuration"] = WindowsDesktopProjectCompatibility.Escape(configuration);
+        var globalProperties = new LanguageServiceGlobalProperties(configuration, rawProperties);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            Volatile.Write(ref _currentGlobalProperties, null);
             _workspace?.Dispose();
             _edited = null;
             // Visual Studio Windows desktop projects are loaded the way the
@@ -150,6 +154,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
             // The user's code style goes under whatever .editorconfig the projects brought.
             await ApplyCodeStyleLockedAsync().ConfigureAwait(false);
             WatchEditorConfigLocked(solutionOrProjectPath);
+            Volatile.Write(ref _currentGlobalProperties, globalProperties);
         }
         finally
         {
@@ -2345,6 +2350,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 
     public void Dispose()
     {
+        Volatile.Write(ref _currentGlobalProperties, null);
         _metadataSource.Dispose();
         _editorConfigWatch?.Dispose();
         _workspace?.Dispose();
