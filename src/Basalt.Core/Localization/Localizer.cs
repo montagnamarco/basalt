@@ -1458,6 +1458,14 @@ public static class StringKeys
     public const string HoverField = "Hover_Field";
     public const string HoverConstant = "Hover_Constant";
     public const string RenameBlockedByCSharpProject = "Rename_BlockedByCSharpProject";
+    public const string RenameInvalidName = "Rename_InvalidName";
+    public const string RenameFileNotInSolution = "Rename_FileNotInSolution";
+    public const string RenameNothingAtPosition = "Rename_NothingAtPosition";
+    public const string RenameImplicitSymbol = "Rename_ImplicitSymbol";
+    public const string RenameExternalSymbol = "Rename_ExternalSymbol";
+    public const string RenameNoChanges = "Rename_NoChanges";
+    public const string RenamePreviewTitle = "Rename_PreviewTitle";
+    public const string RefactoringConflictingLinkedEdits = "Refactoring_ConflictingLinkedEdits";
 
     public const string RefactorExtractMethodYield = "Refactor_ExtractMethod_Yield";
     public const string RefactorExtractMethodAsyncByRef = "Refactor_ExtractMethod_AsyncByRef";

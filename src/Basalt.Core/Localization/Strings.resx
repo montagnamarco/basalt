@@ -1728,4 +1728,12 @@
   <data name="Build_LegacyWindowsFormsProject" xml:space="preserve"><value>The Windows Forms project {0} uses the legacy .NET Framework project format. Migrate it to an SDK-style project targeting modern .NET before building or running it on this system.</value></data>
   <data name="Metadata_SourceHeader" xml:space="preserve"><value>Assembly: {0}. Read-only declarations from metadata; method implementations are not shown.</value></data>
   <data name="Workspace_ConstantsUnavailable" xml:space="preserve"><value>Visual Basic compiler constants could not be recovered for {0}. Conditional compilation in the editor may differ from the build.</value></data>
+  <data name="Rename_InvalidName" xml:space="preserve"><value>'{0}' is not a valid name.</value></data>
+  <data name="Rename_FileNotInSolution" xml:space="preserve"><value>That file is not part of the solution.</value></data>
+  <data name="Rename_NothingAtPosition" xml:space="preserve"><value>There is nothing to rename here.</value></data>
+  <data name="Rename_ImplicitSymbol" xml:space="preserve"><value>'{0}' cannot be renamed.</value></data>
+  <data name="Rename_ExternalSymbol" xml:space="preserve"><value>'{0}' is declared outside this solution.</value></data>
+  <data name="Rename_NoChanges" xml:space="preserve"><value>Renaming '{0}' would change nothing.</value></data>
+  <data name="Rename_PreviewTitle" xml:space="preserve"><value>Rename '{0}' to '{1}'</value></data>
+  <data name="Refactoring_ConflictingLinkedEdits" xml:space="preserve"><value>The refactoring proposes conflicting edits to the linked file {0}.</value></data>
 </root>

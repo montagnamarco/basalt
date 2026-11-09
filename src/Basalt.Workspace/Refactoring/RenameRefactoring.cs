@@ -54,36 +54,36 @@ public sealed class RenameRefactoring
     public async Task<RefactoringPreview> PreviewAsync(
         string filePath, int position, string newName, CancellationToken ct = default)
     {
-        const string title = "Rename";
+        var title = Localizer.Get(StringKeys.RefactorRenameTitle);
 
         if (!IsValidName(newName))
-            return RefactoringPreview.Refused(title, $"'{newName}' is not a valid name.");
+            return RefactoringPreview.Refused(title, Localizer.Get(StringKeys.RenameInvalidName, newName));
 
         var document = _solution.Projects
             .SelectMany(p => p.Documents)
             .FirstOrDefault(d => string.Equals(d.FilePath, filePath, StringComparison.Ordinal));
 
         if (document is null)
-            return RefactoringPreview.Refused(title, "That file is not part of the solution.");
+            return RefactoringPreview.Refused(title, Localizer.Get(StringKeys.RenameFileNotInSolution));
 
         var symbol = await SymbolFinder
             .FindSymbolAtPositionAsync(document, position, ct)
             .ConfigureAwait(false);
 
         if (symbol is null)
-            return RefactoringPreview.Refused(title, "There is nothing to rename here.");
+            return RefactoringPreview.Refused(title, Localizer.Get(StringKeys.RenameNothingAtPosition));
 
         symbol = await TypeNamedByConstructorAsync(document, position, symbol, ct).ConfigureAwait(false);
 
         if (symbol.IsImplicitlyDeclared)
-            return RefactoringPreview.Refused(title, $"'{symbol.Name}' cannot be renamed.");
+            return RefactoringPreview.Refused(title, Localizer.Get(StringKeys.RenameImplicitSymbol, symbol.Name));
 
         // Renaming something from a referenced assembly would change nothing
         // here and mislead about what is happening.
         if (symbol.Locations.All(l => !l.IsInSource))
         {
             return RefactoringPreview.Refused(
-                title, $"'{symbol.Name}' is declared outside this solution.");
+                title, Localizer.Get(StringKeys.RenameExternalSymbol, symbol.Name));
         }
 
         // A C# project in the solution cannot be compiled here (see RenameScope), so the renamer runs without the ones that
@@ -122,7 +122,7 @@ public sealed class RenameRefactoring
             return RefactoringPreview.Refused(title, Localizer.Get(StringKeys.RenameConflictCompiler, error));
 
         var changes = new List<FileChangePreview>(
-            await DescribeChangesAsync(renamed, ct).ConfigureAwait(false));
+            await PhysicalFileChanges.DescribeAsync(_solution, renamed, ct).ConfigureAwait(false));
 
         // The Razor views too. Roslyn does not see them — a .vbhtml is not a
         // solution document — so renaming a model property would otherwise
@@ -132,38 +132,9 @@ public sealed class RenameRefactoring
             .ConfigureAwait(false));
 
         return changes.Count == 0
-            ? RefactoringPreview.Refused(title, $"Renaming '{symbol.Name}' would change nothing.")
-            : new RefactoringPreview($"Rename '{symbol.Name}' to '{newName}'", changes);
-    }
-
-    /// <summary>The files that differ between the original solution and a new one.</summary>
-    private async Task<IReadOnlyList<FileChangePreview>> DescribeChangesAsync(
-        Solution updated, CancellationToken ct)
-    {
-        var changes = new List<FileChangePreview>();
-
-        foreach (var projectChange in updated.GetChanges(_solution).GetProjectChanges())
-        {
-            foreach (var documentId in projectChange.GetChangedDocuments())
-            {
-                ct.ThrowIfCancellationRequested();
-
-                var before = _solution.GetDocument(documentId);
-                var after = updated.GetDocument(documentId);
-
-                if (before?.FilePath is not { Length: > 0 } path || after is null) continue;
-
-                var originalText = await before.GetTextAsync(ct).ConfigureAwait(false);
-                var newText = await after.GetTextAsync(ct).ConfigureAwait(false);
-
-                if (originalText.ContentEquals(newText)) continue;
-
-                changes.Add(new FileChangePreview(
-                    path, originalText.ToString(), newText.ToString()));
-            }
-        }
-
-        return changes;
+            ? RefactoringPreview.Refused(title, Localizer.Get(StringKeys.RenameNoChanges, symbol.Name))
+            : PhysicalFileChanges.CreatePreview(
+                Localizer.Get(StringKeys.RenamePreviewTitle, symbol.Name, newName), changes);
     }
 
     /// <summary>
