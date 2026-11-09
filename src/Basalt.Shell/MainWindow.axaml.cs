@@ -2226,33 +2226,23 @@ public partial class MainWindow : Window
         _toolbarButtons = available;
 
         toolbar.Show(ChosenToolbarButtons(available));
+        var toolbarSettings = _settingsStore.Load();
+        RestoreBuildConfiguration(toolbarSettings.Build.Configuration);
 
         // Not buttons: these are chosen from a list, and they belong on the
         // toolbar because they change what Build and Run actually do.
-        if (!_settingsStore.Load().Toolbar.ShowChoosers)
+        if (!toolbarSettings.Toolbar.ShowChoosers)
         {
             ToolbarHost.Child = toolbar;
             _toolbar = toolbar;
             return;
         }
 
-        // The chooser used to store the answer and nothing else: picking
-        // Release still built Debug, and then looked for the result in the
-        // Debug folder — right by accident.
-        ViewModel.Configuration = _settingsStore.Load().Build.Configuration;
-
         toolbar.Add(new ToolbarChooser(
             Localizer.Get(StringKeys.ToolbarBuildConfiguration),
             ["Debug", "Release"],
-            _settingsStore.Load().Build.Configuration,
-            chosen => Apply(() =>
-            {
-                var settings = _settingsStore.Load();
-                settings.Build.Configuration = chosen;
-                _settingsStore.Save(settings);
-
-                ViewModel.Configuration = chosen;
-            }))
+            toolbarSettings.Build.Configuration,
+            chosen => Apply(() => SelectBuildConfiguration(chosen)))
         { StartsGroup = true, Width = 100 });
 
         AddStartupProjectChooser(toolbar);

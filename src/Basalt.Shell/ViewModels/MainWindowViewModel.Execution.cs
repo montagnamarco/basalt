@@ -221,12 +221,7 @@ public sealed partial class MainWindowViewModel
     }
 
     /// <summary>
-    /// Which configuration is built and run.
-    ///
-    /// The toolbar offers Debug and Release and stores the choice; nothing
-    /// read it, so Release built Debug and then looked for the result in the
-    /// Debug folder — right by accident, and wrong the moment anything asked
-    /// for the other one.
+    /// The configuration shared by build, run and editor project evaluation.
     /// </summary>
     public string Configuration { get; set; } = "Debug";
 

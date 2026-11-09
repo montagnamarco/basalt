@@ -353,9 +353,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // Also makes this the solution Windows desktop projects are
             // retargeted for (see Compatibility).
-            await _languageService.OpenSolutionAsync(path).ConfigureAwait(true);
+            await OpenEditorProjectAsync(path).ConfigureAwait(true);
 
-            foreach (var warning in _languageService.LoadWarnings) AppendOutput($"[warning] {warning}");
+            ReportEditorProjectWarnings();
             await ReportMissingWindowsDesktopSourcesAsync(path).ConfigureAwait(true);
 
             await DetectRepositoryAsync(path).ConfigureAwait(true);
@@ -365,6 +365,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if ((SolutionUserSessionStore.Read(path)
                  ?? LoadSettings?.Invoke().Session.For(path)) is { } remembered)
                 await RestoreSessionAsync(remembered).ConfigureAwait(true);
+
+            if (_languageService.CurrentConfiguration != Configuration)
+                await ReloadLanguageServiceAsync().ConfigureAwait(true);
 
             // Guarded: opening a solution runs in the background from the
             // moment the window loads, and nothing else waits for it. By the
@@ -687,33 +690,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // comes back on its own.
         if (OpenDocuments.LastOrDefault() is { } next) ActivateDocument(next);
         else ActiveDocument = null;
-    }
-
-    /// <summary>
-    /// Makes the Roslyn workspace see a rename, move or delete Solution
-    /// Explorer just made on disk, off the interface thread: reopening the
-    /// solution reads every project file, and on a large one is not free.
-    /// </summary>
-    /// <remarks>
-    /// Reopening re-creates the workspace from disk
-    /// (<see cref="RoslynLanguageService.ReloadAsync"/>), which is what
-    /// keeps a rename from being written back over by MSBuildWorkspace's own
-    /// stale copy of a moved file — see that method's remarks — but it also
-    /// means every open tab's unsaved text reverts to what reopening just
-    /// read off disk. Pushing every open document's current buffer back in
-    /// afterwards is what keeps those edits from being lost, not only the
-    /// ones under the path that was renamed or deleted: reopening discards
-    /// the whole workspace, not just the affected corner of it.
-    /// </remarks>
-    public async Task ReloadLanguageServiceAsync()
-    {
-        await Task.Run(() => _languageService.ReloadAsync()).ConfigureAwait(true);
-
-        // A copy: OpenDocuments can change while this awaits (closing a tab,
-        // opening another), and enumerating the live collection across an
-        // await throws once it does.
-        foreach (var document in OpenDocuments.ToList())
-            await _languageService.UpdateDocumentAsync(document.FilePath, document.Text).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -1271,28 +1247,36 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // The same goes for a check that started under an older code style:
         // the style change started its own check of this document.
         var text = document.Text;
+        var filePath = document.FilePath;
         var codeStyleGeneration = _codeStyleGeneration;
+        var projectGeneration = Volatile.Read(ref _projectEvaluationGeneration);
 
-        if (RoutedProviderFor(document.FilePath) is { } provider)
+        if (RoutedProviderFor(filePath) is { } provider)
         {
-            var found = await ProviderDiagnosticsAsync(provider, document.FilePath, text)
+            var found = await ProviderDiagnosticsAsync(provider, filePath, text)
                 .ConfigureAwait(true);
 
-            if (IsCurrent(document, text, codeStyleGeneration)) ReplaceDiagnosticsOf(document.FilePath, found);
+            if (IsCurrent(document, filePath, text, codeStyleGeneration, projectGeneration))
+                ReplaceDiagnosticsOf(filePath, found);
             return;
         }
 
-        await _languageService.UpdateDocumentAsync(document.FilePath, text, cancellation).ConfigureAwait(true);
-        var diagnostics = await _languageService.GetDiagnosticsAsync(document.FilePath, cancellation).ConfigureAwait(true);
+        await _languageService.UpdateDocumentAsync(filePath, text, cancellation).ConfigureAwait(true);
+        var diagnostics = await _languageService.GetDiagnosticsAsync(filePath, cancellation).ConfigureAwait(true);
 
         if (DiagnosticsComputedForTests is { } hold) await hold(document).ConfigureAwait(true);
 
-        if (IsCurrent(document, text, codeStyleGeneration)) ReplaceDiagnosticsOf(document.FilePath, diagnostics);
+        if (IsCurrent(document, filePath, text, codeStyleGeneration, projectGeneration))
+            ReplaceDiagnosticsOf(filePath, diagnostics);
     }
 
-    private bool IsCurrent(EditorDocumentViewModel document, string checkedText, int codeStyleGeneration) =>
+    private bool IsCurrent(
+        EditorDocumentViewModel document, string checkedPath, string checkedText,
+        int codeStyleGeneration, int projectGeneration) =>
         document.Text == checkedText
+        && document.FilePath == checkedPath
         && codeStyleGeneration == _codeStyleGeneration
+        && projectGeneration == Volatile.Read(ref _projectEvaluationGeneration)
         && OpenDocuments.Contains(document);
 
     /// <summary>

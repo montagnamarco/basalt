@@ -38,8 +38,12 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     /// <summary>Whether a path belongs to this session's generated metadata declarations.</summary>
     public bool IsMetadataSource(string path) => _metadataSource.Contains(path);
 
-    /// <summary>The path last given to <see cref="OpenSolutionAsync"/>, for <see cref="ReloadAsync"/>.</summary>
-    private string? _openedPath;
+    /// <summary>The path and configuration captured together so reload cannot mix two evaluations.</summary>
+    private sealed record OpenedProjectContext(string Path, string Configuration);
+    private OpenedProjectContext? _openedProject;
+
+    /// <summary>The build configuration used by the current project evaluation.</summary>
+    public string CurrentConfiguration => Volatile.Read(ref _openedProject)?.Configuration ?? "Debug";
 
     /// <summary>
     /// Opening a solution here makes it the solution of the session, in the
@@ -79,12 +83,17 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     public event EventHandler? DocumentTextChanged;
 
     public Task OpenSolutionAsync(string solutionOrProjectPath, CancellationToken ct = default)
+        => OpenSolutionAsync(solutionOrProjectPath, "Debug", ct);
+
+    /// <summary>Loads the same conditional items and properties as the selected build configuration.</summary>
+    public Task OpenSolutionAsync(string solutionOrProjectPath, string configuration, CancellationToken ct = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configuration);
         MsBuildEnvironment.EnsureInitialized();
-        return OpenSolutionCoreAsync(solutionOrProjectPath, ct);
+        return OpenSolutionCoreAsync(solutionOrProjectPath, configuration, ct);
     }
 
-    private async Task OpenSolutionCoreAsync(string solutionOrProjectPath, CancellationToken ct)
+    private async Task OpenSolutionCoreAsync(string solutionOrProjectPath, string configuration, CancellationToken ct)
     {
         // Read in the background before taking the gate. The session is only
         // switched to this solution under the gate, together with the workspace.
@@ -93,6 +102,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         // the command line does ("%41" in a path would otherwise arrive as "A").
         var properties = retargeting.Properties.ToDictionary(
             p => p.Key, p => WindowsDesktopProjectCompatibility.Escape(p.Value));
+        properties["Configuration"] = WindowsDesktopProjectCompatibility.Escape(configuration);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -111,7 +121,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
             // Explorer renames, moves or deletes something on disk — reopens
             // the same solution or project rather than needing its own copy
             // of which one that was.
-            _openedPath = solutionOrProjectPath;
+            Volatile.Write(ref _openedProject, new OpenedProjectContext(solutionOrProjectPath, configuration));
 
             // A load failure on a single project must not prevent the others
             // from opening: they are collected and surfaced.
@@ -207,8 +217,22 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     /// open document's current buffer back in with <see
     /// cref="UpdateDocumentAsync"/> afterwards.
     /// </remarks>
-    public Task ReloadAsync(CancellationToken ct = default) =>
-        _openedPath is { Length: > 0 } path ? OpenSolutionAsync(path, ct) : Task.CompletedTask;
+    public Task ReloadAsync(CancellationToken ct = default)
+    {
+        var context = Volatile.Read(ref _openedProject);
+        return context is { Path.Length: > 0 }
+            ? OpenSolutionAsync(context.Path, context.Configuration, ct)
+            : Task.CompletedTask;
+    }
+
+    /// <summary>Reevaluates the opened solution under a selected build configuration.</summary>
+    public Task ReloadAsync(string configuration, CancellationToken ct = default)
+    {
+        var context = Volatile.Read(ref _openedProject);
+        return context is { Path.Length: > 0 }
+            ? OpenSolutionAsync(context.Path, configuration, ct)
+            : Task.CompletedTask;
+    }
 
     public Task<IReadOnlyList<IdeDiagnostic>> GetDiagnosticsAsync(
         string filePath, CancellationToken ct = default) =>
