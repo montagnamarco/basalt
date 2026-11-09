@@ -1773,4 +1773,28 @@
   <data name="RestoredDependencies_UnresolvedDependency" xml:space="preserve"><value>not listed in this target</value></data>
   <data name="RestoredDependencies_NoDependencies" xml:space="preserve"><value>No package dependencies are listed for this package.</value></data>
   <data name="RestoredDependencies_PackageSummary" xml:space="preserve"><value>Package {0}, version {1}, {2}</value></data>
+  <data name="Editor_MenuPreviewDataSetSchema" xml:space="preserve"><value>Preview DataSet schema...</value></data>
+  <data name="DataSetSchema_Title" xml:space="preserve"><value>DataSet schema — {0}</value></data>
+  <data name="DataSetSchema_Note" xml:space="preserve"><value>Read-only declarations captured from the editor. Keys, relations and provider metadata are not summarized.</value></data>
+  <data name="DataSetSchema_Table" xml:space="preserve"><value>Table</value></data>
+  <data name="DataSetSchema_Name" xml:space="preserve"><value>DataSet: {0}</value></data>
+  <data name="DataSetSchema_Column" xml:space="preserve"><value>Column</value></data>
+  <data name="DataSetSchema_XmlType" xml:space="preserve"><value>XSD type</value></data>
+  <data name="DataSetSchema_Nullable" xml:space="preserve"><value>Nullable</value></data>
+  <data name="DataSetSchema_Mapping" xml:space="preserve"><value>Mapping</value></data>
+  <data name="DataSetSchema_NotSummarized" xml:space="preserve"><value>Not summarized</value></data>
+  <data name="DataSetSchema_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="DataSetSchema_No" xml:space="preserve"><value>No</value></data>
+  <data name="DataSetSchema_Element" xml:space="preserve"><value>Element</value></data>
+  <data name="DataSetSchema_Attribute" xml:space="preserve"><value>Attribute</value></data>
+  <data name="DataSetSchema_Hidden" xml:space="preserve"><value>Hidden</value></data>
+  <data name="DataSetSchema_ColumnSummary" xml:space="preserve"><value>Column {0}, XSD type {1}, nullable {2}, mapping {3}</value></data>
+  <data name="DataSetSchema_Loading" xml:space="preserve"><value>Reading the schema declarations...</value></data>
+  <data name="DataSetSchema_Unreadable" xml:space="preserve"><value>The schema declarations could not be read.</value></data>
+  <data name="DataSetSchema_NoTables" xml:space="preserve"><value>No inline tables are declared.</value></data>
+  <data name="DataSetSchema_ColumnCount" xml:space="preserve"><value>Columns: {0}</value></data>
+  <data name="DataSetSchema_NotDataSet" xml:space="preserve"><value>This schema does not declare a supported DataSet.</value></data>
+  <data name="DataSetSchema_Invalid" xml:space="preserve"><value>The schema text could not be parsed.</value></data>
+  <data name="DataSetSchema_Unsupported" xml:space="preserve"><value>This schema uses declarations that are not supported by the outline.</value></data>
+  <data name="DataSetSchema_TooLarge" xml:space="preserve"><value>This schema exceeds the outline size or complexity limits.</value></data>
 </root>

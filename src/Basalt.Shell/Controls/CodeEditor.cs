@@ -103,7 +103,7 @@ public sealed partial class CodeEditor : UserControl
         GitChangeMargin = new GitChangeMargin();
         _editor.TextArea.LeftMargins.Insert(1, GitChangeMargin);
 
-        EditorMenu = new EditorContextMenu(_editor);
+        EditorMenu = new EditorContextMenu(_editor, () => _document.FilePath);
 
         _editor.TextChanged += OnTextChanged;
         _editor.TextArea.TextEntered += OnTextEntered;

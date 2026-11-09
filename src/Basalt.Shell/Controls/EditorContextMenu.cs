@@ -15,7 +15,8 @@ public enum EditorCommand
     ChangeSignature, TidyImports, AddImport, ExtractPartial,
     FormatSelection, FormatDocument,
     ToggleBreakpoint, RunToHere,
-    AskAssistant, ExplainWithAssistant
+    AskAssistant, ExplainWithAssistant,
+    PreviewDataSetSchema
 }
 
 /// <summary>
@@ -28,11 +29,17 @@ public enum EditorCommand
 public sealed class EditorContextMenu
 {
     private readonly TextEditor _editor;
+    private readonly Func<string?> _filePath;
     private readonly Dictionary<EditorCommand, MenuItem> _items = [];
 
-    public EditorContextMenu(TextEditor editor)
+    public EditorContextMenu(TextEditor editor) : this(editor, () => null)
+    {
+    }
+
+    internal EditorContextMenu(TextEditor editor, Func<string?> filePath)
     {
         _editor = editor;
+        _filePath = filePath;
 
         Menu = Build();
         Menu.Opening += (_, _) => UpdateAvailability();
@@ -85,6 +92,7 @@ public sealed class EditorContextMenu
             Item(EditorCommand.TidyImports, Localizer.Get(StringKeys.EditorMenuTidyImports), "Ctrl+Alt+O"),
             Item(EditorCommand.FormatSelection, Localizer.Get(StringKeys.EditorMenuFormatSelection)),
             Item(EditorCommand.FormatDocument, Localizer.Get(StringKeys.EditorMenuFormatDocument)),
+            Item(EditorCommand.PreviewDataSetSchema, Localizer.Get(StringKeys.EditorMenuPreviewDataSetSchema)),
             new Separator(),
             Item(EditorCommand.ToggleBreakpoint, Localizer.Get(StringKeys.EditorMenuToggleBreakpoint), "F9"),
             Item(EditorCommand.RunToHere, Localizer.Get(StringKeys.EditorMenuRunToHere)),
@@ -154,6 +162,8 @@ public sealed class EditorContextMenu
         Set(EditorCommand.Cut, hasSelection);
         Set(EditorCommand.Copy, hasSelection);
         Set(EditorCommand.FormatSelection, hasSelection);
+        Set(EditorCommand.PreviewDataSetSchema,
+            string.Equals(Path.GetExtension(_filePath()), ".xsd", StringComparison.OrdinalIgnoreCase));
         Set(EditorCommand.ExplainWithAssistant, hasSelection);
         Set(EditorCommand.ExtractVariable, hasSelection);
         Set(EditorCommand.ExtractConstant, hasSelection);
