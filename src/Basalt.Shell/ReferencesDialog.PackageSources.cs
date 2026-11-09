@@ -88,6 +88,7 @@ public sealed partial class ReferencesDialog
         _packageVersion.Text = "";
         _packageSearchMessage.Text = "";
         _packageSearchButton.IsEnabled = HasPackageSource;
+        UpdateLoadVersionsEnabled();
     }
 
     private CatalogLease AcquirePackageCatalog()
@@ -101,6 +102,7 @@ public sealed partial class ReferencesDialog
     private void DisposePackageSources()
     {
         _packageSourcesClosed = true;
+        UpdateLoadVersionsEnabled();
         _sourceGeneration++;
         _sourceCancellation?.Cancel();
         _sourceCatalog?.Retire();

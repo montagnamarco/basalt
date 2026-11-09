@@ -85,7 +85,13 @@ public sealed class ReferencesPackageBrowserLayoutTests : IDisposable
 
         var addRaster = Raster.Of(dialog);
         var addBounds = Raster.BoundsIn(addButton, dialog);
+        var loadVersions = dialog.GetVisualDescendants().OfType<Button>()
+            .Single(button => Equals(button.Content, Localizer.Get(StringKeys.ReferencesPackageLoadVersions)));
+        var loadBounds = Raster.BoundsIn(loadVersions, dialog);
+        Assert.Equal(Localizer.Get(StringKeys.ReferencesPackageLoadVersions), AutomationProperties.GetName(loadVersions));
         var scrollBounds = Raster.BoundsIn(dialog.PackageScrollViewerForTests, dialog);
+        Assert.True(loadBounds.Width > 0 && loadBounds.Height > 0 && IsInside(loadBounds, scrollBounds));
+        Assert.True(addRaster.BestContrastAgainst(loadBounds, Colors.White) > 1.05);
         Assert.True(addBounds.Width > 0 && addBounds.Height > 0,
             $"The Add action is not laid out: {addBounds}.");
         Assert.True(IsInside(addBounds, scrollBounds),

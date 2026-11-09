@@ -71,8 +71,11 @@ public sealed partial class ReferencesDialog
         _packageVersion.IsEnabled = !_centralPackageManagement;
         _packageVersionSelector.SelectionChanged += (_, _) =>
         {
-            if (_packageVersionSelector.SelectedItem is string version)
-                _packageVersion.Text = version;
+            if (_packageVersionSelector.SelectedItem is not string version)
+                return;
+            _applyingVersionSelection = true;
+            try { _packageVersion.Text = version; }
+            finally { _applyingVersionSelection = false; }
         };
 
         _packageSearchMessage.Text = Localizer.Get(StringKeys.ReferencesPackageBrowse);
@@ -140,7 +143,7 @@ public sealed partial class ReferencesDialog
                 _includePrerelease,
                 _packageSearchResults,
                 _loadMorePackages,
-                _packageVersionSelector,
+                BuildPackageVersionRow(),
                 _packageSearchMessage,
                 entryRow
             }
@@ -160,6 +163,7 @@ public sealed partial class ReferencesDialog
         if (_packages.SelectedItem is not ProjectReferenceEditor.PackageEntry package)
             return;
 
+        _preserveEnteredVersion = true;
         CancelVersionRequest();
         _versionGeneration++;
         _packageVersionSelector.ItemsSource = null;
@@ -176,7 +180,9 @@ public sealed partial class ReferencesDialog
         _searchGeneration++;
         _versionGeneration++;
         _packageVersionSelector.ItemsSource = null;
-        _packageVersion.Text = "";
+        if (!_preserveEnteredVersion)
+            _packageVersion.Text = "";
+        UpdateLoadVersionsEnabled();
 
         if (!_hasSearchedPackages)
             return;
@@ -307,36 +313,41 @@ public sealed partial class ReferencesDialog
 
     private async Task LoadPackageVersionsAsync(NuGetPackageSearchResult package)
     {
+        _preserveEnteredVersion = false;
         CancelVersionRequest();
-        var generation = ++_versionGeneration;
+        _versionGeneration++;
         _packageVersionSelector.ItemsSource = null;
         _packageVersion.Text = "";
         _packageId.Text = package.Id;
-
         if (_centralPackageManagement)
             return;
+        await FetchPackageVersionsAsync(package.Id, selectFirst: true);
+    }
 
+    private async Task FetchPackageVersionsAsync(string packageId, bool selectFirst)
+    {
+        CancelVersionRequest();
+        var generation = ++_versionGeneration;
+        _packageVersionSelector.ItemsSource = null;
+        _packageSearchMessage.Text = "";
         var cancellation = new CancellationTokenSource();
         _versionCancellation = cancellation;
-        var initialPackageId = package.Id;
+        UpdateLoadVersionsEnabled();
+        var initialPackageId = _packageId.Text;
         var initialVersionText = _packageVersion.Text;
+        var includePrerelease = _includePrerelease.IsChecked == true;
+        bool IsCurrent() => generation == _versionGeneration && !cancellation.IsCancellationRequested
+            && string.Equals(_packageId.Text, initialPackageId, StringComparison.Ordinal)
+            && string.Equals(_packageVersion.Text, initialVersionText, StringComparison.Ordinal)
+            && (_includePrerelease.IsChecked == true) == includePrerelease;
 
         try
         {
             using var lease = AcquirePackageCatalog();
-            var versions = await lease.Catalog.GetVersionsAsync(
-                package.Id,
-                _includePrerelease.IsChecked == true,
-                cancellation.Token);
-
-            if (generation != _versionGeneration
-                || cancellation.IsCancellationRequested
-                || !string.Equals(_packageId.Text, initialPackageId, StringComparison.Ordinal)
-                || !string.Equals(_packageVersion.Text, initialVersionText, StringComparison.Ordinal))
-                return;
-
+            var versions = await lease.Catalog.GetVersionsAsync(packageId, includePrerelease, cancellation.Token);
+            if (!IsCurrent()) return;
             _packageVersionSelector.ItemsSource = versions;
-            if (versions.Count > 0)
+            if (selectFirst && versions.Count > 0)
                 _packageVersionSelector.SelectedIndex = 0;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -344,7 +355,7 @@ public sealed partial class ReferencesDialog
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            if (generation == _versionGeneration && !cancellation.IsCancellationRequested)
+            if (IsCurrent())
                 _packageSearchMessage.Text = Localizer.Get(StringKeys.ReferencesPackageSourceRequestFailed);
         }
         finally
@@ -352,6 +363,7 @@ public sealed partial class ReferencesDialog
             if (ReferenceEquals(_versionCancellation, cancellation))
                 _versionCancellation = null;
             cancellation.Dispose();
+            UpdateLoadVersionsEnabled();
         }
     }
 
@@ -438,6 +450,7 @@ public sealed partial class ReferencesDialog
         _versionCancellation?.Cancel();
         _versionCancellation?.Dispose();
         _versionCancellation = null;
+        UpdateLoadVersionsEnabled();
     }
 
     private void DisposePackageBrowser()
@@ -448,6 +461,8 @@ public sealed partial class ReferencesDialog
         CancelVersionRequest();
         DisposePackageSources();
     }
+
+    internal string? PackageSearchMessageForTests => _packageSearchMessage.Text;
 
     internal Button PackageSearchButtonForTests => _packageSearchButton;
 

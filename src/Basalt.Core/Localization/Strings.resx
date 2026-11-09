@@ -1748,4 +1748,5 @@
   <data name="SettingsDesigner_RefreshRequired" xml:space="preserve"><value>The generated settings class was updated, but the editor project could not be refreshed. Reload the project before continuing.</value></data>
   <data name="SettingsOutput_PartialFailure" xml:space="preserve"><value>Settings outputs could not all be updated or safely restored. Inspect the generated settings class and App.config, then reload the project before continuing.</value></data>
   <data name="References_PackageEditAmbiguous" xml:space="preserve"><value>This package reference cannot be edited safely here. Check its conditions, version metadata and layout in the project file.</value></data>
+  <data name="References_PackageLoadVersions" xml:space="preserve"><value>Load versions</value></data>
 </root>
