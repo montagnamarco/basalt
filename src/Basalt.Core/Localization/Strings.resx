@@ -1749,4 +1749,28 @@
   <data name="SettingsOutput_PartialFailure" xml:space="preserve"><value>Settings outputs could not all be updated or safely restored. Inspect the generated settings class and App.config, then reload the project before continuing.</value></data>
   <data name="References_PackageEditAmbiguous" xml:space="preserve"><value>This package reference cannot be edited safely here. Check its conditions, version metadata and layout in the project file.</value></data>
   <data name="References_PackageLoadVersions" xml:space="preserve"><value>Load versions</value></data>
+  <data name="References_RestoredDependencies" xml:space="preserve"><value>Restored dependencies...</value></data>
+  <data name="RestoredDependencies_Title" xml:space="preserve"><value>Restored package dependencies</value></data>
+  <data name="RestoredDependencies_SnapshotNote" xml:space="preserve"><value>Default snapshot from the last restore: obj/project.assets.json. It can differ from the current project.</value></data>
+  <data name="RestoredDependencies_Target" xml:space="preserve"><value>Target</value></data>
+  <data name="RestoredDependencies_Refresh" xml:space="preserve"><value>Refresh snapshot</value></data>
+  <data name="RestoredDependencies_Loading" xml:space="preserve"><value>Loading the restore snapshot...</value></data>
+  <data name="RestoredDependencies_Missing" xml:space="preserve"><value>No snapshot was found at the default restore location.</value></data>
+  <data name="RestoredDependencies_Unsupported" xml:space="preserve"><value>This restore snapshot format or size is not supported.</value></data>
+  <data name="RestoredDependencies_NotOwned" xml:space="preserve"><value>The restore snapshot belongs to a different project.</value></data>
+  <data name="RestoredDependencies_Unreadable" xml:space="preserve"><value>The restore snapshot could not be read.</value></data>
+  <data name="RestoredDependencies_Package" xml:space="preserve"><value>Package</value></data>
+  <data name="RestoredDependencies_Version" xml:space="preserve"><value>Restored version</value></data>
+  <data name="RestoredDependencies_Kind" xml:space="preserve"><value>Dependency kind</value></data>
+  <data name="RestoredDependencies_Direct" xml:space="preserve"><value>Direct</value></data>
+  <data name="RestoredDependencies_Transitive" xml:space="preserve"><value>Transitive</value></data>
+  <data name="RestoredDependencies_Implicit" xml:space="preserve"><value>Implicit</value></data>
+  <data name="RestoredDependencies_Unknown" xml:space="preserve"><value>Not classified</value></data>
+  <data name="RestoredDependencies_PackageCount" xml:space="preserve"><value>Restored packages: {0}</value></data>
+  <data name="RestoredDependencies_None" xml:space="preserve"><value>No restored packages are listed.</value></data>
+  <data name="RestoredDependencies_DependencyList" xml:space="preserve"><value>Dependencies of the selected package</value></data>
+  <data name="RestoredDependencies_DependencySummary" xml:space="preserve"><value>{0} — {1} (requested {2})</value></data>
+  <data name="RestoredDependencies_UnresolvedDependency" xml:space="preserve"><value>not listed in this target</value></data>
+  <data name="RestoredDependencies_NoDependencies" xml:space="preserve"><value>No package dependencies are listed for this package.</value></data>
+  <data name="RestoredDependencies_PackageSummary" xml:space="preserve"><value>Package {0}, version {1}, {2}</value></data>
 </root>

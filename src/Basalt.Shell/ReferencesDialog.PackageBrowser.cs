@@ -137,6 +137,7 @@ public sealed partial class ReferencesDialog
             Children =
             {
                 _packages,
+                BuildRestoredDependenciesButton(),
                 _packageMessage,
                 BuildPackageSourceControls(),
                 searchRow,
