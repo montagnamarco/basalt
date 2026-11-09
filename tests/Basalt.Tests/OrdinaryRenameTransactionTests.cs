@@ -38,6 +38,242 @@ public sealed class OrdinaryRenameTransactionTests : IDisposable
         Environment.SetEnvironmentVariable("BASALT_SETTINGS", Path.Combine(_root, "settings.json"));
 
     [AvaloniaFact]
+    public async Task AnEditorAttachedWhileANewTargetIsAddedRecordsTheRealChange()
+    {
+        var path = Path.Combine(_root, "Target.vb");
+        const string original = "Public Class Original\nEnd Class";
+        const string updated = "Public Class Renamed\nEnd Class";
+        await File.WriteAllTextAsync(path, original);
+        using var host = new TestWindow();
+        var shell = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        var documents = new ObservableCollection<EditorDocumentViewModel>();
+        CodeEditor? editor = null;
+        documents.CollectionChanged += (_, args) =>
+        {
+            if (args.NewItems?[0] is EditorDocumentViewModel document)
+                editor = new CodeEditor(document, shell);
+        };
+        var preview = new RefactoringPreview("Rename", [new(path, original, updated)]);
+        var transaction = await EditorSmartTagTransaction.CaptureAsync(preview, documents);
+
+        await transaction.ApplyAsync();
+
+        Assert.NotNull(editor);
+        var target = Assert.Single(documents);
+        Assert.Equal(updated, target.Text);
+        Assert.True(editor.DocumentForTests.UndoStack.CanUndo);
+        editor.DocumentForTests.UndoStack.Undo();
+        Assert.Equal(original, target.Text);
+        Assert.False(target.IsModified);
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+    }
+
+    [AvaloniaFact]
+    public async Task ExistingEditorKeepsItsEarlierHistoryAfterARefactoring()
+    {
+        var path = Path.Combine(_root, "Existing.vb");
+        const string original = "Public Class Original\nEnd Class";
+        const string earlierEdit = "' Earlier edit\n" + original;
+        const string updated = "' Earlier edit\nPublic Class Renamed\nEnd Class";
+        await File.WriteAllTextAsync(path, original);
+        using var host = new TestWindow();
+        var shell = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        var document = new EditorDocumentViewModel(path, original);
+        var editor = new CodeEditor(document, shell);
+        editor.DocumentForTests.Insert(0, "' Earlier edit\n");
+        Assert.Equal(earlierEdit, document.Text);
+        var documents = new ObservableCollection<EditorDocumentViewModel> { document };
+        var preview = new RefactoringPreview("Rename", [new(path, earlierEdit, updated)]);
+        var transaction = await EditorSmartTagTransaction.CaptureAsync(preview, documents);
+
+        await transaction.ApplyAsync();
+        editor.DocumentForTests.UndoStack.Undo();
+        Assert.Equal(earlierEdit, document.Text);
+        editor.DocumentForTests.UndoStack.Undo();
+        Assert.Equal(original, document.Text);
+        Assert.False(document.IsModified);
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("edit")]
+    [InlineData("mark-saved")]
+    [InlineData("save")]
+    [InlineData("retarget")]
+    public async Task InterveningDocumentChangesInvalidateTheInitialHistory(string action)
+    {
+        var path = Path.Combine(_root, "Target.vb");
+        await File.WriteAllTextAsync(path, "before");
+        var document = new EditorDocumentViewModel(path, "before");
+        document.StageInitialHistory("before", "after");
+        document.Text = "after";
+        document.ConfirmInitialHistory();
+
+        switch (action)
+        {
+            case "edit":
+                document.Text = "later";
+                document.Text = "after";
+                break;
+            case "mark-saved":
+                document.MarkSaved();
+                break;
+            case "save":
+                await document.SaveAsync();
+                break;
+            case "retarget":
+                document.Retarget(Path.Combine(_root, "Moved.vb"));
+                break;
+        }
+
+        Assert.Null(document.TakeInitialHistory());
+    }
+
+    [AvaloniaFact]
+    public async Task AFailedTransactionInvalidatesTheHistoryOfARetainedNewDocument()
+    {
+        var path = Path.Combine(_root, "Target.vb");
+        await File.WriteAllTextAsync(path, "before");
+        var documents = new ObservableCollection<EditorDocumentViewModel>();
+        EditorDocumentViewModel? retained = null;
+        documents.CollectionChanged += (_, args) =>
+        {
+            if (args.NewItems?[0] is not EditorDocumentViewModel document) return;
+
+            retained = document;
+            document.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(EditorDocumentViewModel.Text) && document.Text == "after")
+                    document.Text = "later";
+            };
+        };
+        var preview = new RefactoringPreview("Rename", [new(path, "before", "after")]);
+        var transaction = await EditorSmartTagTransaction.CaptureAsync(preview, documents);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.ApplyAsync());
+
+        Assert.NotNull(retained);
+        Assert.Contains(retained, documents);
+        Assert.Equal("later", retained.Text);
+        using var host = new TestWindow();
+        var shell = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        var editor = new CodeEditor(retained, shell);
+        Assert.False(editor.DocumentForTests.UndoStack.CanUndo);
+        Assert.Equal("before", await File.ReadAllTextAsync(path));
+    }
+
+    [AvaloniaFact]
+    public async Task RollbackInvalidatesASeedEvenWhenAnObserverRemovesTheNewDocument()
+    {
+        var path = Path.Combine(_root, "Removed.vb");
+        await File.WriteAllTextAsync(path, "before");
+        var documents = new ObservableCollection<EditorDocumentViewModel>();
+        EditorDocumentViewModel? removed = null;
+        documents.CollectionChanged += (_, args) =>
+        {
+            if (args.NewItems?[0] is not EditorDocumentViewModel document) return;
+
+            removed = document;
+            document.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(EditorDocumentViewModel.Text) && document.Text == "after")
+                    documents.Remove(document);
+            };
+        };
+        var preview = new RefactoringPreview("Rename", [new(path, "before", "after")]);
+        var transaction = await EditorSmartTagTransaction.CaptureAsync(preview, documents);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.ApplyAsync());
+
+        Assert.NotNull(removed);
+        Assert.Equal("after", removed.Text);
+        removed.ConfirmInitialHistory();
+        Assert.Null(removed.TakeInitialHistory());
+        Assert.Equal("before", await File.ReadAllTextAsync(path));
+    }
+
+    [AvaloniaFact]
+    public async Task AnEditorAttachedDuringAFailedChangeDoesNotGainRejectedHistory()
+    {
+        var path = Path.Combine(_root, "Target.vb");
+        await File.WriteAllTextAsync(path, "before");
+        using var host = new TestWindow();
+        var shell = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        var documents = new ObservableCollection<EditorDocumentViewModel>();
+        CodeEditor? editor = null;
+        EditorDocumentViewModel? target = null;
+        documents.CollectionChanged += (_, args) =>
+        {
+            if (args.NewItems?[0] is not EditorDocumentViewModel document) return;
+
+            target = document;
+            document.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName != nameof(EditorDocumentViewModel.Text) || document.Text != "after") return;
+                if (editor is not null) return;
+
+                editor = new CodeEditor(document, shell);
+                document.Text = "later";
+            };
+        };
+        var preview = new RefactoringPreview("Rename", [new(path, "before", "after")]);
+        var transaction = await EditorSmartTagTransaction.CaptureAsync(preview, documents);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.ApplyAsync());
+
+        Assert.NotNull(editor);
+        Assert.NotNull(target);
+        Assert.Equal("later", target.Text);
+        editor.DocumentForTests.UndoStack.Undo();
+        Assert.Equal("after", target.Text);
+        Assert.False(editor.DocumentForTests.UndoStack.CanUndo);
+        Assert.Equal("before", await File.ReadAllTextAsync(path));
+    }
+
+    [AvaloniaFact]
+    public async Task APreviouslyClosedRenameTargetKeepsItsNativeUndoAndRedo()
+    {
+        var (solution, declarationPath, consumerPath) = WriteSolution();
+        using var host = new TestWindow();
+        var shell = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        await shell.OpenSolutionAsync(solution);
+        await shell.OpenFileAsync(declarationPath);
+        await host.SettleAsync();
+        var declaration = Assert.Single(shell.OpenDocuments, document => document.FilePath == declarationPath);
+        Assert.DoesNotContain(shell.OpenDocuments, document => document.FilePath == consumerPath);
+
+        var (pending, preview) = await StartRenameAsync(host, declaration);
+        try
+        {
+            Accept(preview);
+            await pending.WaitAsync(TimeSpan.FromSeconds(30));
+            await shell.OpenFileAsync(consumerPath);
+            await host.SettleAsync();
+            var consumer = Assert.Single(shell.OpenDocuments, document => document.FilePath == consumerPath);
+            var renamedText = ConsumerSource.Replace("target.Price()", "target.UpdatedPrice()", StringComparison.Ordinal);
+            Assert.Equal(renamedText, consumer.Text);
+            Assert.True(consumer.IsModified);
+            var editor = host.Window.CurrentEditorForTests();
+            Assert.NotNull(editor);
+            Assert.True(editor.CanUndo);
+
+            editor.Undo();
+            Assert.Equal(ConsumerSource, consumer.Text);
+            Assert.False(consumer.IsModified);
+            Assert.Equal(ConsumerSource, await File.ReadAllTextAsync(consumerPath));
+            editor.Redo();
+            Assert.Equal(renamedText, consumer.Text);
+            Assert.True(consumer.IsModified);
+            Assert.Equal(ConsumerSource, await File.ReadAllTextAsync(consumerPath));
+        }
+        finally
+        {
+            if (preview.IsVisible)
+                preview.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task RenamePreviewUsesUnsavedNonActiveBufferAndAppliesWithoutSaving()
     {
         var (solution, declarationPath, consumerPath) = WriteSolution();

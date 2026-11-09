@@ -67,7 +67,7 @@ public sealed partial class CodeEditor : UserControl
 
         _editor = new TextEditor
         {
-            Document = new TextDocument(document.Text),
+            Document = CreateInitialTextDocument(document),
             IsReadOnly = document.IsReadOnly,
             FontFamily = new FontFamily("Menlo,Consolas,DejaVu Sans Mono,monospace"),
             FontSize = 13,

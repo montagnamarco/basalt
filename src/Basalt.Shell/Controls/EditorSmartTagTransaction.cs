@@ -94,11 +94,17 @@ internal sealed class EditorSmartTagTransaction
                 applied.Add((snapshot, document, snapshot.Document is null));
                 if (snapshot.Document is null)
                 {
+                    document.StageInitialHistory(snapshot.Change.OriginalText, snapshot.Change.NewText);
                     _documents.Add(document);
                 }
 
                 document.Text = snapshot.Change.NewText;
                 ValidateBuffers(applied);
+            }
+
+            foreach (var (_, document, created) in applied)
+            {
+                if (created) document.ConfirmInitialHistory();
             }
         }
         catch (Exception failure)
@@ -106,6 +112,8 @@ internal sealed class EditorSmartTagTransaction
             var rollbackFailures = new List<Exception>();
             foreach (var (snapshot, document, created) in applied.AsEnumerable().Reverse())
             {
+                if (created) document.InvalidateInitialHistory();
+
                 // An observer can make another edit while notified. Never roll
                 // that newer edit back just because this transaction failed.
                 if (!IsCapturedDocument(snapshot, document)

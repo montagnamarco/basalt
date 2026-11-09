@@ -34,6 +34,7 @@ public sealed partial class EditorDocumentViewModel : ObservableObject
     /// </summary>
     internal void Retarget(string newFilePath)
     {
+        InvalidateInitialHistory();
         FilePath = newFilePath;
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(FileName));
@@ -62,12 +63,11 @@ public sealed partial class EditorDocumentViewModel : ObservableObject
     /// <summary>
     /// Records that the text on disk now matches this document.
     ///
-    /// Used after a refactoring writes the file: without it the tab shows a
-    /// change the user did not make and did not need to save.
+    /// Updates the dirty-state baseline after the current text has been saved.
     /// </summary>
     public void MarkSaved()
     {
-        OriginalText = Text;
+        SetSavedBaseline(Text);
         IsModified = false;
     }
 
@@ -98,6 +98,7 @@ public sealed partial class EditorDocumentViewModel : ObservableObject
 
     partial void OnTextChanged(string value)
     {
+        ObserveInitialHistoryText(value);
         if (IsReadOnly && value != OriginalText)
         {
             Text = OriginalText;
@@ -142,7 +143,7 @@ public sealed partial class EditorDocumentViewModel : ObservableObject
             }
         }
 
-        OriginalText = text;
+        SetSavedBaseline(text);
         IsModified = !string.Equals(Text, text, StringComparison.Ordinal);
         Saved?.Invoke(this, EventArgs.Empty);
     }
