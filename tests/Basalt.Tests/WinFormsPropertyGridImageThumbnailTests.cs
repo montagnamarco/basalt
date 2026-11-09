@@ -121,6 +121,65 @@ public sealed class WinFormsPropertyGridImageThumbnailTests
         }
     }
 
+    [AvaloniaFact]
+    public void ReattachingTheSamePropertyGridRestoresTheThumbnailWithoutUsingDisposedBitmap()
+    {
+        using var pictureBox = new Forms.PictureBox();
+        using var bitmap = new Drawing.Bitmap(40, 40);
+        using (var graphics = Drawing.Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Drawing.Color.Blue);
+        }
+        pictureBox.Image = bitmap;
+        var panel = new WinFormsPropertyPanel();
+        panel.Show(pictureBox);
+        var window = new Window { Content = panel, Width = 400, Height = 400 };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var row = FindImageRow(panel);
+            row.BringIntoView();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var thumbnail = Assert.Single(row.GetVisualDescendants().OfType<Image>(),
+                image => image.Name == "PropertyGridThumbnail");
+            var original = Assert.IsType<Bitmap>(thumbnail.Source);
+
+            window.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(thumbnail.Source);
+            Assert.Throws<ObjectDisposedException>(() => original.PixelSize);
+            thumbnail.InvalidateMeasure();
+            thumbnail.Measure(new Size(16, 16));
+
+            window.Content = panel;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            row.BringIntoView();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            var reattached = Assert.Single(row.GetVisualDescendants().OfType<Image>(),
+                image => image.Name == "PropertyGridThumbnail");
+            Assert.Same(thumbnail, reattached);
+            var replacement = Assert.IsType<Bitmap>(reattached.Source);
+            Assert.NotSame(original, replacement);
+            var point = reattached.TranslatePoint(new Point(8, 8), window)!.Value;
+            var pixel = ReadPixel(window, point);
+            Assert.True(pixel.Blue > 150 && pixel.Red < 80 && pixel.Green < 80,
+                $"The reattached preview should remain blue; RGB={pixel.Red},{pixel.Green},{pixel.Blue}.");
+            window.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(reattached.Source);
+            Assert.Throws<ObjectDisposedException>(() => replacement.PixelSize);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static Border FindImageRow(WinFormsPropertyPanel panel) =>
         Assert.Single(panel.GetVisualDescendants().OfType<Border>(), row => row.Name == "PropertyGridRow"
             && row.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "Image"));

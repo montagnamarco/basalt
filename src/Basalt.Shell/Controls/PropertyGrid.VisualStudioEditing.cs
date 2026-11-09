@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Basalt.Core.Localization;
 using Basalt.Designer;
@@ -134,33 +133,7 @@ public sealed partial class PropertyGrid
     {
         if (property.ImageThumbnail is not { Length: > 0 } bytes) return editor;
 
-        Bitmap bitmap;
-        try
-        {
-            using var stream = new MemoryStream(bytes);
-            bitmap = new Bitmap(stream);
-        }
-        catch (Exception)
-        {
-            // The bytes came from the component's own picture; an undecodable
-            // one still has a value and an editor, just no preview beside them.
-            return editor;
-        }
-
-        var thumbnail = new Image
-        {
-            Name = "PropertyGridThumbnail",
-            Source = bitmap,
-            Width = 16,
-            Height = 16,
-            Stretch = Stretch.Uniform,
-            Margin = new Thickness(2, 0, 2, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-
-        // The grid rebuilds its rows after every edit: the decoded bitmap goes
-        // with the row instead of waiting for a finalizer.
-        thumbnail.DetachedFromVisualTree += (_, _) => bitmap.Dispose();
+        var thumbnail = new PropertyGridImageThumbnail(bytes);
 
         var row = new Grid
         {
