@@ -74,41 +74,121 @@ public static class VbExpressionTranslator
         _ => false
     };
 
+    internal enum NumericLocalKind { Boolean, Numeric }
+
+    internal sealed record NumericLocalBinding(string Name, NumericLocalKind Kind);
+
+    internal sealed record PreparedExpression(string Text, ExpressionSyntax? Syntax, bool Refused,
+        IReadOnlyList<string> RequiredLocals);
+
+    private const string NumericCastAnnotation = "BasaltNumericCast";
+
     /// <summary>The C# readings, likeliest first; empty when runtime type semantics cannot be preserved.</summary>
-    public static IReadOnlyList<string> Candidates(string expression)
+    public static IReadOnlyList<string> Candidates(string expression) =>
+        Candidates(Prepare(expression), new Dictionary<string, NumericLocalBinding>(StringComparer.OrdinalIgnoreCase));
+
+    internal static PreparedExpression Prepare(string expression)
     {
         var text = expression.Trim();
-
-        if (text.Length == 0) return [];
+        if (text.Length == 0) return new PreparedExpression(text, null, true, []);
 
         var syntax = SyntaxFactory.ParseExpression(text);
+        var numericCasts = syntax.DescendantNodesAndSelf()
+            .OfType<PredefinedCastExpressionSyntax>()
+            .Where(cast => IsNumericCast(cast.Keyword.Kind()))
+            .ToArray();
+        if (syntax.ContainsDiagnostics || syntax.FullSpan.Length != text.Length)
+            return new PreparedExpression(text, null, numericCasts.Length > 0, []);
 
-        // A partial parse ("a = = b", "i == 4") is not the user's VB: what they typed goes to the evaluator as it is.
-        if (syntax.ContainsDiagnostics || syntax.FullSpan.Length != text.Length) return [text];
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cast in numericCasts)
+        {
+            var operand = Unwrap(cast.Expression);
+            if (operand is IdentifierNameSyntax name)
+            {
+                names.Add(name.Identifier.ValueText);
+                continue;
+            }
 
-        // The adapter has no runtime casts or type tests. Passing these through can call a method
-        // with the same name, and stripping a cast silently accepts an incompatible runtime value.
+            if (!IsSupportedNumericLiteral(operand))
+                return new PreparedExpression(text, syntax, true, []);
+        }
+
+        return new PreparedExpression(text, syntax, false, names.ToArray());
+    }
+
+    internal static IReadOnlyList<string> Candidates(PreparedExpression prepared,
+        IReadOnlyDictionary<string, NumericLocalBinding> locals)
+    {
+        if (prepared.Refused) return [];
+        if (prepared.Syntax is null) return [prepared.Text];
+
+        var syntax = prepared.Syntax;
         if (syntax.DescendantNodesAndSelf().Any(node => node is
             DirectCastExpressionSyntax or TryCastExpressionSyntax or CTypeExpressionSyntax
             or TypeOfExpressionSyntax)) return [];
 
+        var numericCasts = syntax.DescendantNodesAndSelf()
+            .OfType<PredefinedCastExpressionSyntax>()
+            .Where(cast => IsNumericCast(cast.Keyword.Kind()))
+            .ToArray();
+        foreach (var cast in numericCasts)
+        {
+            if (Unwrap(cast.Expression) is IdentifierNameSyntax name
+                && !locals.ContainsKey(name.Identifier.ValueText)) return [];
+        }
+
+        syntax = syntax.ReplaceNodes(numericCasts, (original, rewritten) =>
+        {
+            if (Unwrap(original.Expression) is not IdentifierNameSyntax name)
+                return rewritten;
+
+            var binding = locals[name.Identifier.ValueText];
+            return rewritten.WithAdditionalAnnotations(new SyntaxAnnotation(
+                NumericCastAnnotation, $"{binding.Kind}:{binding.Name}"));
+        });
+
         try
         {
-            // Readings that run nothing first: once one that calls something has been refused, no other is sent
-            // (it may have run the call already), so every harmless reading must have had its turn.
             var candidates = Translate(syntax)
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(Calls)
                 .Take(MaxCandidates)
                 .ToList();
 
-            return candidates.Count == 0 ? [text] : candidates;
+            return candidates.Count == 0 ? [prepared.Text] : candidates;
         }
         catch (UnsupportedSyntaxException)
         {
-            return [text];
+            return numericCasts.Length > 0 ? [] : [prepared.Text];
         }
     }
+
+    private static ExpressionSyntax Unwrap(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+            expression = parenthesized.Expression;
+
+        return expression;
+    }
+
+    private static bool IsSupportedNumericLiteral(ExpressionSyntax expression)
+    {
+        var hasSign = expression is UnaryExpressionSyntax unary
+            && unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression;
+        if (hasSign)
+            expression = Unwrap(((UnaryExpressionSyntax)expression).Operand);
+
+        return expression is LiteralExpressionSyntax literal
+            && (!hasSign && (literal.Token.IsKind(SyntaxKind.TrueKeyword) || literal.Token.IsKind(SyntaxKind.FalseKeyword))
+                || literal.Token.Value is byte or sbyte or short or ushort or int or uint or long or ulong
+                    or float or double or decimal);
+    }
+
+    private static bool IsNumericCast(SyntaxKind kind) => kind is
+        SyntaxKind.CIntKeyword or SyntaxKind.CLngKeyword or SyntaxKind.CShortKeyword or SyntaxKind.CByteKeyword
+        or SyntaxKind.CSByteKeyword or SyntaxKind.CUIntKeyword or SyntaxKind.CULngKeyword or SyntaxKind.CUShortKeyword
+        or SyntaxKind.CDblKeyword or SyntaxKind.CSngKeyword or SyntaxKind.CDecKeyword;
 
     private sealed class UnsupportedSyntaxException : Exception;
 
@@ -139,8 +219,10 @@ public static class VbExpressionTranslator
     {
         var name = identifier.ValueText;
 
-        return CSharpKeywords.Contains(name) ? "@" + name : name;
+        return EscapeIdentifier(name);
     }
+
+    private static string EscapeIdentifier(string name) => CSharpKeywords.Contains(name) ? "@" + name : name;
 
     /// <summary>C#'s reserved words: a VB variable may be called "string" or "base"; C# needs "@string".</summary>
     private static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)
@@ -384,14 +466,11 @@ public static class VbExpressionTranslator
 
     private static List<string> PredefinedCast(PredefinedCastExpressionSyntax cast)
     {
-        // VB turns True into -1, System.Convert into 1: a Boolean literal is written as VB's number. A Boolean
-        // variable cannot be told from the syntax, which is the one difference left.
-        if (cast.Expression is LiteralExpressionSyntax { Token.RawKind: (int)SyntaxKind.TrueKeyword or (int)SyntaxKind.FalseKeyword } flag
-            && cast.Keyword.Kind() is not (SyntaxKind.CBoolKeyword or SyntaxKind.CStrKeyword or SyntaxKind.CObjKeyword))
+        var operandSyntax = Unwrap(cast.Expression);
+        if (IsNumericCast(cast.Keyword.Kind())
+            && operandSyntax is LiteralExpressionSyntax { Token.RawKind: (int)SyntaxKind.TrueKeyword or (int)SyntaxKind.FalseKeyword } flag)
         {
             var isTrue = flag.Token.IsKind(SyntaxKind.TrueKeyword);
-
-            // True is all bits set: -1 where the type is signed, its largest value where it is not (CByte(True) is 255).
             var value = !isTrue ? "0" : cast.Keyword.Kind() switch
             {
                 SyntaxKind.CByteKeyword => "255",
@@ -404,7 +483,34 @@ public static class VbExpressionTranslator
             return [Conversion(cast.Keyword, value)];
         }
 
+        var binding = cast.GetAnnotations(NumericCastAnnotation).FirstOrDefault()?.Data;
+        if (binding is not null)
+        {
+            var separator = binding.IndexOf(':');
+            var kind = binding[..separator];
+            var operand = EscapeIdentifier(binding[(separator + 1)..]);
+            return [Conversion(cast.Keyword, kind == nameof(NumericLocalKind.Boolean)
+                ? BooleanNumericOperand(cast.Keyword.Kind(), operand)
+                : operand)];
+        }
+
         return [.. Translate(cast.Expression).Select(operand => Conversion(cast.Keyword, operand))];
+    }
+
+    private static string BooleanNumericOperand(SyntaxKind destination, string operand)
+    {
+        var maximum = destination switch
+        {
+            SyntaxKind.CByteKeyword => "255UL",
+            SyntaxKind.CUShortKeyword => "65535UL",
+            SyntaxKind.CUIntKeyword => "4294967295UL",
+            SyntaxKind.CULngKeyword => "18446744073709551615UL",
+            _ => null,
+        };
+
+        return maximum is null
+            ? $"-(System.Convert.ToInt32({operand}))"
+            : $"System.Convert.ToUInt64({operand}) * {maximum}";
     }
 
     /// <summary>CInt, CStr and the like, through System.Convert: the evaluator has no casts.</summary>

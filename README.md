@@ -638,6 +638,9 @@ adapter behaviour from unverified capabilities and platforms.
     these do not establish full VB semantics. Runtime casts (`DirectCast`,
     `TryCast`, `CType`) and `TypeOf` are refused because the adapter cannot
     preserve their semantics. LINQ and other forms remain limited or unverified; see the [measured capability table](docs/debugger-capabilities.md).
+    Numeric conversions require a numeric/Boolean literal or an unambiguous primitive local;
+    Boolean locals retain VB’s negative-one/all-bits-set convention. Unbound
+    numeric operands are refused.
     When the debugger refuses an expression it says so.
   - After an unhandled exception the program's exit code is reported as 0.
   - Direct breakpoint conditions share the watch expression parser and operator

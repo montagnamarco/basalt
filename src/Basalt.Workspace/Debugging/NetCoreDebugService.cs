@@ -751,7 +751,8 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     };
 
     /// <summary>A frame's locals as the user wrote them, an Async or Iterator method's included.</summary>
-    private static async Task<IReadOnlyList<VariableValue>> ReadLocalsAsync(IDapConnection client, int frameId, CancellationToken ct)
+    private static async Task<IReadOnlyList<VariableValue>> ReadLocalsAsync(
+        IDapConnection client, int frameId, CancellationToken ct, bool includeHoisted = true)
     {
 
         var scopes = await client.SendAsync("scopes", new JsonObject
@@ -772,7 +773,7 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
             values.AddRange(await ReadVariablesAsync(client, reference, ct).ConfigureAwait(false));
         }
 
-        return await UnhoistAsync(client, values, ct).ConfigureAwait(false);
+        return includeHoisted ? await UnhoistAsync(client, values, ct).ConfigureAwait(false) : values;
     }
 
     /// <summary>
@@ -1026,59 +1027,81 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
             || extension.Equals(".bas", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// What to send the evaluator for an expression typed in a frame: the C# readings of Visual Basic, likeliest
-    /// first, or the text as it is for any other language.
-    /// </summary>
-    private static IReadOnlyList<string> EvaluatorForms(string expression, string sourcePath)
-    {
-        if (!IsBasicSource(sourcePath)) return [expression];
-
-        var candidates = VbExpressionTranslator.Candidates(expression);
-
-        // Text the translator could not read is still Visual Basic: sent as it is, "n = x" would be a C#
-        // assignment in the Immediate window. The comparison translation turns its "=" into "==" first.
-        return candidates.Count == 1 && candidates[0] == expression.Trim()
-            ? [VbConditionTranslator.ToEvaluatorSyntax(expression.Trim())]
-            : candidates;
-    }
-
     public async Task<string?> EvaluateAsync(
         string expression, int frameIndex, CancellationToken ct = default)
     {
-        // Read once: several readings are sent in turn, and Stop clears the field between any two of them.
-        var client = _client;
+        var stop = CaptureExecutionStop();
+        if (stop is null) return null;
 
-        if (client is null || !IsPaused) return null;
-
-        var generation = Volatile.Read(ref _stopGeneration);
-
+        var client = stop.Client;
+        var gateHeld = false;
+        var dispatched = false;
+        CancellationTokenSource? lifetime = null;
+        CancellationTokenSource? preparation = null;
+        DebugStopContext? context = null;
+        var numericSessionId = Guid.Empty;
         try
         {
-            var frames = await ReadFramesAsync(client, ct).ConfigureAwait(false);
-            int? frameId = frameIndex >= 0 && frameIndex < frames.Count ? frames[frameIndex].Id : null;
-            var sourcePath = frameIndex >= 0 && frameIndex < frames.Count ? frames[frameIndex].SourcePath : "";
+            VbExpressionTranslator.PreparedExpression? prepared = null;
+            if (!IsPlainName(expression))
+                prepared = await Task.Run(() => VbExpressionTranslator.Prepare(expression), ct).ConfigureAwait(false);
 
-            // A frame whose id cannot be known: without one the adapter would answer for the top frame instead.
-            if (frameIndex >= 0 && frameIndex < frames.Count && frameId is null) return null;
+            if (prepared is { Refused: false, RequiredLocals.Count: > 0 })
+            {
+                lock (_stopStateGate)
+                {
+                    if (!IsCurrentExecutionStop(stop) || _currentThread != stop.ThreadId) return null;
+                    numericSessionId = _sessionId;
+                    lifetime = CancellationTokenSource.CreateLinkedTokenSource(_sessionLifetime.Token);
+                }
 
-            // A plain name is looked up among the frame's locals first: an Async or Iterator method keeps its
-            // locals in fields the evaluator cannot name ($VB$Local_n), and "Me" there would be the state machine.
+                lifetime.CancelAfter(NumericWatchTimeout);
+                preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
+            }
+
+            var frames = await ReadFramesAsync(client, preparation?.Token ?? ct).ConfigureAwait(false);
+            if (frameIndex < 0 || frameIndex >= frames.Count) return null;
+
+            var frameId = frames[frameIndex].Id;
+            var sourcePath = frames[frameIndex].SourcePath;
+            if (frameId is null) return null;
+
             if (frameId is { } localsFrame && IsPlainName(expression))
             {
                 var found = await FindLocalAsync(client, localsFrame, expression, IsBasicSource(sourcePath), ct).ConfigureAwait(false);
-
-                if (generation != Volatile.Read(ref _stopGeneration) || !IsPaused) return null;
+                if (!IsCurrentEvaluationStop(stop)) return null;
                 if (found.Found) return found.Value;
                 if (found.Ambiguous) return null;
             }
 
-            // The readings are tried in turn: the evaluator refuses the ones that do not fit the program
-            // ("numbers(1)" as a call when numbers is an array), and the first it accepts is the answer.
-            foreach (var form in EvaluatorForms(expression, sourcePath))
+            if (!IsCurrentEvaluationStop(stop)) return null;
+            if (!IsBasicSource(sourcePath))
             {
-                // Stepped, resumed or stopped elsewhere since the frames were read: the id names another place.
-                if (generation != Volatile.Read(ref _stopGeneration) || !IsPaused) return null;
+                preparation?.Dispose();
+                preparation = null;
+                lifetime?.Dispose();
+                lifetime = null;
+                prepared = null;
+            }
+            else if (prepared is { Refused: false, RequiredLocals.Count: > 0 })
+            {
+                lock (_stopStateGate)
+                {
+                    context = _currentStopContext;
+                    if (context is null || !IsCurrentAssignment(stop, context)) return null;
+                }
+
+                await _executionGate.WaitAsync(preparation!.Token).ConfigureAwait(false);
+                gateHeld = true;
+                if (!IsCurrentAssignment(stop, context)) return null;
+            }
+
+            var preparationToken = preparation?.Token ?? ct;
+            var forms = await EvaluatorFormsAsync(expression, sourcePath, client, frameId, preparationToken, prepared)
+                .ConfigureAwait(false);
+            foreach (var form in forms)
+            {
+                if (!IsCurrentEvaluationStop(stop)) return null;
 
                 var arguments = new JsonObject
                 {
@@ -1087,25 +1110,55 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
                 };
 
                 if (frameId is { } id) arguments["frameId"] = id;
+                if (BeforeWatchDispatchForTests is { } beforeDispatch)
+                    await beforeDispatch().WaitAsync(preparationToken).ConfigureAwait(false);
 
-                var response = await client.SendAsync("evaluate", arguments, ct).ConfigureAwait(false);
+                Task<JsonObject> pending;
+                lock (_stopStateGate)
+                {
+                    preparationToken.ThrowIfCancellationRequested();
+                    if (!IsCurrentExecutionStop(stop) || _currentThread != stop.ThreadId) return null;
+                    pending = client.SendAsync("evaluate", arguments, lifetime?.Token ?? ct);
+                    dispatched = true;
+                }
 
+                var response = await pending.ConfigureAwait(false);
+                dispatched = false;
+                if (gateHeld && response["success"]?.GetValue<bool>() != true && IsAdapterEvaluationTimeout(response))
+                {
+                    await StopTimedOutNumericWatchAsync(stop, numericSessionId).ConfigureAwait(false);
+                    return null;
+                }
+
+                if (!IsCurrentEvaluationStop(stop)) return null;
                 if (response["success"]?.GetValue<bool>() == true)
                 {
                     var result = response["body"]?["result"]?.GetValue<string>();
-
                     return result is not null && IsBasicSource(sourcePath) ? VbDisplay.Value(result) : result;
                 }
 
-                if (!WorthAnotherReading(form, response, mayRunCodeOnce: false)) return null;
+                if (!WorthAnotherReading(form, response, mayRunCodeOnce: gateHeld)) return null;
             }
 
             return null;
         }
-        catch (IOException)
+        catch (OperationCanceledException) when (lifetime?.IsCancellationRequested == true)
         {
-            // The session ended while the expression was being evaluated.
+            if (dispatched)
+                await StopTimedOutNumericWatchAsync(stop, numericSessionId).ConfigureAwait(false);
+
             return null;
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException
+            || exception is InvalidOperationException && SessionEnded(client))
+        {
+            return null;
+        }
+        finally
+        {
+            preparation?.Dispose();
+            lifetime?.Dispose();
+            if (gateHeld) _executionGate.Release();
         }
     }
 
@@ -1138,37 +1191,33 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
                 : null;
             if (frame?["id"] is null) return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateNoValue));
 
-            // The evaluator speaks C#: a value asked for in a Visual Basic file is tried in each of its C#
-            // readings, as a watch is.
             var sourcePath = SourcePathOf(frame);
-            string? firstRefusal = null;
+            var frameId = frame["id"]!.GetValue<int>();
+            if (await FrameIdShiftAsync(client, frames!, generation, ct).ConfigureAwait(false) is not { } shift)
+                return new ReplEvaluation(false, "");
 
-            foreach (var form in EvaluatorForms(text, sourcePath))
+            var effectiveFrameId = frameId + shift;
+            if (!IsCurrentAssignment(stop, context)) return StaleAssignment();
+
+            if (IsPlainName(text))
+            {
+                var local = await FindLocalAsync(client, effectiveFrameId, text, IsBasicSource(sourcePath), ct).ConfigureAwait(false);
+                if (!IsCurrentAssignment(stop, context)) return StaleAssignment();
+                if (local.Found || local.Ambiguous)
+                    return new ReplEvaluation(local.Found, local.Value ?? "");
+            }
+
+            var forms = await EvaluatorFormsAsync(text, sourcePath, client, effectiveFrameId, ct).ConfigureAwait(false);
+            if (!IsCurrentAssignment(stop, context)) return StaleAssignment();
+            string? firstRefusal = null;
+            foreach (var form in forms)
             {
                 var arguments = new JsonObject
                 {
                     ["expression"] = form,
-                    ["context"] = "repl"
+                    ["context"] = "repl",
+                    ["frameId"] = effectiveFrameId
                 };
-
-                if (frame?["id"]?.GetValue<int>() is { } frameId)
-                {
-                    // Unknown at an exception stop: the frame named nothing the adapter can be asked about.
-                    if (await FrameIdShiftAsync(client, frames!, generation, ct).ConfigureAwait(false) is not { } shift)
-                        return new ReplEvaluation(false, "");
-
-                    arguments["frameId"] = frameId + shift;
-
-                    // As for a watch: a plain name is a local first, hoisted or not.
-                    if (firstRefusal is null && IsPlainName(text)
-                        && await FindLocalAsync(client, frameId + shift, text, IsBasicSource(sourcePath), ct).ConfigureAwait(false) is { } local
-                        && (local.Found || local.Ambiguous))
-                    {
-                        return generation != Volatile.Read(ref _stopGeneration) || !IsPaused
-                            ? new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateStale))
-                            : new ReplEvaluation(local.Found, local.Value ?? "");
-                    }
-                }
 
                 // The frame id belongs to the stop it was read in. If the program
                 // ran on while the stack was fetched, the id names nothing (or
@@ -1481,12 +1530,13 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     /// </remarks>
     private static bool WorthAnotherReading(string form, JsonNode response, bool mayRunCodeOnce)
     {
-        var message = response["message"]?.GetValue<string>() ?? "";
-
-        if (message.Contains("timed out", StringComparison.OrdinalIgnoreCase)) return false;
+        if (IsAdapterEvaluationTimeout(response)) return false;
 
         return !mayRunCodeOnce || !VbExpressionTranslator.Calls(form);
     }
+
+    private static bool IsAdapterEvaluationTimeout(JsonNode response) =>
+        (response["message"]?.GetValue<string>() ?? "").Contains("timed out", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The value of a local by name, as shown: Visual Basic matches names whatever their case and calls "this"

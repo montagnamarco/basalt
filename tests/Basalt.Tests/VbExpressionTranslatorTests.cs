@@ -159,8 +159,31 @@ public class VbExpressionTranslatorTests
     public void ConvertsThroughSystemConvert()
     {
         Assert.Equal("System.Convert.ToString(total)", First("CStr(total)"));
-        Assert.Equal("System.Convert.ToInt32(price)", First("CInt(price)"));
-        Assert.Equal("System.Convert.ToDouble(total)", First("CDbl(total)"));
+        Assert.Empty(All("CInt(price)"));
+        Assert.Empty(All("CDbl(total)"));
+        Assert.Equal("System.Convert.ToInt32(12)", First("CInt(12)"));
+    }
+
+    [Fact]
+    public void NumericCastLocalsRequireKnownTypesAndBooleanUsesVisualBasicValues()
+    {
+        var locals = new Dictionary<string, VbExpressionTranslator.NumericLocalBinding>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["flag"] = new("flag", VbExpressionTranslator.NumericLocalKind.Boolean),
+            ["number"] = new("number", VbExpressionTranslator.NumericLocalKind.Numeric)
+        };
+
+        Assert.Equal(["System.Convert.ToInt32(-(System.Convert.ToInt32(flag)))"],
+            VbExpressionTranslator.Candidates(VbExpressionTranslator.Prepare("CInt(flag)"), locals));
+        Assert.Equal(["System.Convert.ToByte(System.Convert.ToUInt64(flag) * 255UL)"],
+            VbExpressionTranslator.Candidates(VbExpressionTranslator.Prepare("CByte(flag)"), locals));
+        Assert.Equal(["System.Convert.ToInt32(number)"],
+            VbExpressionTranslator.Candidates(VbExpressionTranslator.Prepare("CInt(number)"), locals));
+        Assert.Equal("System.Convert.ToInt32(-1)", First("CInt(((True)))"));
+        Assert.Equal("System.Convert.ToByte(0)", First("CByte((False))"));
+        Assert.Empty(All("CInt(holder.Flag)"));
+        Assert.Empty(All("CInt(Compute())"));
+        Assert.Empty(All("CInt(flag) + 1"));
     }
 
     [Fact]
