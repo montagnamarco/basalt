@@ -159,41 +159,6 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         SolutionChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public async Task UpdateDocumentAsync(string filePath, string text, CancellationToken ct = default)
-    {
-        var applied = false;
-
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_workspace is null) return;
-
-            var documentId = FindDocumentId(filePath);
-            if (documentId is null) return;
-
-            // Most callers send the editor's text again before asking a
-            // question, and it is almost always what the workspace already
-            // holds. Only a real change is worth telling anyone about.
-            var solution = Current!;
-            var current = await solution.GetDocument(documentId)!
-                .GetTextAsync(ct).ConfigureAwait(false);
-
-            var newText = SourceText.From(text);
-            if (current.ContentEquals(newText)) return;
-
-            // In memory only: see _edited for why this is never applied to
-            // the workspace.
-            _edited = solution.WithDocumentText(documentId, newText, PreservationMode.PreserveIdentity);
-            applied = true;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-
-        if (applied) DocumentTextChanged?.Invoke(this, EventArgs.Empty);
-    }
-
     /// <summary>
     /// Reopens the solution or project exactly as <see cref="OpenSolutionAsync"/>
     /// did, so Roslyn sees a rename, move or delete Solution Explorer just
@@ -2258,12 +2223,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     {
         if (_workspace is null) return null;
 
-        var full = Path.GetFullPath(filePath);
-        return Current!.Projects
-            .SelectMany(p => p.Documents)
-            .FirstOrDefault(d => d.FilePath is not null
-                                 && string.Equals(Path.GetFullPath(d.FilePath), full, PathComparison))
-            ?.Id;
+        return FindDocumentIds(Current!, filePath).FirstOrDefault();
     }
 
     /// <summary>On Windows and macOS paths are case-insensitive, on Linux they are not.</summary>
