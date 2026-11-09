@@ -125,7 +125,7 @@ public sealed class TextMateHighlighting : IDisposable
         if (!Handled.Contains(extension)) return null;
 
         var options = SharedOptions.Value;
-        var language = options.GetLanguageByExtension(extension);
+        var language = options.GetLanguageByExtension(extension == ".xsd" ? ".xml" : extension);
 
         return language is null ? null : options.GetScopeByLanguageId(language.Id);
     }
@@ -142,7 +142,7 @@ public sealed class TextMateHighlighting : IDisposable
         ".html", ".htm", ".xhtml",
         ".css", ".scss", ".less",
         ".js", ".mjs", ".cjs", ".ts",
-        ".json", ".xml",
+        ".json", ".xml", ".xsd",
         ".cshtml", ".razor", ".vbhtml",
 
         // C# is not a language Basalt supports any more, but a .cs file still

@@ -467,7 +467,7 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
             ".cshtml" or ".vbhtml" or ".razor" => NodeKind.RazorFile,
             ".cs" or ".vb" => NodeKind.SourceFile,
             ".csproj" or ".vbproj" or ".sln" or ".slnx" => NodeKind.Project,
-            ".json" or ".config" or ".xml" or ".editorconfig"
+            ".json" or ".config" or ".xml" or ".xsd" or ".editorconfig"
                 or ".props" or ".targets" or ".yml" or ".yaml" => NodeKind.ConfigFile,
             ".css" or ".js" or ".html" or ".htm" or ".scss" or ".map" => NodeKind.WebAsset,
             _ => NodeKind.Other

@@ -204,7 +204,7 @@ public sealed partial class CodeEditor : UserControl
             ".cshtml" or ".vbhtml" or ".razor" or ".html" or ".htm" => "HTML",
 
             ".axaml" or ".xaml" or ".csproj" or ".vbproj"
-                or ".xml" or ".props" or ".targets" or ".config" => "XML",
+                or ".xml" or ".xsd" or ".props" or ".targets" or ".config" => "XML",
 
             ".json" => "Json",
             ".css" or ".scss" => "CSS",

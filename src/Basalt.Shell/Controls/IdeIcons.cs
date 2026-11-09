@@ -218,7 +218,7 @@ public static class IdeIcons
             ".css" or ".scss" or ".less" => IconKind.StyleFile,
             ".js" or ".mjs" or ".ts" => IconKind.ScriptFile,
             ".json" => IconKind.JsonFile,
-            ".xml" or ".props" or ".targets" => IconKind.XmlFile,
+            ".xml" or ".xsd" or ".props" or ".targets" => IconKind.XmlFile,
             ".resx" => IconKind.ResourceFile,
             ".settings" => IconKind.SettingsFile,
             ".myapp" => IconKind.MyApplicationFile,
