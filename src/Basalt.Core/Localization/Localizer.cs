@@ -1214,6 +1214,8 @@ public static class StringKeys
     public const string EditorReopenedAs = "Editor_ReopenedAs";
     public const string RenameCaretOnNameFirst = "Rename_CaretOnNameFirst";
     public const string RenameNotWritten = "Rename_NotWritten";
+    public const string RenameChanged = "Rename_Changed";
+    public const string RenameUnsavedView = "Rename_UnsavedView";
     public const string TestNothingToRun = "Test_NothingToRun";
     public const string TestSelectSingleToDebug = "Test_SelectSingleToDebug";
     public const string TestDebugging = "Test_Debugging";

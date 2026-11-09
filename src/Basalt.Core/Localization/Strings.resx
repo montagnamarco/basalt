@@ -1153,6 +1153,8 @@
   <data name="Editor_TreatingAs" xml:space="preserve"><value>Treating this file as {0}. The syntax colours still follow the file extension.</value></data>
   <data name="Editor_ReopenedAs" xml:space="preserve"><value>Reopened as {0}.</value></data>
   <data name="Rename_CaretOnNameFirst" xml:space="preserve"><value>Put the caret on a name first.</value></data>
+  <data name="Rename_UnsavedView" xml:space="preserve"><value>Save the modified Visual Basic Razor views before renaming.</value></data>
+  <data name="Rename_Changed" xml:space="preserve"><value>The document or project changed. Start the rename again.</value></data>
   <data name="Rename_NotWritten" xml:space="preserve"><value>The change could not be written.</value></data>
   <data name="Test_NothingToRun" xml:space="preserve"><value>There is nothing to run.</value></data>
   <data name="Test_SelectSingleToDebug" xml:space="preserve"><value>Select a single test to debug.</value></data>

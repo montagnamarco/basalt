@@ -1666,15 +1666,18 @@ public partial class MainWindow : Window
     /// <summary>
     /// Renames the symbol under the caret, everywhere it is used.
     ///
-    /// The change is shown before it is made: a rename can touch a dozen
-    /// files, and undoing it afterwards means undoing each one.
+    /// The change is shown before it is made, and applied to validated editor
+    /// buffers without saving them. Each editor keeps its own undo history.
     /// </summary>
     private async Task RenameSymbolAsync()
     {
         if (CurrentEditor() is not { } editor) return;
         if (ActingDocument is not { } document) return;
 
-        var currentName = WordAt(editor.Text, editor.CaretOffset);
+        var renameOffset = editor.CaretOffset;
+        var originalText = document.Text;
+        var originalPath = document.FilePath;
+        var currentName = WordAt(editor.Text, renameOffset);
 
         if (currentName.Length == 0)
         {
@@ -1686,34 +1689,42 @@ public partial class MainWindow : Window
 
         if (newName is not { Length: > 0 } || newName == currentName) return;
 
-        // The workspace has the file as it was last saved; the editor may be
-        // ahead of it, and renaming from a stale copy would move the wrong
-        // text.
-        await ViewModel.SyncActiveDocumentAsync();
+        if (!ViewModel.OpenDocuments.Contains(document)
+            || document.FilePath != originalPath || document.Text != originalText)
+        {
+            ViewModel.WriteOutput("[rename] " + Localizer.Get(StringKeys.RenameChanged));
+            return;
+        }
 
-        var renameOffset = editor.CaretOffset;
+        if (ViewModel.OpenDocuments.Any(open => open.IsModified
+            && open.FilePath.EndsWith(".vbhtml", StringComparison.OrdinalIgnoreCase)))
+        {
+            ViewModel.WriteOutput("[rename] " + Localizer.Get(StringKeys.RenameUnsavedView));
+            return;
+        }
+
+        var buffers = await ViewModel.SynchronizeRenameBuffersAsync();
+        if (buffers is not { } synchronized)
+        {
+            ViewModel.WriteOutput("[rename] " + Localizer.Get(StringKeys.RenameChanged));
+            return;
+        }
+
+        var targetPath = synchronized.Targets.GetValueOrDefault(originalPath, originalPath);
         var preview = await PreviewOffUiThreadAsync(
-            () => ViewModel.PreviewRenameAsync(document.FilePath, renameOffset, newName));
+            () => ViewModel.PreviewRenameAsync(targetPath, renameOffset, newName));
 
-        if (_smartTagRefactoringCurrent is { } current)
+        var smartTagCurrent = _smartTagRefactoringCurrent;
+        bool Current() => synchronized.IsCurrent() && (smartTagCurrent?.Invoke() ?? true);
+        try
         {
-            await ApplySmartTagPreviewAsync(preview, current);
-            return;
+            await ApplySmartTagPreviewAsync(preview, Current);
         }
-
-        var dialog = new RefactoringPreviewDialog(preview);
-
-        await dialog.ShowDialog(this);
-
-        if (!dialog.Accepted) return;
-
-        if (!await MainWindowViewModel.ApplyRefactoringAsync(preview))
+        catch (InvalidOperationException exception)
+            when (exception.Message == Localizer.Get(StringKeys.EditorSmartTagsChanged))
         {
-            ViewModel.WriteOutput("[rename] " + Localizer.Get(StringKeys.RenameNotWritten));
-            return;
+            ViewModel.WriteOutput("[rename] " + Localizer.Get(StringKeys.RenameChanged));
         }
-
-        await ReloadOpenDocumentsAsync(preview.Changes.Select(c => c.FilePath));
     }
 
     /// <summary>

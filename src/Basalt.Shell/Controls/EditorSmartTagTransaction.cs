@@ -10,25 +10,42 @@ namespace Basalt.Shell.Controls;
 internal sealed class EditorSmartTagTransaction
 {
     private sealed record Snapshot(FileChangePreview Change, EditorDocumentViewModel? Document,
-        string? DiskText, bool WasModified);
+        string? DocumentPath, string? DiskText, bool WasModified);
 
     private readonly ObservableCollection<EditorDocumentViewModel> _documents;
     private readonly IReadOnlyList<Snapshot> _snapshots;
-    private readonly PathMatcher _matcher;
+    private readonly PathMatcher? _matcher;
+    private readonly IReadOnlyDictionary<string, string>? _physicalPaths;
 
     private EditorSmartTagTransaction(ObservableCollection<EditorDocumentViewModel> documents,
-        IReadOnlyList<Snapshot> snapshots, PathMatcher matcher)
+        IReadOnlyList<Snapshot> snapshots, PathMatcher? matcher, IReadOnlyDictionary<string, string>? physicalPaths)
     {
         _documents = documents;
         _snapshots = snapshots;
         _matcher = matcher;
+        _physicalPaths = physicalPaths;
     }
 
     internal static async Task<EditorSmartTagTransaction> CaptureAsync(RefactoringPreview preview,
         ObservableCollection<EditorDocumentViewModel> documents, PathMatcher? matcher = null)
     {
-        matcher ??= new PathMatcher();
-        var buffers = preview.Changes.Select(change => (Change: change, Document: Find(documents, change.FilePath, matcher))).ToArray();
+        var openDocuments = documents.Select(document => (Document: document, Path: document.FilePath)).ToArray();
+        IReadOnlyDictionary<string, string>? physicalPaths = null;
+        if (matcher is null)
+        {
+            var paths = preview.Changes.Select(change => change.FilePath)
+                .Concat(openDocuments.Select(open => open.Path))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            physicalPaths = await Task.Run(() => ResolvePaths(paths));
+            if (documents.Count != openDocuments.Length || openDocuments.Any(open =>
+                !documents.Contains(open.Document) || open.Document.FilePath != open.Path))
+                throw Changed();
+        }
+
+        var buffers = preview.Changes
+            .Select(change => (Change: change, Document: Find(documents, change.FilePath, matcher, physicalPaths)))
+            .ToArray();
         var snapshots = new List<Snapshot>();
         foreach (var (change, document) in buffers)
         {
@@ -44,10 +61,10 @@ internal sealed class EditorSmartTagTransaction
                 throw Changed();
             }
 
-            snapshots.Add(new Snapshot(change, document, disk, modified));
+            snapshots.Add(new Snapshot(change, document, document?.FilePath, disk, modified));
         }
 
-        var transaction = new EditorSmartTagTransaction(documents, snapshots, matcher);
+        var transaction = new EditorSmartTagTransaction(documents, snapshots, matcher, physicalPaths);
         transaction.ValidateBuffers();
         return transaction;
     }
@@ -62,6 +79,7 @@ internal sealed class EditorSmartTagTransaction
             }
         }
 
+        await ValidatePhysicalPathsAsync();
         if (canApply?.Invoke() == false)
         {
             throw Changed();
@@ -90,7 +108,7 @@ internal sealed class EditorSmartTagTransaction
             {
                 // An observer can make another edit while notified. Never roll
                 // that newer edit back just because this transaction failed.
-                if (!ReferenceEquals(Find(_documents, snapshot.Change.FilePath, _matcher), document)
+                if (!IsCapturedDocument(snapshot, document)
                     || document.Text != snapshot.Change.NewText && (!created || document.Text != snapshot.Change.OriginalText))
                 {
                     continue;
@@ -132,6 +150,21 @@ internal sealed class EditorSmartTagTransaction
         }
     }
 
+    private bool IsCapturedDocument(Snapshot snapshot, EditorDocumentViewModel document)
+    {
+        var expectedPath = snapshot.DocumentPath ?? snapshot.Change.FilePath;
+        if (!_documents.Contains(document) || document.FilePath != expectedPath)
+            return false;
+
+        if (_matcher is not null)
+            return _matcher.Same(document.FilePath, snapshot.Change.FilePath);
+
+        return _physicalPaths is not null
+            && _physicalPaths.TryGetValue(document.FilePath, out var documentPath)
+            && _physicalPaths.TryGetValue(snapshot.Change.FilePath, out var changePath)
+            && string.Equals(documentPath, changePath, StringComparison.Ordinal);
+    }
+
     private void ValidateBuffers(IReadOnlyList<(Snapshot Snapshot, EditorDocumentViewModel Document, bool Created)>? applied = null)
     {
         foreach (var snapshot in _snapshots)
@@ -139,7 +172,7 @@ internal sealed class EditorSmartTagTransaction
             var written = applied?.FirstOrDefault(entry => ReferenceEquals(entry.Snapshot, snapshot));
             var expectedDocument = written?.Document ?? snapshot.Document;
             var expectedText = written?.Document is not null ? snapshot.Change.NewText : snapshot.Change.OriginalText;
-            var current = Find(_documents, snapshot.Change.FilePath, _matcher);
+            var current = Find(_documents, snapshot.Change.FilePath, _matcher, _physicalPaths);
             if (!ReferenceEquals(current, expectedDocument) || current is not null && current.Text != expectedText)
             {
                 throw Changed();
@@ -147,9 +180,55 @@ internal sealed class EditorSmartTagTransaction
         }
     }
 
-    internal static EditorDocumentViewModel? Find(IEnumerable<EditorDocumentViewModel> documents, string path,
-        PathMatcher matcher) =>
-        documents.FirstOrDefault(document => matcher.Same(document.FilePath, path));
+    private static EditorDocumentViewModel? Find(IEnumerable<EditorDocumentViewModel> documents, string path,
+        PathMatcher? matcher, IReadOnlyDictionary<string, string>? physicalPaths)
+    {
+        if (matcher is not null)
+            return documents.FirstOrDefault(document => matcher.Same(document.FilePath, path));
+
+        if (physicalPaths is null || !physicalPaths.TryGetValue(path, out var physicalPath))
+            throw Changed();
+
+        EditorDocumentViewModel? found = null;
+        foreach (var document in documents)
+        {
+            if (!physicalPaths.TryGetValue(document.FilePath, out var documentPath))
+                throw Changed();
+
+            if (!string.Equals(documentPath, physicalPath, StringComparison.Ordinal))
+                continue;
+
+            if (found is not null)
+                throw Changed();
+
+            found = document;
+        }
+
+        return found;
+    }
+
+    private async Task ValidatePhysicalPathsAsync()
+    {
+        if (_physicalPaths is null)
+            return;
+
+        var current = await Task.Run(() => ResolvePaths(_physicalPaths.Keys));
+        if (_physicalPaths.Any(path => current[path.Key] != path.Value))
+            throw Changed();
+    }
+
+    private static IReadOnlyDictionary<string, string> ResolvePaths(IEnumerable<string> paths)
+    {
+        try
+        {
+            return paths.ToDictionary(path => path, PathIdentity.Canonical, StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            throw Changed();
+        }
+    }
 
     private static Task<string?> ReadDiskAsync(string path) => Task.Run(async () =>
         File.Exists(path) ? await File.ReadAllTextAsync(path) : null);
