@@ -65,7 +65,7 @@ public partial class MainWindow
                     break;
 
                 case EditorCommand.FormatSelection:
-                    await editor.FormatCurrentLineAsync();
+                    await editor.FormatSelectionAsync();
                     break;
 
                 case EditorCommand.ToggleBreakpoint:
