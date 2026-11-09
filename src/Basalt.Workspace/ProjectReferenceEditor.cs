@@ -46,7 +46,8 @@ public static class ProjectReferenceEditor
                 item.Children.GetValueOrDefault("HintPath")))];
 
     public static IReadOnlyList<PackageEntry> GetPackageReferences(string projectXml) =>
-        [.. FindItems(SplitLines(projectXml).Lines, "PackageReference")
+        PackageReferenceVersionEditor.Read(projectXml)
+        ?? [.. FindItems(SplitLines(projectXml).Lines, "PackageReference")
             .Where(HasKey)
             .Select(item => new PackageEntry(
                 ItemKey(item),
@@ -142,27 +143,35 @@ public static class ProjectReferenceEditor
         if (!centralPackageManagement && string.IsNullOrWhiteSpace(version))
             throw new ArgumentException("A package reference needs a version to pin it.", nameof(version));
 
-        var (lines, newLine) = SplitLines(projectXml);
+        if (!centralPackageManagement)
+        {
+            var update = PackageReferenceVersionEditor.Update(projectXml, id, version);
+            return update.Found
+                ? update.Text
+                : AddSelfClosingItem(projectXml, "PackageReference", [("Include", id), ("Version", version)]);
+        }
+
+        var (lines, _) = SplitLines(projectXml);
         var existing = FindItems(lines, "PackageReference")
             .FirstOrDefault(item => string.Equals(ItemKey(item), id, StringComparison.OrdinalIgnoreCase));
 
         if (existing.Attributes is null)
-            return centralPackageManagement
-                ? AddSelfClosingItem(projectXml, "PackageReference", [("Include", id)])
-                : AddSelfClosingItem(projectXml, "PackageReference", [("Include", id), ("Version", version)]);
-
-        if (centralPackageManagement) return projectXml;
-
-        if (string.Equals(existing.Attributes.GetValueOrDefault("Version", ""), version, StringComparison.Ordinal))
-            return projectXml;
-
-        lines[existing.StartLine] = SetAttribute(lines[existing.StartLine], "Version", version);
-        return JoinLines(lines, newLine);
+            return AddSelfClosingItem(projectXml, "PackageReference", [("Include", id)]);
+        return projectXml;
     }
 
-    public static string RemovePackageReference(string projectXml, string id) =>
-        RemoveItem(projectXml, "PackageReference", id,
+    public static string RemovePackageReference(string projectXml, string id)
+    {
+        var expected = PackageReferenceVersionEditor.IsolatedRemovalLines(projectXml, id);
+        if (expected is null) return projectXml;
+        var (lines, _) = SplitLines(projectXml);
+        var matches = FindItems(lines, "PackageReference")
+            .Where(item => string.Equals(ItemKey(item), id, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches.Length != 1 || matches[0].StartLine != expected.Value.Start || matches[0].EndLine != expected.Value.End)
+            throw new PackageReferenceEditException();
+        return RemoveItem(projectXml, "PackageReference", id,
             (name, wanted) => string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>A path as Visual Studio writes one into a project file: backslash-separated.</summary>
     public static string NormalizePath(string path) => path.Replace('/', '\\');
@@ -256,14 +265,6 @@ public static class ProjectReferenceEditor
             .Replace(">", "&gt;")
             .Replace("\"", "&quot;")
             .Replace("'", "&apos;");
-
-    private static string SetAttribute(string line, string name, string value)
-    {
-        var pattern = new Regex(Regex.Escape(name) + "\\s*=\\s*\"[^\"]*\"");
-        return pattern.IsMatch(line)
-            ? pattern.Replace(line, $"{name}=\"{EscapeXml(value)}\"", 1)
-            : line;
-    }
 
     // Insertion
 

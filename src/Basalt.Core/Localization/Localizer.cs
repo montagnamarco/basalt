@@ -479,6 +479,7 @@ public static class StringKeys
     public const string ReferencesPackageNoSources = "References_PackageNoSources";
     public const string ReferencesPackageSourcesFailed = "References_PackageSourcesFailed";
     public const string ReferencesPackageSourceRequestFailed = "References_PackageSourceRequestFailed";
+    public const string ReferencesPackageEditAmbiguous = "References_PackageEditAmbiguous";
     public const string ReferencesPackageVersionSelect = "References_PackageVersionSelect";
     public const string PropertiesNoDesign = "Properties_NoDesign";
     public const string ToolboxNoDesign = "Toolbox_NoDesign";

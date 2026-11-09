@@ -301,7 +301,14 @@ public sealed partial class ReferencesDialog : Window
             return;
         }
 
-        var version = (_packageVersion.Text ?? "").Trim();
+        var enteredVersion = _packageVersion.Text ?? "";
+        var version = enteredVersion.Trim();
+        if (!_centralPackageManagement && enteredVersion.Any(char.IsControl))
+        {
+            _packageMessage.Text = Localizer.Get(StringKeys.ReferencesPackageEditAmbiguous);
+            _packageMessage.IsVisible = true;
+            return;
+        }
 
         // Without central package management the reference carries its own
         // version, and a blank one would float to the newest package. Refuse it
@@ -325,8 +332,17 @@ public sealed partial class ReferencesDialog : Window
         // already there is left exactly as it was — either way the message
         // already on screen is what tells the user why, rather than this
         // quietly doing nothing.
-        _workingXml = ProjectReferenceEditor.AddPackageReference(
-            _workingXml, id, version, _centralPackageManagement);
+        try
+        {
+            _workingXml = ProjectReferenceEditor.AddPackageReference(
+                _workingXml, id, version, _centralPackageManagement);
+        }
+        catch (PackageReferenceEditException)
+        {
+            _packageMessage.Text = Localizer.Get(StringKeys.ReferencesPackageEditAmbiguous);
+            _packageMessage.IsVisible = true;
+            return;
+        }
         _packageId.Text = "";
         _packageVersion.Text = "";
         RefreshPackages();
@@ -344,7 +360,16 @@ public sealed partial class ReferencesDialog : Window
     {
         if (_packages.SelectedItem is not ProjectReferenceEditor.PackageEntry selected) return;
 
-        _workingXml = ProjectReferenceEditor.RemovePackageReference(_workingXml, selected.Id);
+        try
+        {
+            _workingXml = ProjectReferenceEditor.RemovePackageReference(_workingXml, selected.Id);
+        }
+        catch (PackageReferenceEditException)
+        {
+            _packageMessage.Text = Localizer.Get(StringKeys.ReferencesPackageEditAmbiguous);
+            _packageMessage.IsVisible = true;
+            return;
+        }
         RefreshPackages();
     }
 

@@ -133,7 +133,15 @@ public sealed class ReferencesPackageKeyboardTests : IDisposable
         var projectPath = Path.Combine(_root, "App.vbproj");
         File.WriteAllText(projectPath, projectXml);
 
-        var dialog = new ReferencesDialog(projectPath, [], projectXml);
+        var discoveryCalls = 0;
+        var dialog = new ReferencesDialog(projectPath, [], projectXml,
+            packageCatalogFactory: () => throw new InvalidOperationException(),
+            sourceDiscovery: (_, _) =>
+            {
+                discoveryCalls++;
+                throw new InvalidOperationException();
+            });
+        dialog.Opened += (_, _) => Assert.Equal(0, discoveryCalls);
 
         return (dialog, projectPath);
     }
