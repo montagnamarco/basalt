@@ -318,7 +318,11 @@ roaming behavior and encrypted Windows data still need separate validation.
 
 Saving a supported `.settings` file can regenerate scalar properties in its
 existing standard VB designer while preserving the surrounding generated code
-and file encoding. This first authoring subset refuses unsupported project
+and file encoding. Existing standard App.config settings sections can be updated
+in the same save, with guarded rollback and a distinct warning if restoration
+cannot finish safely. Output publication currently supports macOS/Linux; Windows
+saves the source settings and reports that generated outputs were not updated
+until native permission and recovery handling is verified. This authoring subset refuses unsupported project
 configuration, dependencies, custom code and open output tabs; see the
 [measured capabilities and scope](docs/vbnet-capabilities.md).
 

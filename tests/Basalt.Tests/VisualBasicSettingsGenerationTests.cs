@@ -512,6 +512,15 @@ public sealed class VisualBasicSettingsGenerationTests : IDisposable
         await File.WriteAllTextAsync(path, original, encoding);
         var output = await VisualBasicSettingsOutput.PrepareAsync(path, settings);
 
+        if (OperatingSystem.IsWindows())
+        {
+            var originalBytes = await File.ReadAllBytesAsync(path);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => output.PublishAsync(_ => Task.FromResult(true)));
+            Assert.Equal(originalBytes, await File.ReadAllBytesAsync(path));
+            Assert.Empty(Directory.GetDirectories(_root, ".basalt-settings-*"));
+            return;
+        }
+
         await output.PublishAsync(_ => Task.FromResult(true));
 
         var expected = encoding.GetPreamble().Concat(encoding.GetBytes(original.Replace("\"Guest\"", "\"Ada\"", StringComparison.Ordinal))).ToArray();
@@ -527,8 +536,13 @@ public sealed class VisualBasicSettingsGenerationTests : IDisposable
         Assert.Empty(Directory.GetDirectories(_root, ".basalt-settings-*"));
     }
 
-    [AvaloniaFact]
-    public async Task SavingASettingsFileUpdatesTheExistingGeneratedProperty()
+    [AvaloniaTheory]
+    [InlineData("no-config")]
+    [InlineData("standard-config")]
+    [InlineData("open-config")]
+    [InlineData("late-config")]
+    [InlineData("partial-failure")]
+    public async Task SavingASettingsFileUpdatesTheExistingGeneratedProperty(string scenario)
     {
         var project = Path.Combine(_root, "App.vbproj");
         var settingsDirectory = Directory.CreateDirectory(Path.Combine(_root, "My Project")).FullName;
@@ -571,6 +585,18 @@ public sealed class VisualBasicSettingsGenerationTests : IDisposable
             """;
         await File.WriteAllTextAsync(settingsPath, settings);
         await File.WriteAllTextAsync(designerPath, designer.Replace("\n", "\r\n"), new UTF8Encoding(true));
+        var configPath = Path.Combine(_root, "App.config");
+        const string configuration = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration><configSections>
+              <sectionGroup name="userSettings" type="System.Configuration.UserSettingsGroup, System.Configuration.ConfigurationManager">
+                <section name="Demo.My.MySettings" type="System.Configuration.ClientSettingsSection, System.Configuration.ConfigurationManager" allowExeDefinition="MachineToLocalUser" requirePermission="false" />
+              </sectionGroup>
+            </configSections><!-- Preserve this comment. -->
+            <userSettings><Demo.My.MySettings><setting name="UserName" serializeAs="String"><value>Guest</value></setting></Demo.My.MySettings></userSettings>
+            </configuration>
+            """;
+        if (scenario != "no-config") await File.WriteAllTextAsync(configPath, configuration, new UTF8Encoding(true));
         using var host = new TestWindow();
         var shell = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
         await shell.OpenSolutionAsync(project);
@@ -590,12 +616,50 @@ public sealed class VisualBasicSettingsGenerationTests : IDisposable
         var prepared = await VisualBasicSettingsOutput.PrepareAsync(designerPath, document.Text);
         Assert.True(prepared.Changed);
 
+        if (scenario == "open-config") await shell.OpenFileAsync(configPath);
+        if (scenario == "late-config")
+            shell.BeforeSettingsPublicationForTests = () => File.WriteAllTextAsync(configPath, configuration + "<!-- External edit. -->");
+        if (scenario == "partial-failure")
+            shell.BeforeSettingsFinalCommitForTests = () =>
+            {
+                File.Delete(configPath);
+                Directory.CreateDirectory(configPath);
+            };
+        if (scenario == "open-config") shell.ActiveDocument = document;
+
         await shell.SaveCommand.ExecuteAsync(null);
 
         var output = await File.ReadAllBytesAsync(designerPath);
         Assert.True(output.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
         var text = Encoding.UTF8.GetString(output.AsSpan(Encoding.UTF8.GetPreamble().Length));
-        Assert.Equal(designer.Replace("Guest", "Ada", StringComparison.Ordinal).Replace("\n", "\r\n"), text);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(designer.Replace("\n", "\r\n"), text);
+            Assert.Equal(Localizer.Get(StringKeys.SettingsDesignerNotRegenerated), shell.StatusMessage);
+            Assert.Contains("Ada", await File.ReadAllTextAsync(settingsPath));
+            if (scenario != "no-config") Assert.Contains("<value>Guest</value>", await File.ReadAllTextAsync(configPath));
+            Assert.Empty(Directory.GetDirectories(settingsDirectory, ".basalt-settings-*"));
+            Assert.Empty(Directory.GetDirectories(_root, ".basalt-settings-*"));
+            return;
+        }
+        var expectedName = scenario is "open-config" or "late-config" or "partial-failure" ? "Guest" : "Ada";
+        Assert.Equal(designer.Replace("Guest", expectedName, StringComparison.Ordinal).Replace("\n", "\r\n"), text);
+        if (scenario == "partial-failure")
+        {
+            Assert.True(Directory.Exists(configPath));
+            Assert.Equal(Localizer.Get(StringKeys.SettingsOutputPartialFailure), shell.StatusMessage);
+            Assert.Contains("Ada", await File.ReadAllTextAsync(settingsPath));
+            return;
+        }
+        if (scenario != "no-config")
+        {
+            var configBytes = await File.ReadAllBytesAsync(configPath);
+            var configText = await File.ReadAllTextAsync(configPath);
+            Assert.Contains("<value>" + expectedName + "</value>", configText);
+            Assert.Contains("<!-- Preserve this comment. -->", configText);
+            if (scenario == "standard-config") Assert.True(configBytes.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
+            if (scenario == "late-config") Assert.EndsWith("<!-- External edit. -->", configText);
+        }
     }
 
     [AvaloniaTheory]

@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.VisualBasic.Syntax;
 namespace Basalt.Workspace;
 
 /// <summary>Updates standard generated settings properties without rewriting their containing class.</summary>
-public static class VisualBasicSettingsDesigner
+public static partial class VisualBasicSettingsDesigner
 {
     /// <summary>Rejects conditional source that could hide a conflicting setting member.</summary>
     public static bool ConditionalSourceIsSafe(string source, string settingsXml)
@@ -66,7 +66,16 @@ public static class VisualBasicSettingsDesigner
         if (root is null || model is null) return null;
         var blocks = root.DescendantNodes().OfType<ClassBlockSyntax>().Where(IsStandardClass).ToArray();
         if (blocks.Length != 1 || model.GetDeclaredSymbol(blocks[0].ClassStatement, cancellationToken) is not INamedTypeSymbol type
-            || type.BaseType?.ToDisplayString() != "System.Configuration.ApplicationSettingsBase") return null;
+            || !HasTrustedSettingsBase(type) || !HasTrustedGeneratedMarker(type)) return null;
+        if (settings.Values.Any(setting => setting.Default.Any(character => character is '\r' or '\n' or '\t'))
+            && !HasTrustedVisualBasicConstants(model.Compilation)) return null;
+
+        foreach (var property in blocks[0].Members.OfType<PropertyBlockSyntax>())
+        {
+            if (DefaultLiteral(property) is null) continue;
+            if (model.GetDeclaredSymbol(property.PropertyStatement, cancellationToken) is not IPropertySymbol settingProperty
+                || settingProperty.GetAttributes().Any(attribute => !IsTrustedAttribute(attribute))) return null;
+        }
 
         foreach (var name in settings.Keys)
         {
@@ -102,6 +111,27 @@ public static class VisualBasicSettingsDesigner
     public static string Update(string settingsXml, string designerText)
     {
         var settings = ReadSettings(settingsXml);
+        return Update(settings, designerText);
+    }
+
+    internal static (IReadOnlyDictionary<string, Setting> Current, IReadOnlyDictionary<string, Setting> Previous, string UpdatedDesigner)
+        ReadConfigurationModel(string settingsXml, string designerText)
+    {
+        var settings = ReadSettings(settingsXml);
+        var updatedDesigner = Update(settings, designerText);
+        var root = VisualBasicSyntaxTree.ParseText(designerText).GetRoot();
+        var block = root.DescendantNodes().OfType<ClassBlockSyntax>().Single(IsStandardClass);
+        var previous = new Dictionary<string, Setting>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in block.Members.OfType<PropertyBlockSyntax>())
+        {
+            var existing = ExistingSetting(property, DefaultLiteral(property));
+            if (existing is not null) previous.Add(property.PropertyStatement.Identifier.ValueText, existing);
+        }
+        return (settings, previous, updatedDesigner);
+    }
+
+    private static string Update(Dictionary<string, Setting> settings, string designerText)
+    {
         var root = VisualBasicSyntaxTree.ParseText(designerText).GetRoot();
         if (root.ContainsDiagnostics) throw Unsupported();
 
@@ -130,10 +160,10 @@ public static class VisualBasicSettingsDesigner
             }
 
             if (IsInsideConditional(root, property.SpanStart)) throw Unsupported();
-            var literal = DefaultLiteral(property);
-            var existing = ExistingSetting(property, literal);
-            if (literal is null || existing is null || !found.Add(name)
-                || !IsStandardProperty(property, name, existing, literal.Token.ValueText)) throw Unsupported();
+            var expression = DefaultLiteral(property);
+            var existing = ExistingSetting(property, expression);
+            if (expression is null || existing is null || !found.Add(name)
+                || !IsStandardProperty(property, name, existing, existing.Default)) throw Unsupported();
             verifiedProperties.Add(property);
 
             if (!settings.TryGetValue(name, out var setting))
@@ -144,9 +174,9 @@ public static class VisualBasicSettingsDesigner
 
             if (existing.Scope != setting.Scope || existing.TypeName != setting.TypeName) throw Unsupported();
 
-            var replacement = SyntaxFactory.Literal(setting.Default).ToString();
-            if (!string.Equals(literal.ToString(), replacement, StringComparison.Ordinal))
-                edits.Add(new TextChange(literal.Span, replacement));
+            var replacement = DefaultExpression(setting.Default);
+            if (!string.Equals(expression.ToString(), replacement, StringComparison.Ordinal))
+                edits.Add(new TextChange(expression.Span, replacement));
         }
 
         if (HasUnverifiableConditionalMembers(root, settings.Keys, verifiedProperties)) throw Unsupported();
@@ -210,9 +240,10 @@ public static class VisualBasicSettingsDesigner
         return false;
     }
 
-    private static Setting? ExistingSetting(PropertyBlockSyntax property, LiteralExpressionSyntax? literal)
+    private static Setting? ExistingSetting(PropertyBlockSyntax property, ExpressionSyntax? expression)
     {
-        if (literal is null || property.PropertyStatement.AsClause is not SimpleAsClauseSyntax clause) return null;
+        if (expression is null || !TryReadDefault(expression, out var defaultValue)
+            || property.PropertyStatement.AsClause is not SimpleAsClauseSyntax clause) return null;
         var typeName = clause.Type.ToString();
         if (!ScalarTypes.Any(scalar => scalar.VisualBasicName == typeName)) return null;
         var attributes = property.PropertyStatement.AttributeLists.SelectMany(list => list.Attributes)
@@ -220,7 +251,7 @@ public static class VisualBasicSettingsDesigner
         var user = attributes.Contains("Global.System.Configuration.UserScopedSettingAttribute");
         var application = attributes.Contains("Global.System.Configuration.ApplicationScopedSettingAttribute");
         if (user == application) return null;
-        return new Setting(user ? "User" : "Application", typeName, literal.Token.ValueText);
+        return new Setting(user ? "User" : "Application", typeName, defaultValue);
     }
 
     private static bool IsInsideConditional(SyntaxNode root, int position)
@@ -242,7 +273,7 @@ public static class VisualBasicSettingsDesigner
     {
         var identifier = EscapedIdentifier(name) ?? throw Unsupported();
         var quotedName = SyntaxFactory.Literal(name).ToString();
-        var quotedDefault = SyntaxFactory.Literal(setting.Default).ToString();
+        var quotedDefault = DefaultExpression(setting.Default);
         var readOnly = setting.Scope == "Application" ? "ReadOnly " : "";
         var lines = new List<string>
         {
@@ -309,7 +340,7 @@ public static class VisualBasicSettingsDesigner
                 || values.Length != 1 || values[0].Name != root.Name.Namespace + "Value"
                 || (string?)values[0].Attribute("Profile") != "(Default)"
                 || values[0].Attributes().Any(attribute => attribute.Name.LocalName != "Profile")
-                || values[0].HasElements || values[0].Value.Any(char.IsControl)
+                || values[0].HasElements || values[0].Value.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t'))
                 || !ValidDefault(typeName, values[0].Value)
                 || !settings.TryAdd(name, new Setting(scope, typeName, values[0].Value)))
                 throw Unsupported();
@@ -379,13 +410,62 @@ public static class VisualBasicSettingsDesigner
             .Any(type => type.ToString() == "Global.System.Configuration.ApplicationSettingsBase");
     }
 
-    private static LiteralExpressionSyntax? DefaultLiteral(PropertyBlockSyntax property)
+    private static string DefaultExpression(string value)
+    {
+        var parts = new List<string>();
+        var segment = new System.Text.StringBuilder();
+        foreach (var character in value)
+        {
+            if (character is not ('\r' or '\n' or '\t'))
+            {
+                segment.Append(character);
+                continue;
+            }
+            if (segment.Length > 0)
+            {
+                parts.Add(SyntaxFactory.Literal(segment.ToString()).ToString());
+                segment.Clear();
+            }
+            var constant = character switch { '\r' => "vbCr", '\n' => "vbLf", _ => "vbTab" };
+            parts.Add("Global.Microsoft.VisualBasic.Constants." + constant);
+        }
+        if (segment.Length > 0 || parts.Count == 0)
+            parts.Add(SyntaxFactory.Literal(segment.ToString()).ToString());
+        var source = string.Join(" & ", parts);
+        if (SyntaxFactory.ParseExpression(source).ContainsDiagnostics) throw Unsupported();
+        return source;
+    }
+
+    private static bool TryReadDefault(ExpressionSyntax expression, out string value)
+    {
+        if (expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            value = literal.Token.ValueText;
+            return true;
+        }
+        if (expression is BinaryExpressionSyntax binary && binary.IsKind(SyntaxKind.ConcatenateExpression)
+            && TryReadDefault(binary.Left, out var left) && TryReadDefault(binary.Right, out var right))
+        {
+            value = left + right;
+            return true;
+        }
+        value = expression.ToString() switch
+        {
+            "Global.Microsoft.VisualBasic.Constants.vbCr" => "\r",
+            "Global.Microsoft.VisualBasic.Constants.vbLf" => "\n",
+            "Global.Microsoft.VisualBasic.Constants.vbTab" => "\t",
+            _ => ""
+        };
+        return value.Length != 0;
+    }
+
+    private static ExpressionSyntax? DefaultLiteral(PropertyBlockSyntax property)
     {
         var attributes = property.PropertyStatement.AttributeLists.SelectMany(list => list.Attributes)
             .Where(attribute => attribute.Name.ToString() == "Global.System.Configuration.DefaultSettingValueAttribute")
             .ToArray();
         return attributes.Length == 1 && attributes[0].ArgumentList?.Arguments.SingleOrDefault() is SimpleArgumentSyntax argument
-            ? argument.Expression as LiteralExpressionSyntax
+            ? argument.Expression
             : null;
     }
 
@@ -397,7 +477,7 @@ public static class VisualBasicSettingsDesigner
             && (trivia.IsDirective || IsComment(trivia)))) return false;
 
         var quotedName = SyntaxFactory.Literal(name).ToString();
-        var quotedDefault = SyntaxFactory.Literal(originalDefault).ToString();
+        var quotedDefault = DefaultExpression(originalDefault);
         var setter = setting.Scope == "User" ? $"Set\nMe({quotedName}) = value\nEnd Set" : "";
         var readOnly = setting.Scope == "Application" ? "ReadOnly " : "";
         var identifier = property.PropertyStatement.Identifier.Text;
@@ -437,5 +517,5 @@ public static class VisualBasicSettingsDesigner
 
     private static InvalidDataException Unsupported() => new("The settings or generated designer are not supported.");
 
-    private sealed record Setting(string Scope, string TypeName, string Default);
+    internal sealed record Setting(string Scope, string TypeName, string Default);
 }

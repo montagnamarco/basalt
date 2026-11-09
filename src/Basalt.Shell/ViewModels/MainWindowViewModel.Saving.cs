@@ -24,7 +24,7 @@ public sealed partial class MainWindowViewModel
             .Where(document => document.IsModified)
             .ToList();
         var savedPaths = new HashSet<string>(PathIdentity.Comparer);
-        var generationFailed = false;
+        var generationFailed = SettingsGenerationOutcome.None;
 
         foreach (var pendingDocument in pending)
         {
@@ -37,13 +37,13 @@ public sealed partial class MainWindowViewModel
         SetSaveStatus(savedPaths, generationFailed);
     }
 
-    private async Task<bool> SaveDocumentAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
+    private async Task<SettingsGenerationOutcome> SaveDocumentAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
     {
-        if (document.IsReadOnly) return false;
+        if (document.IsReadOnly) return SettingsGenerationOutcome.None;
 
         var prepared = await PrepareDocumentForSaveAsync(document, applySaveRules: true)
             .ConfigureAwait(true);
-        if (prepared is null) return false;
+        if (prepared is null) return SettingsGenerationOutcome.None;
 
         var path = prepared.FilePath;
         var text = prepared.Text;
@@ -114,9 +114,15 @@ public sealed partial class MainWindowViewModel
         return _languageService.UpdateDocumentAsync(current.FilePath, current.Text);
     }
 
-    private void SetSaveStatus(IReadOnlyCollection<string> savedPaths, bool generationFailed)
+    private void SetSaveStatus(IReadOnlyCollection<string> savedPaths, SettingsGenerationOutcome generationFailed)
     {
-        if (generationFailed)
+        if (generationFailed.HasFlag(SettingsGenerationOutcome.PartialFailure))
+        {
+            StatusMessage = Localizer.Get(StringKeys.SettingsOutputPartialFailure);
+            AppendOutput(StatusMessage);
+            return;
+        }
+        if (generationFailed.HasFlag(SettingsGenerationOutcome.Refused))
         {
             StatusMessage = Localizer.Get(StringKeys.SettingsDesignerNotRegenerated);
             AppendOutput(StatusMessage);

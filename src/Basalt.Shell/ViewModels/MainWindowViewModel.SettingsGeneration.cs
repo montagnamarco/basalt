@@ -14,21 +14,34 @@ public sealed partial class MainWindowViewModel
     internal Func<Task>? BeforeSettingsPublicationForTests { get; set; }
     internal Action? BeforeSettingsFinalCommitForTests { get; set; }
 
-    private async Task<bool> RegenerateSavedVisualBasicSettingsAsync(
+    [Flags]
+    private enum SettingsGenerationOutcome
+    {
+        None = 0,
+        Refused = 1,
+        PartialFailure = 2
+    }
+
+    private async Task<SettingsGenerationOutcome> RegenerateSavedVisualBasicSettingsAsync(
         EditorDocumentViewModel document, string path, string savedText)
     {
-        if (!path.EndsWith(".settings", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!path.EndsWith(".settings", StringComparison.OrdinalIgnoreCase)) return SettingsGenerationOutcome.None;
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
-            return !await TryRegenerateSavedSettingsAsync(document, path, savedText, timeout.Token).ConfigureAwait(true);
+            return await TryRegenerateSavedSettingsAsync(document, path, savedText, timeout.Token).ConfigureAwait(true)
+                ? SettingsGenerationOutcome.None : SettingsGenerationOutcome.Refused;
+        }
+        catch (SettingsOutputPartialFailureException)
+        {
+            return SettingsGenerationOutcome.PartialFailure;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or NotSupportedException or XmlException
             or OperationCanceledException)
         {
-            return true;
+            return SettingsGenerationOutcome.Refused;
         }
     }
 
@@ -76,11 +89,36 @@ public sealed partial class MainWindowViewModel
         if (!projectContextMatches || !buffers.IsCurrent() || !SameLoad()) return false;
         var openPaths = OpenDocuments.Select(open => open.FilePath).ToArray();
         var outputIsOpen = await Task.Run(() => OutputIsOpen(resolved.DesignerPath, openPaths), cancellationToken).ConfigureAwait(true);
-        if (outputIsOpen || !buffers.IsCurrent()) return false;
+        if (outputIsOpen || (resolved.AppConfigPath is { } configPath
+            && await Task.Run(() => OutputIsOpen(configPath, openPaths), cancellationToken).ConfigureAwait(true))
+            || !buffers.IsCurrent()) return false;
 
         var config = await Task.Run(() => ReadSettingsConfigAsync(resolved.AppConfigPath, cancellationToken), cancellationToken).ConfigureAwait(true);
-        if (!config.Supported || !buffers.IsCurrent()) return false;
-        var output = await Task.Run(() => VisualBasicSettingsOutput.PrepareAsync(resolved.DesignerPath, savedText, cancellationToken), cancellationToken).ConfigureAwait(true);
+        if (!buffers.IsCurrent()) return false;
+        var output = await Task.Run(() => VisualBasicSettingsOutput.PrepareTransformedAsync(resolved.DesignerPath, original => original, cancellationToken), cancellationToken).ConfigureAwait(true);
+        VisualBasicSettingsOutput? configOutput = null;
+        if (config.HasSettingsSections && resolved.AppConfigPath is { } configurationPath)
+        {
+            var groupName = await Task.Run(() => VisualBasicSettingsDesigner.VerifiedGroupNameAsync(
+                owningProject, resolved.DesignerPath, cancellationToken), cancellationToken).ConfigureAwait(true);
+            if (groupName is null || !buffers.IsCurrent()) return false;
+            var pair = await Task.Run(() => VisualBasicSettingsConfig.UpdatePair(
+                savedText, output.OriginalText, config.Text!, groupName), cancellationToken).ConfigureAwait(true);
+            var originalDesigner = output.OriginalText;
+            output = await VisualBasicSettingsOutput.PrepareTransformedAsync(resolved.DesignerPath, original =>
+                original == originalDesigner ? pair.DesignerText : throw new InvalidOperationException(), cancellationToken).ConfigureAwait(true);
+            configOutput = await VisualBasicSettingsOutput.PrepareTransformedAsync(configurationPath, original =>
+                original == config.Text ? pair.ConfigText : throw new InvalidOperationException(), cancellationToken).ConfigureAwait(true);
+        }
+        else
+        {
+            var originalDesigner = output.OriginalText;
+            var updatedDesigner = await Task.Run(() => VisualBasicSettingsDesigner.Update(
+                savedText, originalDesigner), cancellationToken).ConfigureAwait(true);
+            output = await VisualBasicSettingsOutput.PrepareTransformedAsync(resolved.DesignerPath, original =>
+                original == originalDesigner ? updatedDesigner : throw new InvalidOperationException(), cancellationToken).ConfigureAwait(true);
+        }
+        var outputs = configOutput is null ? new[] { output } : new[] { output, configOutput };
         var openSources = OpenDocuments.Select(open => new OpenSourceSnapshot(open.FilePath, open.Text, open.IsReadOnly)).ToArray();
         var closedSources = await Task.Run(() => CaptureCompileSourcesAsync(
             owningProject, resolved.CompilePaths, openSources, resolved.DesignerPath, savedText, cancellationToken), cancellationToken).ConfigureAwait(true);
@@ -92,11 +130,14 @@ public sealed partial class MainWindowViewModel
         if (BeforeSettingsPublicationForTests is { } beforePublication)
             await beforePublication().ConfigureAwait(true);
 
+        bool OutputsAreOpen(IEnumerable<string> paths) => OutputIsOpen(resolved.DesignerPath, paths)
+            || (resolved.AppConfigPath is { } configPath && OutputIsOpen(configPath, paths));
+
         async Task<bool> StillCurrent(CancellationToken cancellationToken)
         {
             var currentPaths = await Dispatcher.UIThread.InvokeAsync(() =>
                 buffers.IsCurrent() && AllOpenDocumentsCurrent() && SameLoad() ? openDocuments.Select(open => open.Path).ToArray() : null);
-            if (currentPaths is null || OutputIsOpen(resolved.DesignerPath, currentPaths)) return false;
+            if (currentPaths is null || OutputsAreOpen(currentPaths)) return false;
 
             foreach (var project in projects)
             {
@@ -124,7 +165,7 @@ public sealed partial class MainWindowViewModel
             }
             currentPaths = await Dispatcher.UIThread.InvokeAsync(() =>
                 buffers.IsCurrent() && AllOpenDocumentsCurrent() && SameLoad() ? openDocuments.Select(open => open.Path).ToArray() : null);
-            return currentPaths is not null && !OutputIsOpen(resolved.DesignerPath, currentPaths);
+            return currentPaths is not null && !OutputsAreOpen(currentPaths);
         }
 
         async Task<bool> Commit(Action publish, CancellationToken token) => await Dispatcher.UIThread.InvokeAsync(() =>
@@ -138,7 +179,19 @@ public sealed partial class MainWindowViewModel
             return true;
         });
 
-        await output.PublishAsync(StillCurrent, cancellationToken, Commit).ConfigureAwait(true);
+        async Task<bool> RollbackCommit(Action restore) => await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!buffers.IsCurrent() || !AllOpenDocumentsCurrent() || !SameLoad()) return false;
+            restore();
+            return true;
+        });
+
+        var publication = await VisualBasicSettingsOutputBatch.PublishAsync(
+            outputs, StillCurrent, cancellationToken, Commit, RollbackCommit).ConfigureAwait(true);
+        if (publication.Status == SettingsOutputBatchStatus.PartialFailure)
+            throw new SettingsOutputPartialFailureException(publication.UncertainPaths);
+        if (publication.Status is not (SettingsOutputBatchStatus.Published or SettingsOutputBatchStatus.NoChanges))
+            return false;
         if (!output.Changed) return buffers.IsCurrent();
 
         try
@@ -253,18 +306,21 @@ public sealed partial class MainWindowViewModel
         return openPaths.Any(path => string.Equals(PathIdentity.Canonical(path), target, StringComparison.Ordinal));
     }
 
-    private static async Task<(bool Supported, byte[]? Bytes)> ReadSettingsConfigAsync(string? path, CancellationToken cancellationToken)
+    private static async Task<(bool HasSettingsSections, byte[]? Bytes, string? Text)> ReadSettingsConfigAsync(
+        string? path, CancellationToken cancellationToken)
     {
-        if (path is null) return (true, null);
+        if (path is null) return (false, null, null);
 
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         using var stream = new MemoryStream(bytes, writable: false);
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
         var config = XDocument.Load(reader);
-        if (config.Root?.Name.LocalName != "configuration") return (false, bytes);
-        var hasSettingsSections = config.Root?.Elements().Any(element =>
-            element.Name.LocalName is "applicationSettings" or "userSettings") == true;
-        return (!hasSettingsSections, bytes);
+        if (config.Root?.Name != "configuration") throw new InvalidDataException();
+        var hasSettingsSections = config.Root.Elements().Any(element =>
+            element.Name.LocalName is "applicationSettings" or "userSettings");
+        using var textStream = new MemoryStream(bytes, writable: false);
+        using var textReader = new StreamReader(textStream, detectEncodingFromByteOrderMarks: true);
+        return (hasSettingsSections, bytes, await textReader.ReadToEndAsync(cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<bool> ConfigUnchangedAsync(string? path, byte[]? expected, CancellationToken cancellationToken)

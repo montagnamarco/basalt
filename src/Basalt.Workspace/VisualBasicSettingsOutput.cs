@@ -5,103 +5,79 @@ namespace Basalt.Workspace;
 /// <summary>Prepares and publishes a generated settings file without changing its encoding.</summary>
 public sealed class VisualBasicSettingsOutput
 {
-    private readonly string _path;
-    private readonly byte[] _original;
-    private readonly byte[] _updated;
+    internal string Path { get; }
+    internal string CanonicalPath { get; }
+    internal byte[] Original { get; }
+    internal byte[] Updated { get; }
+    internal FileAttributes Attributes { get; }
+    internal UnixFileMode? Mode { get; }
     /// <summary>The decoded source used to prepare this change.</summary>
     public string OriginalText { get; }
     /// <summary>The decoded source that will be published.</summary>
     public string UpdatedText { get; }
 
-    private VisualBasicSettingsOutput(string path, byte[] original, byte[] updated, string originalText, string updatedText)
+    private VisualBasicSettingsOutput(string path, string canonicalPath, byte[] original, byte[] updated,
+        string originalText, string updatedText, FileAttributes attributes, UnixFileMode? mode)
     {
-        _path = path;
-        _original = original;
-        _updated = updated;
+        Path = path;
+        CanonicalPath = canonicalPath;
+        Original = original;
+        Updated = updated;
         OriginalText = originalText;
         UpdatedText = updatedText;
+        Attributes = attributes;
+        Mode = mode;
     }
 
     /// <summary>Whether the prepared content differs from the file read.</summary>
-    public bool Changed => !_original.AsSpan().SequenceEqual(_updated);
+    public bool Changed => !Original.AsSpan().SequenceEqual(Updated);
 
     /// <summary>Reads the existing designer and prepares a change without writing it.</summary>
-    public static async Task<VisualBasicSettingsOutput> PrepareAsync(
-        string path, string settingsXml, CancellationToken cancellationToken = default)
+    public static Task<VisualBasicSettingsOutput> PrepareAsync(
+        string path, string settingsXml, CancellationToken cancellationToken = default) =>
+        PrepareTransformedAsync(path, text => VisualBasicSettingsDesigner.Update(settingsXml, text), cancellationToken);
+
+    /// <summary>Prepares transformed text while retaining the existing file encoding and byte order mark.</summary>
+    public static Task<VisualBasicSettingsOutput> PrepareTransformedAsync(
+        string path, Func<string, string> transform, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PrepareCoreAsync(path, transform, cancellationToken), cancellationToken);
+
+    private static async Task<VisualBasicSettingsOutput> PrepareCoreAsync(
+        string path, Func<string, string> transform, CancellationToken cancellationToken)
     {
-        var original = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        var fullPath = System.IO.Path.GetFullPath(path);
+        var canonicalPath = PathIdentity.Canonical(fullPath);
+        var attributes = File.GetAttributes(canonicalPath);
+        UnixFileMode? mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(canonicalPath);
+        var original = await File.ReadAllBytesAsync(canonicalPath, cancellationToken).ConfigureAwait(false);
         var (encoding, preambleLength) = EncodingOf(original);
         var text = encoding.GetString(original, preambleLength, original.Length - preambleLength);
-        var updatedText = VisualBasicSettingsDesigner.Update(settingsXml, text);
+        var updatedText = transform(text);
         var content = encoding.GetBytes(updatedText);
         var updated = new byte[preambleLength + content.Length];
         original.AsSpan(0, preambleLength).CopyTo(updated);
         content.CopyTo(updated, preambleLength);
-        return new VisualBasicSettingsOutput(path, original, updated, text, updatedText);
+        return new VisualBasicSettingsOutput(fullPath, canonicalPath, original, updated, text, updatedText, attributes, mode);
     }
 
-    /// <summary>Publishes a prepared change after checking its original bytes and the caller's snapshot.</summary>
+    /// <summary>Publishes a prepared change after checking its original bytes and the caller's snapshot.
+    /// Changed outputs are currently refused on Windows.</summary>
     public async Task PublishAsync(
         Func<CancellationToken, Task<bool>> stillCurrent,
         CancellationToken cancellationToken = default,
         Func<Action, CancellationToken, Task<bool>>? commit = null)
     {
         if (!Changed) return;
-
-        var directory = Path.GetDirectoryName(Path.GetFullPath(_path))!;
-        var temporaryDirectory = Path.Combine(directory, ".basalt-settings-" + Guid.NewGuid().ToString("N"));
-        var temporary = Path.Combine(temporaryDirectory, "output.tmp");
-        var directoryCreated = false;
-        var created = false;
-        try
-        {
-            if (Directory.Exists(temporaryDirectory)) throw ChangedDuringGeneration();
-            if (OperatingSystem.IsWindows())
-                Directory.CreateDirectory(temporaryDirectory);
-            else
-                Directory.CreateDirectory(temporaryDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            directoryCreated = true;
-
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
-            {
-                created = true;
-                await stream.WriteAsync(_updated, cancellationToken).ConfigureAwait(false);
-            }
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(temporary, File.GetUnixFileMode(_path));
-
-            if (!await stillCurrent(cancellationToken).ConfigureAwait(false)) throw ChangedDuringGeneration();
-            var current = await File.ReadAllBytesAsync(_path, cancellationToken).ConfigureAwait(false);
-            if (!current.AsSpan().SequenceEqual(_original)) throw ChangedDuringGeneration();
-            if (!await stillCurrent(cancellationToken).ConfigureAwait(false)) throw ChangedDuringGeneration();
-            current = await File.ReadAllBytesAsync(_path, cancellationToken).ConfigureAwait(false);
-            if (!current.AsSpan().SequenceEqual(_original)) throw ChangedDuringGeneration();
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // The recheck catches changes before publication; it cannot exclude a concurrent external write afterward.
-            if (commit is null)
-            {
-                File.Move(temporary, _path, overwrite: true);
-            }
-            else if (!await commit(() => File.Move(temporary, _path, overwrite: true), cancellationToken).ConfigureAwait(false))
-            {
-                throw ChangedDuringGeneration();
-            }
-        }
-        finally
-        {
-            try
-            {
-                if (created && File.Exists(temporary)) File.Delete(temporary);
-                if (directoryCreated) Directory.Delete(temporaryDirectory);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
+        Func<Action, Task<bool>>? rollbackCommit = commit is null
+            ? null
+            : action => commit(action, CancellationToken.None);
+        var result = await VisualBasicSettingsOutputBatch.PublishAsync(
+            [this], stillCurrent, cancellationToken, commit, rollbackCommit).ConfigureAwait(false);
+        if (result.Status is SettingsOutputBatchStatus.Published or SettingsOutputBatchStatus.NoChanges)
+            return;
+        if (result.Status == SettingsOutputBatchStatus.PartialFailure)
+            throw new SettingsOutputPartialFailureException(result.UncertainPaths);
+        throw new InvalidOperationException("The generated settings file changed during generation.");
     }
 
     private static (Encoding Encoding, int PreambleLength) EncodingOf(byte[] bytes)
@@ -118,6 +94,4 @@ public sealed class VisualBasicSettingsOutput
         return (new UTF8Encoding(false, true), 0);
     }
 
-    private static InvalidOperationException ChangedDuringGeneration() =>
-        new("The generated settings file changed during generation.");
 }

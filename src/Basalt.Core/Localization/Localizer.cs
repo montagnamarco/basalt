@@ -183,6 +183,7 @@ public static class StringKeys
     public const string StatusNothingToSave = "Status_NothingToSave";
     public const string StatusSavedMany = "Status_SavedMany";
     public const string SettingsDesignerNotRegenerated = "SettingsDesigner_NotRegenerated";
+    public const string SettingsOutputPartialFailure = "SettingsOutput_PartialFailure";
     public const string SettingsDesignerRefreshRequired = "SettingsDesigner_RefreshRequired";
     public const string StatusCleaned = "Status_Cleaned";
     public const string StatusCleanFailed = "Status_CleanFailed";
