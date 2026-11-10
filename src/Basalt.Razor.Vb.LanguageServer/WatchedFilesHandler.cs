@@ -26,8 +26,10 @@ public sealed class VbHtmlWatchedFilesHandler : IDidChangeWatchedFilesHandler
     {
         foreach (var change in request.Changes)
         {
+            var projectStructureChanged = change.Type is FileChangeType.Created or FileChangeType.Deleted;
+
             await _compilation
-                .FileChangedAsync(change.Uri.GetFileSystemPath(), ct)
+                .FileChangedAsync(change.Uri.GetFileSystemPath(), projectStructureChanged, ct)
                 .ConfigureAwait(false);
         }
 

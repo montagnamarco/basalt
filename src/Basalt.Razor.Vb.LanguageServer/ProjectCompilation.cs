@@ -237,8 +237,24 @@ public sealed class ProjectCompilation : IDisposable
     /// the solution was opened, which is worse than not answering because it
     /// looks current.
     /// </remarks>
-    public async Task FileChangedAsync(string path, CancellationToken ct = default)
+    public Task FileChangedAsync(string path, CancellationToken ct = default) =>
+        FileChangedAsync(path, projectStructureChanged: false, ct);
+
+    /// <summary>
+    /// Tells the compilation that a file on disk changed, including whether
+    /// the project file set may have changed.
+    /// </summary>
+    /// <remarks>
+    /// MSBuild globs include new Visual Basic files and exclude deleted ones.
+    /// Reopening the project is necessary for Roslyn to reflect those changes;
+    /// replacing text alone cannot add or remove a project document.
+    /// </remarks>
+    public async Task FileChangedAsync(
+        string path, bool projectStructureChanged, CancellationToken ct = default)
     {
+        if (!IsReady && _loading is { } loading)
+            await loading.WaitAsync(ct).ConfigureAwait(false);
+
         if (!IsReady) return;
         Interlocked.Increment(ref _revision);
 
@@ -248,7 +264,8 @@ public sealed class ProjectCompilation : IDisposable
         // in another editor.
         if (path.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase) ||
             path.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
+            path.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase) ||
+            (projectStructureChanged && path.EndsWith(".vb", StringComparison.OrdinalIgnoreCase)))
         {
             IsReady = false;
             _loading = LoadAsync(_target!, ct);

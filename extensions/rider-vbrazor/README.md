@@ -21,7 +21,8 @@ is the compiler.
 It needs a solution or a `.vbproj` in the folder you open: the language server
 compiles the project to answer about types, and finds one on its own. A single
 loose file gets markup support and nothing more — which it says, rather than
-guessing.
+guessing. While the server is running, changes to `.vb` model files in the
+project are sent to it so completion and other type information can refresh.
 
 ## Installing it
 

@@ -34,6 +34,10 @@ class VbHtmlLspServerSupportProvider : LspServerSupportProvider {
         // are missing, which is better than refusing to show it.
         if (findServer() == null) return
 
+        // Project services are lazy; requesting it here installs its VFS
+        // listener when the language server becomes relevant to this project.
+        project.getService(VbHtmlWatchedFilesService::class.java)
+
         serverStarter.ensureServerStarted(VbHtmlLspServerDescriptor(project))
     }
 

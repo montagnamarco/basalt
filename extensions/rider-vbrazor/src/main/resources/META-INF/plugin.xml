@@ -82,6 +82,9 @@
         <platform.lsp.serverSupportProvider
             implementation="com.basalt.vbrazor.VbHtmlLspServerSupportProvider" />
 
+        <projectService
+            serviceImplementation="com.basalt.vbrazor.VbHtmlWatchedFilesService" />
+
         <!--
             Tidies a line when the caret leaves it by any means. The protocol's
             onTypeFormatting only fires on characters the author types, so

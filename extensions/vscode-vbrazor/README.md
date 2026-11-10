@@ -33,7 +33,7 @@ which the VB compiler builds like any other source file.
 
 | Setting | Meaning |
 | --- | --- |
-| `vbrazor.server.path` | Path to the language server. Empty uses the bundled copy. |
+| `vbrazor.server.path` | Path to the language server. Empty uses the bundled copy, then searches `PATH`. |
 | `vbrazor.trace.server` | Logs the conversation with the server: `off`, `messages`, `verbose`. |
 
 ## What you need first
@@ -75,9 +75,9 @@ The runtime identifier is the machine the extension will run on: `osx-arm64`,
 `osx-x64`, `linux-x64` or `win-x64`. A `.vsix` carries one, so publishing for
 several means one package each.
 
-Without that folder the extension still loads, and looks for
-`vbrazor-langserver` on the PATH instead — which is what
-`vbrazor.server.path` overrides.
+Without that folder the extension searches `PATH` for `vbrazor-langserver`
+instead — which is what `vbrazor.server.path` overrides. On Windows it searches
+for `vbrazor-langserver.exe`.
 
 ## When it does not work
 

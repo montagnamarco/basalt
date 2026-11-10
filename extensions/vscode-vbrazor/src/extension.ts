@@ -204,5 +204,29 @@ function resolveServer(context: vscode.ExtensionContext): string | undefined {
 
     const bundled = path.join(context.extensionPath, 'server', name);
 
-    return fs.existsSync(bundled) ? bundled : undefined;
+    if (fs.existsSync(bundled)) return bundled;
+
+    return findOnPath(name);
+}
+
+/** Searches PATH when the extension has no bundled server. */
+function findOnPath(executableName: string): string | undefined {
+    const pathValue = process.env.PATH;
+    if (!pathValue) return undefined;
+
+    for (const directory of pathValue.split(path.delimiter)) {
+        if (directory.length === 0) continue;
+
+        const candidate = path.join(directory, executableName);
+
+        try {
+            if (!fs.statSync(candidate).isFile()) continue;
+            fs.accessSync(candidate, fs.constants.X_OK);
+            return candidate;
+        } catch {
+            // PATH entries can be stale or inaccessible; keep looking.
+        }
+    }
+
+    return undefined;
 }

@@ -26,9 +26,16 @@ public sealed class VbHtmlLanguageClient : ILanguageClient
 
     public object? InitializationOptions => null;
 
-    // Both, because the server answers both: watching only the view meant a
-    // page edited outside the editor was never reported to the server.
-    public IEnumerable<string>? FilesToWatch => new[] { "**/*.vbhtml", "**/*.vbpage", "**/*.vbrazor" };
+    // The server compiles the VB model with the view, so changes to either a
+    // model file or its project must invalidate the language-service context.
+    public IEnumerable<string>? FilesToWatch => new[]
+    {
+        "**/*.vbhtml",
+        "**/*.vbpage",
+        "**/*.vbrazor",
+        "**/*.vb",
+        "**/*.vbproj"
+    };
 
     public bool ShowNotificationOnInitializeFailed => true;
 

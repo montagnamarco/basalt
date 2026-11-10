@@ -42,7 +42,7 @@ supports.
 |---|---|---|---|
 | Starts the server | yes | yes | yes |
 | Syntax colouring | yes, TextMate grammar | file type registered | content type registered |
-| Watches `.vb` files for model changes | yes | not yet | not yet |
+| Watches `.vb` files for model changes | yes | implemented, build verification pending | declared through the language client |
 | Published to a marketplace | not yet | not yet | not yet |
 | Tried end to end in the editor | not yet | not yet | not yet |
 

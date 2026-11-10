@@ -1,4 +1,6 @@
 using Basalt.Razor.Vb.LanguageServer;
+using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using OmniSharp.Extensions.LanguageServer.Protocol.Workspace;
 
 namespace Basalt.Tests;
 
@@ -45,7 +47,7 @@ public sealed class LanguageServerCompilationTests : IDisposable
             """);
 
         File.WriteAllText(Path.Combine(_root, "Customer.vb"), """
-            Public Class Customer
+            Partial Public Class Customer
                 Public Property Name As String
                 Public Property Orders As Integer
             End Class
@@ -203,6 +205,77 @@ public sealed class LanguageServerCompilationTests : IDisposable
             .GetCompletionsAsync(document, caret, TestContext.Current.CancellationToken);
 
         Assert.Contains(items, i => i.DisplayText == "Nickname");
+    }
+
+    [Fact]
+    public async Task WatchedFileCreationAndDeletionRefreshTheModelsMembers()
+    {
+        var root = WriteProject();
+
+        using var compilation = new ProjectCompilation();
+        compilation.StartLoading(root);
+        await compilation.Loaded;
+
+        if (!compilation.IsReady)
+        {
+            Assert.SkipWhen(true, $"the project did not load: {compilation.Problem}");
+            return;
+        }
+
+        var partialCustomer = Path.Combine(root, "CustomerDetails.vb");
+        var handler = new VbHtmlWatchedFilesHandler(compilation);
+
+        var originalMembers = await GetCustomerMembersAsync(root, compilation);
+        Assert.Contains("Name", originalMembers);
+
+        File.WriteAllText(partialCustomer, """
+            Partial Public Class Customer
+                Public Property Nickname As String
+            End Class
+            """);
+
+        await handler.Handle(
+            new DidChangeWatchedFilesParams
+            {
+                Changes = new Container<FileEvent>(
+                    [new FileEvent { Uri = new Uri(partialCustomer), Type = FileChangeType.Created }])
+            },
+            TestContext.Current.CancellationToken);
+        await compilation.Loaded;
+
+        var createdMembers = await GetCustomerMembersAsync(root, compilation);
+        Assert.Contains("Name", createdMembers);
+        Assert.Contains("Nickname", createdMembers);
+
+        File.Delete(partialCustomer);
+
+        await handler.Handle(
+            new DidChangeWatchedFilesParams
+            {
+                Changes = new Container<FileEvent>(
+                    [new FileEvent { Uri = new Uri(partialCustomer), Type = FileChangeType.Deleted }])
+            },
+            TestContext.Current.CancellationToken);
+        await compilation.Loaded;
+
+        var remainingMembers = await GetCustomerMembersAsync(root, compilation);
+        Assert.Contains("Name", remainingMembers);
+        Assert.DoesNotContain("Nickname", remainingMembers);
+    }
+
+    private static async Task<IReadOnlyList<string>> GetCustomerMembersAsync(
+        string root, ProjectCompilation compilation)
+    {
+        var document = new Basalt.Extensibility.LanguageDocument(
+            Path.Combine(root, "Views", "Home", "Index.vbhtml"),
+            "@ModelType Global.Site.Customer\n<p>@Model.N</p>\n");
+        var caret = document.Text.IndexOf("@Model.N", StringComparison.Ordinal)
+                  + "@Model.N".Length;
+
+        var items = await compilation.Provider.Completion!
+            .GetCompletionsAsync(document, caret, TestContext.Current.CancellationToken);
+
+        return items.Select(item => item.DisplayText).ToArray();
     }
 
     [Fact]
