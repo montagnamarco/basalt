@@ -428,7 +428,8 @@ public partial class TabControl : Control
         foreach (var page in TabPagesSnapshot())
         {
             var shouldBeVisible = page == selected;
-            if (page.Visible != shouldBeVisible) page.Visible = shouldBeVisible;
+            // Hidden preview forms mask effective visibility; selection must still update each page's own state.
+            if (page.DesiredVisibility != shouldBeVisible) page.Visible = shouldBeVisible;
         }
 
         if (updateFocus && selected is { Visible: true } && ContainsFocus)

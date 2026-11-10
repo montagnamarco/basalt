@@ -186,6 +186,7 @@ public sealed partial class WinFormsDesignSurface : ContentControl
     public void Select(FormsControl? control)
     {
         if (control is not null && !BelongsToRoot(control)) return;
+        if (RevealContainingTabPages(control)) RefreshForm();
         if (_selection.Count == 1 && ReferenceEquals(_selection[0], control)) return;
         if (_selection.Count == 0 && control is null) return;
 
@@ -208,6 +209,7 @@ public sealed partial class WinFormsDesignSurface : ContentControl
                 || !ReferenceEquals(control.Parent, parent));
         }
         if (primary is not null && selected.Remove(primary)) selected.Add(primary);
+        if (RevealContainingTabPages(selected.LastOrDefault())) RefreshForm();
         if (_selection.SequenceEqual(selected)) return;
 
         _selection.Clear();
@@ -323,6 +325,12 @@ public sealed partial class WinFormsDesignSurface : ContentControl
             ? HandleAt(BoundsOnHost(primary), at)
             : null;
         var hit = handle is null ? SelectableOf(HitTest(at)) : primary;
+
+        if (handle is null && e.KeyModifiers == KeyModifiers.None && TryNavigateTabHeader(hit, at))
+        {
+            e.Handled = true;
+            return;
+        }
 
         if (handle is not null && _selection.Count > 1)
             Select(primary);

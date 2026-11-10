@@ -53,6 +53,30 @@ public class TabControlTests
         Assert.True(two.Visible);
     }
 
+    [AvaloniaFact]
+    public void SelectingPageBeforeShowingFormHidesThePreviousPage()
+    {
+        using var form = new Form();
+        var tabs = new TabControl();
+        var firstPage = new TabPage("First");
+        var secondPage = new TabPage("Second");
+        tabs.TabPages.AddRange(firstPage, secondPage);
+        form.Controls.Add(tabs);
+
+        tabs.SelectedTab = secondPage;
+        form.Show();
+
+        try
+        {
+            Assert.False(firstPage.Visible);
+            Assert.True(secondPage.Visible);
+        }
+        finally
+        {
+            form.Close();
+        }
+    }
+
     [Fact]
     public void Only_TabPages_can_be_added_to_the_Controls_collection()
     {
