@@ -198,9 +198,7 @@ internal sealed partial class WinFormsDesignerView : UserControl, IDisposable
             var originalNames = session.Document.DeclaredNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (typeof(Forms.Control).IsAssignableFrom(item.ControlType) && item.ControlType != typeof(Forms.ContextMenuStrip))
             {
-                var selected = _surface.SelectedControl;
-                var parent = selected is Forms.Panel or Forms.GroupBox or Forms.TabPage or Forms.Form
-                    ? selected : selected?.Parent ?? session.Form;
+                var parent = WinFormsDesignerDrop.FindContainer(_surface.SelectedControl) ?? session.Form;
                 await session.AddControlAsync(item.ControlType, session.NameOf(parent));
             }
             else await session.AddComponentAsync(item.ControlType);

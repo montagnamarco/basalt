@@ -14,7 +14,8 @@ public sealed partial class WinFormsDesignSurface
     {
         AddHandler(KeyDownEvent, (_, args) =>
         {
-            if (args.Handled || TabOrderMode
+            // Inline captions own text shortcuts before the surface can interpret them as control edits.
+            if (args.Handled || TabOrderMode || IsInlineMenuInput(args.Source)
                 || args.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta)) return;
             if (args.Key == Key.C && _selection.Any(control => !ReferenceEquals(control, _rootForm)))
                 CopyRequested?.Invoke();

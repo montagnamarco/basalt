@@ -1101,6 +1101,8 @@ public static class StringKeys
     public const string WinFormsSmartTagDockInParent = "WinFormsSmartTag_DockInParent";
     public const string WinFormsSmartTagUndockInParent = "WinFormsSmartTag_UndockInParent";
     public const string WinFormsSmartTagSizeMode = "WinFormsSmartTag_SizeMode";
+    public const string WinFormsSmartTagAddTab = "WinFormsSmartTag_AddTab";
+    public const string WinFormsSmartTagRemoveTab = "WinFormsSmartTag_RemoveTab";
 
     // "Select Resource" dialog for Image, BackgroundImage, InitialImage, ErrorImage
     // and Icon properties: Visual Studio's Local resource / Project resource file choice.

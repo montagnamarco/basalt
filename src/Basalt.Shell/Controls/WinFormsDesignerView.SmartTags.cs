@@ -41,6 +41,8 @@ internal sealed partial class WinFormsDesignerView
     {
         var items = new List<WinFormsSmartTagItem>();
 
+        if (selected is Forms.TabControl tabs) AddTabTasks(items, session, tabs);
+
         // A ContextMenuStrip's drop-down is a ToolStrip subtype too, but it is never placed on
         // the design surface with bounds of its own, so it never reaches this method in practice;
         // excluded anyway so a future caller cannot show a glyph with nothing underneath it.

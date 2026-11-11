@@ -85,10 +85,7 @@ internal sealed partial class WinFormsDesignerView
     private async Task PasteSelectionAsync()
     {
         if (_session is not { } session || s_controlClipboard is not { } payload) return;
-        var parent = _surface.SelectedControl;
-        while (parent is not null && !WinFormsDesignerDrop.CanContain(parent))
-            parent = parent.Parent;
-        parent ??= session.Form;
+        var parent = WinFormsDesignerDrop.FindContainer(_surface.SelectedControl) ?? session.Form;
         // Visual Studio offsets a copy pasted back onto its own form by the grid, so the copy is seen next to the original.
         var grid = _surface.GridSize;
         var gridStep = s_clipboardOrigin == _designerIdentity ? ((int Width, int Height)?)(grid.Width, grid.Height) : null;

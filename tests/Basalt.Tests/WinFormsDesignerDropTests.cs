@@ -18,6 +18,74 @@ namespace Basalt.Tests;
 
 public sealed class WinFormsDesignerDropTests
 {
+    [Fact]
+    public void DroppingOnEmptyTabControlPreservesTheContainingPanelsCoordinates()
+    {
+        using var panel = new Forms.Panel();
+        var tabs = new Forms.TabControl();
+        panel.Controls.Add(tabs);
+
+        var placement = WinFormsDesignerDrop.Resolve(typeof(Forms.Button), new Point(70, 80),
+            _ => tabs, control =>
+            {
+                Assert.Same(panel, control);
+                return new Rect(10, 20, 200, 150);
+            }, panel);
+
+        Assert.NotNull(placement);
+        Assert.Same(panel, placement.Parent);
+        Assert.Equal(new Drawing.Point(60, 60), placement.Location);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(Forms.TabAlignment.Top)]
+    [InlineData(Forms.TabAlignment.Bottom)]
+    [InlineData(Forms.TabAlignment.Left)]
+    [InlineData(Forms.TabAlignment.Right)]
+    public void DroppingOnTabHeaderTargetsTheActivePage(Forms.TabAlignment alignment)
+    {
+        using var form = new Forms.Form
+        {
+            ClientSize = new Drawing.Size(400, 300),
+            FormBorderStyle = Forms.FormBorderStyle.None,
+        };
+        var tabs = new Forms.TabControl
+        {
+            Bounds = new Drawing.Rectangle(20, 20, 300, 220),
+            Alignment = alignment,
+        };
+        tabs.TabPages.AddRange(new Forms.TabPage("First"), new Forms.TabPage("Second"));
+        form.Controls.Add(tabs);
+        tabs.SelectedIndex = 1;
+        var surface = new WinFormsDesignSurface { RootForm = form };
+        var window = new Window { Content = surface, Width = 500, Height = 400 };
+        window.Show();
+
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var header = tabs.GetTabRect(1);
+            var formPoint = form.PointToClient(tabs.PointToScreen(
+                new Drawing.Point(header.X + header.Width / 2, header.Y + header.Height / 2)));
+            var headerCenter = new Point(12 + formPoint.X, 12 + formPoint.Y);
+            var position = surface.TranslatePoint(headerCenter, window)!.Value;
+            var received = new List<WinFormsControlDrop>();
+            surface.ControlDropRequested += received.Add;
+            var drop = new DragEventArgs(DragDrop.DropEvent, Transfer(typeof(Forms.Button)),
+                window, position, KeyModifiers.None);
+
+            surface.RaiseEvent(drop);
+
+            var placement = Assert.Single(received);
+            Assert.Same(tabs.TabPages[1], placement.Parent);
+            Assert.Equal(Drawing.Point.Empty, placement.Location);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public void RoutedDragOverAndDropUseNestedContainerClientCoordinates()
     {

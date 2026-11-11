@@ -38,9 +38,13 @@ internal static class WinFormsDesignerDrop
         if (!typeof(FormsControl).IsAssignableFrom(type))
             return new(type, root, DrawingPoint.Empty);
 
-        var parent = hitTest(at);
-        while (parent is not null && !CanContain(parent)) parent = parent.Parent;
+        var hit = hitTest(at);
+        var parent = FindContainer(hit);
         if (parent is null) return null;
+
+        // Headers lie outside the page; their coordinates would place children beyond bottom/right pages.
+        if (hit is System.Windows.Forms.TabControl tabs && ReferenceEquals(tabs.SelectedTab, parent))
+            return new(type, parent, DrawingPoint.Empty);
 
         var bounds = boundsOnHost(parent);
         var insetX = parent.NonClient.Left;
@@ -84,6 +88,19 @@ internal static class WinFormsDesignerDrop
         Canvas.SetLeft(ghost, bounds.X + insetX + drop.Location.X);
         Canvas.SetTop(ghost, bounds.Y + insetY + drop.Location.Y);
         adorners.Children.Add(ghost);
+    }
+
+    internal static FormsControl? FindContainer(FormsControl? control)
+    {
+        while (control is not null)
+        {
+            // A TabControl owns pages; visual children belong to its active page.
+            if (control is System.Windows.Forms.TabControl { SelectedTab: { } page }) return page;
+            if (CanContain(control)) return control;
+            control = control.Parent;
+        }
+
+        return null;
     }
 
     internal static bool CanContain(FormsControl control) =>

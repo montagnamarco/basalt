@@ -112,6 +112,55 @@ public sealed class WinFormsDesignerClipboardInteractionTests : IDisposable
         }
     }
 
+    [AvaloniaFact]
+    public async Task CrossDocumentPasteIntoSelectedTabControlUsesItsActivePageAndCanBeUndone()
+    {
+        var source = WinFormsDesignerDocumentTests.Source.Replace(
+            "Me.Button1.Tag = DangerousCall()", "Me.Button1.Tag = Nothing", StringComparison.Ordinal);
+        var sourceDocument = new EditorDocumentViewModel(
+            "Source.Designer.vb", source, true);
+        var targetDocument = new EditorDocumentViewModel(
+            "Target.Designer.vb", WinFormsDesignerTabNavigationTests.Source, true);
+        using var sourceView = new WinFormsDesignerView(sourceDocument);
+        using var targetView = new WinFormsDesignerView(targetDocument);
+        var sourceWindow = new Window { Content = sourceView, Width = 1100, Height = 700 };
+        var targetWindow = new Window { Content = targetView, Width = 1100, Height = 700 };
+        sourceWindow.Show();
+        targetWindow.Show();
+
+        try
+        {
+            var sourceSurface = Assert.Single(sourceView.GetVisualDescendants().OfType<WinFormsDesignSurface>());
+            var targetSurface = Assert.Single(targetView.GetVisualDescendants().OfType<WinFormsDesignSurface>());
+            await WaitUntilAsync(() => sourceSurface.RootForm is not null && targetSurface.RootForm is not null);
+            sourceSurface.Select(sourceSurface.RootForm!.Controls[0].Controls[0]);
+            SendKey(sourceSurface, Key.C);
+            await WaitUntilAsync(() => sourceView.IsEnabled && targetSurface.CanPasteControls?.Invoke() == true);
+
+            var tabs = Assert.IsType<System.Windows.Forms.TabControl>(targetSurface.RootForm!.Controls[0]);
+            tabs.SelectedIndex = 1;
+            targetSurface.Select(tabs);
+            SendKey(targetSurface, Key.V);
+            await WaitUntilAsync(() => targetView.IsEnabled && targetSurface.SelectedControl is System.Windows.Forms.Button);
+
+            var pasted = Assert.IsType<System.Windows.Forms.Button>(targetSurface.SelectedControl);
+            Assert.Equal("SecondPage", pasted.Parent!.Name);
+            Assert.Equal("Before", pasted.Text);
+            Assert.Equal(source, sourceDocument.Text);
+            Assert.Contains("Me.SecondPage.Controls.Add(Me.Button1)", targetDocument.Text);
+
+            var undo = targetView.GetVisualDescendants().OfType<Button>()
+                .First(button => Equals(button.Content, Basalt.Core.Localization.Localizer.Get(Basalt.Core.Localization.StringKeys.MenuEditUndo)));
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => targetDocument.Text == WinFormsDesignerTabNavigationTests.Source);
+        }
+        finally
+        {
+            sourceWindow.Close();
+            targetWindow.Close();
+        }
+    }
+
     private static void SendKey(Control control, Key key)
     {
         var args = new KeyEventArgs

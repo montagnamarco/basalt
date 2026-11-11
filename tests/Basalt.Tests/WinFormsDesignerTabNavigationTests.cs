@@ -15,7 +15,7 @@ namespace Basalt.Tests;
 
 public sealed class WinFormsDesignerTabNavigationTests
 {
-    private const string Source = """
+    internal const string Source = """
         Partial Class TabForm
             Inherits System.Windows.Forms.Form
             Private Sub InitializeComponent()
@@ -38,11 +38,16 @@ public sealed class WinFormsDesignerTabNavigationTests
         """;
 
     [AvaloniaTheory]
-    [InlineData(Forms.TabAlignment.Top)]
-    [InlineData(Forms.TabAlignment.Bottom)]
-    [InlineData(Forms.TabAlignment.Left)]
-    [InlineData(Forms.TabAlignment.Right)]
-    public async Task HeaderClickNavigatesWithoutEditingSourceAndToolboxAddsToThatPage(Forms.TabAlignment alignment)
+    [InlineData(Forms.TabAlignment.Top, false)]
+    [InlineData(Forms.TabAlignment.Bottom, false)]
+    [InlineData(Forms.TabAlignment.Left, false)]
+    [InlineData(Forms.TabAlignment.Right, false)]
+    [InlineData(Forms.TabAlignment.Top, true)]
+    [InlineData(Forms.TabAlignment.Bottom, true)]
+    [InlineData(Forms.TabAlignment.Left, true)]
+    [InlineData(Forms.TabAlignment.Right, true)]
+    public async Task HeaderClickNavigatesWithoutEditingSourceAndToolboxAddsToThatPage(
+        Forms.TabAlignment alignment, bool selectTabControl)
     {
         var directory = Directory.CreateTempSubdirectory("basalt-designer-tabs-");
         var source = new Basalt.Workspace.WinFormsDesignerDocument(Source)
@@ -65,6 +70,8 @@ public sealed class WinFormsDesignerTabNavigationTests
             Assert.Equal(originalBounds, tabs.Bounds);
             Assert.Equal(source, document.Text);
             Assert.False(document.IsModified);
+
+            if (selectTabControl) surface.Select(tabs);
 
             var toolbox = Assert.Single(view.GetVisualDescendants().OfType<ToolboxList>()).List;
             toolbox.SelectedItem = toolbox.ItemsSource!.OfType<WinFormsToolboxItem>()
