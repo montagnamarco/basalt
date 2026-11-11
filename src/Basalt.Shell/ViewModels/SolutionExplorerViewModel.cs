@@ -171,7 +171,8 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(solutionOrProjectPath));
         _solutionDirectory = directory;
-        if (directory is not null) PopulateFrom(root, directory, inSolution: isSolution);
+        if (directory is not null && !PopulateProjectBesideSolution(root, directory))
+            PopulateFrom(root, directory, inSolution: isSolution);
 
         if (isSolution) AddSolutionProjectsOutsideTree(root);
 
@@ -184,6 +185,25 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
 
         Roots.Add(root);
         Loaded?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool PopulateProjectBesideSolution(SolutionTreeNode root, string directory)
+    {
+        if (_solutionProjects is not { Count: 1 }) return false;
+
+        var projectPath = _solutionProjects[0];
+        if (!string.Equals(Path.GetDirectoryName(projectPath), directory, PathCase)) return false;
+
+        // The same-directory layout is offered by both project wizards. The
+        // solution still needs a project node even though no folder supplies it.
+        var project = new SolutionTreeNode(Path.GetFileNameWithoutExtension(projectPath), projectPath, NodeKind.Project)
+        {
+            FolderPath = directory
+        };
+        _shownProjects.Add(projectPath);
+        PopulateFrom(project, directory, inSolution: true);
+        root.Children.Add(project);
+        return true;
     }
 
     /// <summary>
@@ -302,6 +322,7 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
         var rootFile = parent.Kind is NodeKind.Solution or NodeKind.Project
             ? Path.GetFullPath(parent.Path)
             : null;
+        var loadedFile = LoadedPath is null ? null : Path.GetFullPath(LoadedPath);
 
         foreach (var subdirectory in Directory.EnumerateDirectories(directory).OrderBy(d => d))
         {
@@ -334,6 +355,7 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
         var listed = Directory.EnumerateFiles(directory)
             .Where(file => !IsNoise(Path.GetFileName(file)))
             .Where(file => rootFile is null || Path.GetFullPath(file) != rootFile)
+            .Where(file => !string.Equals(Path.GetFullPath(file), loadedFile, PathCase))
             .Where(file => !IsSolutionProjectShownElsewhere(file, directory, inSolution))
             .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
             .ToArray();

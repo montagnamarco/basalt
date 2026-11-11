@@ -126,6 +126,46 @@ public sealed class SolutionExplorerProjectNodeTests : IDisposable
         Assert.DoesNotContain(Flatten(explorer.Roots), n => n.Name == "Probe.vbproj");
     }
 
+    [Theory]
+    [InlineData(".sln", false, false)]
+    [InlineData(".sln", true, false)]
+    [InlineData(".slnx", false, false)]
+    [InlineData(".slnx", true, false)]
+    [InlineData(".sln", false, true)]
+    [InlineData(".sln", true, true)]
+    [InlineData(".slnx", false, true)]
+    [InlineData(".slnx", true, true)]
+    public void AProjectBesideItsSolutionGroupsItsFilesUnderTheProject(string extension, bool showAllFiles, bool relativePath)
+    {
+        var projectPath = UserJourneyItemsTests.WriteConsoleProject(_root, "Probe");
+        var solutionPath = Path.Combine(_root, "Probe" + extension);
+        var solutionText = extension == ".slnx"
+            ? "<Solution><Project Path=\"Probe.vbproj\" /></Solution>"
+            : "Microsoft Visual Studio Solution File, Format Version 12.00\n"
+                + "Project(\"{F184B08F-C81C-45F6-A57F-5ABD9991F28F}\") = \"Probe\", \"Probe.vbproj\", \"{A3803348-62B1-456C-882E-234D527CD485}\"\nEndProject\n";
+        File.WriteAllText(solutionPath, solutionText);
+        File.WriteAllText(Path.Combine(_root, "MainForm.vb"), "Public Class MainForm\nEnd Class\n");
+        File.WriteAllText(Path.Combine(_root, "MainForm.Designer.vb"), "Partial Class MainForm\nEnd Class\n");
+        File.WriteAllText(Path.Combine(_root, "MainForm.resx"), "<root />");
+
+        var explorer = new SolutionExplorerViewModel { ShowAllFiles = showAllFiles };
+        var loadedPath = relativePath
+            ? Path.GetRelativePath(Environment.CurrentDirectory, solutionPath)
+            : solutionPath;
+        explorer.Load(loadedPath);
+
+        var solution = Assert.Single(explorer.Roots);
+        var project = Assert.Single(solution.Children);
+        Assert.Equal(NodeKind.Project, project.Kind);
+        Assert.Equal(projectPath, project.Path);
+        Assert.True(project.IsExpanded);
+        Assert.Contains(project.Children, node => node.Name == "Program.vb");
+
+        var form = project.Children.Single(node => node.Name == "MainForm.vb");
+        Assert.Equal(["MainForm.Designer.vb", "MainForm.resx"], form.Children.Select(node => node.Name));
+        Assert.DoesNotContain(Flatten(project.Children), node => node.Path == projectPath || node.Path == solutionPath);
+    }
+
     [Fact]
     public void AFolderWithNoProjectOrSeveralStaysAFolder()
     {
