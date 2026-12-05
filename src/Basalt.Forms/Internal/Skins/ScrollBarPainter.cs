@@ -1,9 +1,10 @@
 using System.Drawing;
+using System.Windows.Forms.Internal.Rendering;
 
 namespace System.Windows.Forms.Internal.Skins;
 
 /// <summary>
-/// Draws a classic Windows 2000 scroll bar: two arrow buttons, a dithered
+/// Draws a classic Windows scroll bar: two arrow buttons, a dithered
 /// track and a raised thumb. Shared by <see cref="ScrollBar"/> and meant for
 /// a window's own scroll bars too, which have no control of their own to
 /// paint from.
@@ -94,7 +95,7 @@ internal static partial class ScrollBarPainter
 
     private static void DrawArrowGlyph(Graphics graphics, int centerX, int centerY, ScrollButton direction, Color color)
     {
-        using var brush = new SolidBrush(color);
+        using var brush = new SolidBrush(ClassicControlPalette.Resolve(color));
 
         for (var step = 0; step < 4; step++)
         {
@@ -124,11 +125,11 @@ internal static partial class ScrollBarPainter
             return;
         }
 
-        using var face = new SolidBrush(SystemColors.Control);
-        using var outerLight = new SolidBrush(SystemColors.ControlLight);
-        using var outerDark = new SolidBrush(SystemColors.ControlDarkDark);
+        using var face = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.Control));
+        using var outerLight = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.ControlLight));
+        using var outerDark = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.ControlDarkDark));
         using var innerLight = new SolidBrush(SystemColors.ControlLightLight);
-        using var innerDark = new SolidBrush(SystemColors.ControlDark);
+        using var innerDark = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.ControlDark));
 
         graphics.FillRectangle(face, bounds);
         graphics.FillRectangle(outerLight, bounds.Left, bounds.Top, bounds.Width - 1, 1);
@@ -147,7 +148,7 @@ internal static partial class ScrollBarPainter
         if (track.Width <= 0 || track.Height <= 0) return;
 
         using var light = new SolidBrush(SystemColors.ControlLightLight);
-        using var face = new SolidBrush(SystemColors.Control);
+        using var face = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.Control));
 
         for (var y = track.Top; y < track.Bottom; y++)
         {

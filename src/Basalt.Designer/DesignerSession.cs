@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Xml.Linq;
 using Basalt.Core.Model;
 using Basalt.Designer.Model;
@@ -14,6 +15,8 @@ namespace Basalt.Designer;
 public sealed class DesignerSession
 {
     private readonly XamlPreviewRenderer _renderer = new();
+    private string? _previewProjectDirectory;
+    private string? _previewDocumentPath;
 
     public DesignerSession(XamlDocument document, SourceLanguage language)
     {
@@ -41,6 +44,43 @@ public sealed class DesignerSession
 
     public event EventHandler? SelectionChanged;
     public event EventHandler? DocumentModified;
+    public event EventHandler? PreviewContextChanged;
+
+    /// <summary>Provides the source root for resolving relative XAML before a build exists.</summary>
+    public void SetPreviewProjectDirectory(string projectDirectory, string? linkedProjectFilePath = null,
+        IReadOnlyDictionary<string, string>? linkedSources = null, string? projectAssemblyName = null)
+    {
+        _previewProjectDirectory = projectDirectory;
+        _previewDocumentPath = linkedProjectFilePath;
+        _renderer.LinkedSources = linkedSources;
+        _renderer.ProjectAssemblyName = projectAssemblyName;
+    }
+
+    public void RefreshPreview() => PreviewContextChanged?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Updates declared source aliases without replacing the build output used by the preview.</summary>
+    public void SetPreviewLinkedSources(IReadOnlyDictionary<string, string> linkedSources) =>
+        _renderer.LinkedSources = linkedSources;
+
+    public void SetPreviewContext(Assembly projectAssembly, string projectDirectory, string? applicationMarkup = null,
+        IReadOnlyDictionary<string, string>? applicationIncludes = null)
+    {
+        _renderer.LocalAssembly = projectAssembly;
+        _renderer.ApplicationMarkup = applicationMarkup;
+        _renderer.ApplicationIncludes = applicationIncludes;
+        _previewProjectDirectory = projectDirectory;
+        PreviewContextChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Releases the build output and optionally refreshes a session that stays open.</summary>
+    public void ReleasePreviewContext(bool refreshPreview = false)
+    {
+        _renderer.LocalAssembly = null;
+        _renderer.ApplicationMarkup = null;
+        _renderer.ApplicationIncludes = null;
+        if (refreshPreview)
+            PreviewContextChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public void Select(XElement? element)
     {
@@ -51,6 +91,49 @@ public sealed class DesignerSession
 
         if (element is not null) _selection.Add(element);
 
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Identifies a named selection without retaining the old document.</summary>
+    public readonly record struct SelectionIdentity(string Name, XName ElementType);
+
+    /// <summary>Captures the unambiguously named controls in selection order.</summary>
+    public IReadOnlyList<SelectionIdentity> CaptureSelection()
+    {
+        if (_selection.Count == 0) return [];
+
+        var names = Document.Root.DescendantsAndSelf().ToLookup(XamlDocument.GetName);
+        var identities = new List<SelectionIdentity>();
+
+        foreach (var element in _selection)
+        {
+            var name = XamlDocument.GetName(element);
+            if (!string.IsNullOrEmpty(name) && names[name].Count() == 1)
+                identities.Add(new SelectionIdentity(name, element.Name));
+        }
+
+        return identities;
+    }
+
+    /// <summary>Restores unambiguous named controls from a previous parse of the same view.</summary>
+    public void RestoreSelection(IReadOnlyList<SelectionIdentity> identities)
+    {
+        var names = Document.Root.DescendantsAndSelf().ToLookup(XamlDocument.GetName);
+        var restored = new List<XElement>();
+
+        foreach (var identity in identities)
+        {
+            if (names[identity.Name].Count() != 1) continue;
+
+            var newElement = names[identity.Name].Single();
+            if (newElement.Name == identity.ElementType)
+                restored.Add(newElement);
+        }
+
+        if (_selection.SequenceEqual(restored)) return;
+
+        _selection.Clear();
+        _selection.AddRange(restored);
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -567,17 +650,33 @@ public sealed class DesignerSession
 
     public void Undo()
     {
+        if (!History.CanUndo) return;
+
         History.Undo();
-        DocumentModified?.Invoke(this, EventArgs.Empty);
+        NotifyHistoryChange();
     }
 
     public void Redo()
     {
+        if (!History.CanRedo) return;
+
         History.Redo();
+        NotifyHistoryChange();
+    }
+
+    private void NotifyHistoryChange()
+    {
+        var removedCount = _selection.RemoveAll(element => !element.AncestorsAndSelf().Contains(Document.Root));
+        if (removedCount > 0)
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+
         DocumentModified?.Invoke(this, EventArgs.Empty);
     }
 
-    public PreviewResult Render() => _renderer.Render(Document);
+    public PreviewResult Render() => _renderer.Render(Document, _previewProjectDirectory, _previewDocumentPath);
+
+    public Task<PreviewResult> RenderAsync(CancellationToken cancellationToken) =>
+        _renderer.RenderAsync(Document, _previewProjectDirectory, cancellationToken, _previewDocumentPath);
 
     public string GenerateCodeBehind() => CodeBehindGenerator.Generate(Document, Language);
 

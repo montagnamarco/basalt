@@ -16,6 +16,9 @@ public sealed record Breakpoint(
 
 public sealed record StackFrame(string Method, string? FilePath, int Line)
 {
+    public string? ModuleId { get; init; }
+    public string? DebugDocumentPath { get; init; }
+
     /// <summary>The published stop this event frame belongs to; ordinary stack-list entries may omit it.</summary>
     public DebugStopContext? StopContext { get; init; }
 }

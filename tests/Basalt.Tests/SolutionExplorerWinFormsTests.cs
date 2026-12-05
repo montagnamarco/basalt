@@ -218,6 +218,44 @@ public sealed class SolutionExplorerWinFormsTests : IDisposable
     }
 
     [Fact]
+    public void UserFileKeepsItsPrivatePermissionsAfterAnotherSessionIsSaved()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file modes require Unix.");
+            return;
+        }
+
+        var solution = Write("App.slnx");
+        var userFile = SolutionUserSessionStore.PathFor(solution);
+        var session = new SolutionSession { SolutionPath = solution };
+        var permittedMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.True(SolutionUserSessionStore.Write(session));
+        File.SetUnixFileMode(userFile, permittedMode);
+
+        session.BuildConfiguration = "Release";
+        Assert.True(SolutionUserSessionStore.Write(session));
+
+        Assert.Equal(permittedMode, File.GetUnixFileMode(userFile));
+        Assert.Equal("Release", SolutionUserSessionStore.Read(solution)?.BuildConfiguration);
+    }
+
+    [Fact]
+    public void SessionOwnedByAnotherSolutionIsNotReadOrReplaced()
+    {
+        var solution = Write("App.slnx");
+        var otherSolution = Write("Other.slnx");
+        Assert.True(SolutionUserSessionStore.Write(new SolutionSession { SolutionPath = otherSolution }));
+        var userFile = SolutionUserSessionStore.PathFor(solution);
+        File.Copy(SolutionUserSessionStore.PathFor(otherSolution), userFile);
+        var original = File.ReadAllBytes(userFile);
+
+        Assert.Null(SolutionUserSessionStore.Read(solution));
+        Assert.False(SolutionUserSessionStore.Write(new SolutionSession { SolutionPath = solution }));
+        Assert.Equal(original, File.ReadAllBytes(userFile));
+    }
+
+    [Fact]
     public void ForeignUserFileIsPreserved()
     {
         var solution = Write("App.slnx");
@@ -229,6 +267,29 @@ public sealed class SolutionExplorerWinFormsTests : IDisposable
         {
             SolutionPath = solution
         }));
+        Assert.Equal(foreign, File.ReadAllText(userFile));
+    }
+
+    [Theory]
+    [InlineData("Format")]
+    [InlineData("Version")]
+    public void UserFileWithoutExplicitOwnershipMetadataIsPreserved(string missingProperty)
+    {
+        var solution = Write("App.slnx");
+        var userFile = SolutionUserSessionStore.PathFor(solution);
+        var session = new SolutionSession { SolutionPath = solution };
+        var properties = new Dictionary<string, object>
+        {
+            ["Format"] = "BasaltSolutionSession",
+            ["Version"] = 1,
+            ["Session"] = session
+        };
+        properties.Remove(missingProperty);
+        var foreign = System.Text.Json.JsonSerializer.Serialize(properties);
+        File.WriteAllText(userFile, foreign);
+
+        Assert.Null(SolutionUserSessionStore.Read(solution));
+        Assert.False(SolutionUserSessionStore.Write(session));
         Assert.Equal(foreign, File.ReadAllText(userFile));
     }
 

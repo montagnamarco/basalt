@@ -12,8 +12,8 @@ pack.sh needs Git Bash and `strings`; this runs in Windows PowerShell 5.1 or
 PowerShell 7 with nothing else installed. Both scripts must say the same
 thing, so a change to one is a change to the other.
 
-Note that verification installs Basalt.Templates into the user's dotnet new
-cache, exactly as pack.sh does. Use -SkipTest to pack only.
+Verification uses a temporary NuGet cache and dotnet new template hive.
+Use -SkipTest to pack only.
 
 .EXAMPLE
 build\pack.ps1
@@ -28,17 +28,10 @@ param(
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
-$out = Join-Path $root "artifacts"
-$projects = @(
-    "src/Basalt.Razor.Vb.Generator",
-    "src/Basalt.Razor.Vb.AspNetCore",
-    "src/Basalt.Razor.Vb.Hosting",
-    "templates",
-    "src/Basalt.Drawing",
-    "src/Basalt.WinForms"
-)
+$out = if ($env:BASALT_PACKAGE_ROOT) { $env:BASALT_PACKAGE_ROOT } else { Join-Path $root "artifacts" }
+$target = "NuGet"
 if ($WinFormsOnly) {
-    $projects = @("src/Basalt.Drawing", "src/Basalt.WinForms")
+    $target = "WinForms"
 }
 
 # A native command that fails does not stop a PowerShell script on its own:
@@ -53,6 +46,7 @@ function Invoke-Checked {
 Write-Host "==> Packing into $out"
 # Preserve IDE archives and staging folders prepared by build/Packages.proj.
 New-Item -ItemType Directory -Force $out | Out-Null
+$out = (Resolve-Path -LiteralPath $out).ProviderPath
 $checksums = Join-Path $out "SHA256SUMS"
 if (Test-Path $checksums) {
     Remove-Item $checksums -Force -ErrorAction Stop
@@ -61,8 +55,8 @@ Get-ChildItem $out -File | Where-Object {
     $_.Extension -in @(".nupkg", ".snupkg")
 } | Remove-Item -Force
 
-foreach ($project in $projects) {
-    Invoke-Checked "dotnet pack $project" { dotnet pack (Join-Path $root $project) -c Release -o $out --nologo -v q }
+Invoke-Checked "dotnet msbuild ($target)" {
+    dotnet msbuild (Join-Path $root "build/Packages.proj") "-t:$target" "-p:PackageRoot=$out" -nologo -v:q
 }
 
 Get-ChildItem $out -Filter *.nupkg | ForEach-Object { Write-Host "    $($_.Name)" }
@@ -75,7 +69,13 @@ if ($SkipTest) {
 $work = Join-Path ([IO.Path]::GetTempPath()) ("basalt-pack-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force $work | Out-Null
 
+$previousNugetPackages = $env:NUGET_PACKAGES
+$templateHive = Join-Path $work "template-hive"
+
 try {
+    # An earlier package at the same version must not satisfy the consumer restore.
+    $env:NUGET_PACKAGES = Join-Path $work "packages"
+
     # A project that has only Basalt.WinForms, as a user's would: a net10.0
     # VB WinExe restored from the local feed. Built and not run, because
     # starting a window needs a display. See pack.sh for what this catches.
@@ -153,16 +153,12 @@ End Class
     <add key="local" value="$out" />
     <add key="nuget" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="local"><package pattern="Basalt.*" /></packageSource>
+    <packageSource key="nuget"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
 </configuration>
 "@
-
-    # Cached copies of an earlier pack at the same version would be restored
-    # instead of the ones just built.
-    $nugetCache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME ".nuget\packages" }
-    foreach ($id in "basalt.winforms", "basalt.drawing") {
-        $cachedPackage = Join-Path $nugetCache $id
-        if (Test-Path $cachedPackage) { Remove-Item -Recurse -Force $cachedPackage }
-    }
 
     Invoke-Checked "dotnet build (WinForms)" { dotnet build $app -c Release --nologo -v q }
     Write-Host "==> A WinForms project builds against Basalt.WinForms."
@@ -201,12 +197,11 @@ End Class
     }
 
     # Then really installed, because a correct layout can still fail to register.
-    dotnet new uninstall Basalt.Templates *> $null
-    Invoke-Checked "dotnet new install" { dotnet new install $templatePackage.FullName | Out-Null }
+    Invoke-Checked "dotnet new install" { dotnet new install $templatePackage.FullName --debug:custom-hive $templateHive | Out-Null }
 
     Write-Host "==> Verifying against a project that only has the packages"
     $site = Join-Path $work "Site"
-    Invoke-Checked "dotnet new mvc" { dotnet new mvc -lang VB -o $site | Out-Null }
+    Invoke-Checked "dotnet new mvc" { dotnet new mvc -lang VB -o $site --no-update-check --debug:custom-hive $templateHive | Out-Null }
 
     # Written before the first build: MSBuild expands the props globs when
     # the project is evaluated.
@@ -223,16 +218,12 @@ End Class
     <add key="local" value="$out" />
     <add key="nuget" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="local"><package pattern="Basalt.*" /></packageSource>
+    <packageSource key="nuget"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
 </configuration>
 "@
-
-    # Cached copies of a previous pack at the same version would be restored
-    # instead of the ones just built.
-    $packages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME ".nuget\packages" }
-    foreach ($id in "basalt.razor.vb", "basalt.razor.vb.aspnetcore", "basalt.razor.vb.hosting") {
-        $cached = Join-Path $packages $id
-        if (Test-Path $cached) { Remove-Item -Recurse -Force $cached }
-    }
 
     Invoke-Checked "dotnet build" { dotnet build $site -c Release --nologo -v q }
 
@@ -258,5 +249,6 @@ End Class
     Write-Host "    dotnet nuget push `"$out\*.nupkg`" -s https://api.nuget.org/v3/index.json -k YOUR_KEY"
 }
 finally {
+    $env:NUGET_PACKAGES = $previousNugetPackages
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

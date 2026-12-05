@@ -40,11 +40,12 @@ tolerances remain unchanged when evidence is enabled.
 ## CI conformance gate
 
 `.github/workflows/conformance.yml` generates the Drawing and Forms references
-on Windows for each run, archives them with the commit, runner and environment
-metadata, and runs the mandatory golden comparisons on Windows, macOS and
-Linux. Download `windows-conformance-oracles` to reproduce a run; its `drawing`
+on Windows for .NET 10 and .NET 11, archives them with the commit, runner and
+environment metadata, and runs the matching golden comparisons on Windows,
+macOS and Linux. Download `windows-conformance-oracles-<framework>` to reproduce
+a run. Its `drawing`
 directory can be passed directly to `BASALT_DRAWING_GOLDENS_DIRECTORY`.
-`conformance-results-<os>` contains test results and any recorded image evidence,
+`conformance-results-<os>-<framework>` contains test results and any recorded image evidence,
 including on failure. Both artifacts are retained for 30 days. The gate compares
 existing pixel scenarios with their current tolerance; `measurements.json` is
 archived as reference data, but is not asserted by these golden tests.

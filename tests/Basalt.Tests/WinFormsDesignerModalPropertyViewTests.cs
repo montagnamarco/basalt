@@ -14,6 +14,59 @@ namespace Basalt.Tests;
 
 public sealed class WinFormsDesignerModalPropertyViewTests
 {
+    [AvaloniaFact]
+    public async Task ColorDialogRestoresTheInheritedBackground()
+    {
+        var source = WinFormsDesignerDocumentTests.Source.Replace(
+            "Me.Panel1.Size =",
+            "Me.BackColor = System.Drawing.Color.CornflowerBlue\n"
+            + "        Me.Panel1.BackColor = System.Drawing.Color.Red\n"
+            + "        Me.Panel1.Size =",
+            StringComparison.Ordinal);
+        var document = new EditorDocumentViewModel("MainForm.Designer.vb", source, true);
+        using var view = new WinFormsDesignerView(document);
+        var owner = new Window { Content = view, Width = 1100, Height = 700 };
+        owner.Show();
+
+        try
+        {
+            var surface = view.GetVisualDescendants().OfType<WinFormsDesignSurface>().Single();
+            await WaitUntilAsync(() => surface.RootForm is not null);
+            surface.ShowGrid = false;
+            surface.Select(surface.RootForm!.Controls[0]);
+            Assert.Equal(Color.Red, surface.SelectedControl!.BackColor);
+            AssertPanelBackgroundPixel(surface, Color.Red);
+
+            await OpenEditorAsync(view, "BackColor");
+            await WaitUntilAsync(() => owner.OwnedWindows.OfType<WinFormsColorEditor>().Any());
+            var colorEditor = owner.OwnedWindows.OfType<WinFormsColorEditor>().Single();
+            var category = Find<ComboBox>(colorEditor, "ColorKind");
+            category.SelectedItem = Localizer.Get(StringKeys.WinFormsColorEditorDefault);
+            Click(colorEditor, "ColorOk");
+            await WaitUntilAsync(() => document.Text.Contains("Me.Panel1.BackColor = System.Drawing.Color.Empty",
+                StringComparison.Ordinal));
+
+            Assert.Equal(Color.CornflowerBlue, surface.SelectedControl!.BackColor);
+            AssertPanelBackgroundPixel(surface, Color.CornflowerBlue);
+            ClickUndo(view);
+            await WaitUntilAsync(() => document.Text == source);
+            Assert.Equal(Color.Red, surface.SelectedControl!.BackColor);
+            AssertPanelBackgroundPixel(surface, Color.Red);
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    private static void AssertPanelBackgroundPixel(WinFormsDesignSurface surface, Color expected)
+    {
+        surface.UpdateLayout();
+        // This interior point is clear of the form frame, the button and selection handles.
+        var pixel = Raster.Of(surface).At(160, 120);
+        Assert.Equal(Avalonia.Media.Color.FromRgb(expected.R, expected.G, expected.B), pixel);
+    }
+
     [AvaloniaTheory]
     [InlineData("BackColor", "ColorCancel")]
     [InlineData("Items", "CollectionCancel")]

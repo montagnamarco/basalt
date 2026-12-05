@@ -225,7 +225,7 @@ public class TextBoxTests
         using var bitmap = new Bitmap(box.Width, box.Height);
         box.DrawToBitmap(bitmap, new Rectangle(0, 0, box.Width, box.Height));
 
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
         Assert.Equal(SystemColors.Window.ToArgb(), bitmap.GetPixel(box.Width - 5, box.Height / 2).ToArgb());
 
         var dark = 0;

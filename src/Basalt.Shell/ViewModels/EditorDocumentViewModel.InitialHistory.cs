@@ -65,6 +65,7 @@ public sealed partial class EditorDocumentViewModel
         {
             _initialHistory = null;
             OriginalText = text;
+            HasDiskBaseline = true;
         }
     }
 }

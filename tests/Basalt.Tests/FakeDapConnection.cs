@@ -85,6 +85,8 @@ internal sealed class FakeDapConnection : IDapConnection
 
     /// <summary>Holds the answer to the next stackTrace until it is completed.</summary>
     public TaskCompletionSource? HoldNextStackTrace { get; set; }
+    public TaskCompletionSource? HoldNextVariables { get; set; }
+    public Func<int, int, JsonObject>? PagedStackTrace { get; set; }
 
     public async Task<JsonObject> SendAsync(string command, JsonObject? arguments = null, CancellationToken ct = default)
     {
@@ -106,8 +108,16 @@ internal sealed class FakeDapConnection : IDapConnection
             await hold.Task.ConfigureAwait(false);
         }
 
+        if (command == "variables" && HoldNextVariables is { } variablesHold)
+        {
+            HoldNextVariables = null;
+            await variablesHold.Task.ConfigureAwait(false);
+        }
+
         var body = command switch
         {
+            "stackTrace" when PagedStackTrace is { } page && arguments?["startFrame"]?.GetValue<int>() is int start =>
+                page(start, arguments["levels"]?.GetValue<int>() ?? 0),
             "stackTrace" => Answer(true, new JsonObject
             {
                 ["stackFrames"] = new JsonArray([.. Frames.Select((f, i) => (JsonNode)Frame(100 + i, f.Name, f.Path, f.Line, FramesHaveModule))])

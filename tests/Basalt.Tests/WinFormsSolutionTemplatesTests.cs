@@ -12,10 +12,8 @@ namespace Basalt.Tests;
 public sealed class WinFormsSolutionTemplatesTests
 {
     [AvaloniaFact]
-    public void TheTreesTwoDesktopLeavesSelectWinFormsAndAvalonia()
+    public void TheTreeSelectsTheRequestedDesktopTemplate()
     {
-        // The GUI picker is gone: WinForms and Avalonia are now two separate
-        // leaves of the tree, under "Windows Desktop".
         var dialog = new NewSolutionDialog();
         var tree = dialog.FindControl<TreeView>("TemplateTree")!;
 
@@ -26,6 +24,9 @@ public sealed class WinFormsSolutionTemplatesTests
 
         SelectLeaf(tree, ProjectTemplate.AvaloniaApp);
         Assert.Equal(ProjectTemplate.AvaloniaApp, dialog.SelectedTemplate);
+
+        SelectLeaf(tree, ProjectTemplate.WinFormsAppNet11);
+        Assert.Equal(ProjectTemplate.WinFormsAppNet11, dialog.SelectedTemplate);
     }
 
     private static void SelectLeaf(TreeView tree, ProjectTemplate template)
@@ -47,15 +48,24 @@ public sealed class WinFormsSolutionTemplatesTests
         }
     }
 
-    [Fact]
-    public async Task GeneratedWinFormsSolutionBuildsWithThePortableRuntimeAndDesignerDocument()
+    [Theory]
+    [InlineData(ProjectTemplate.WinFormsApp, "net10.0")]
+    [InlineData(ProjectTemplate.WinFormsAppNet11, "net11.0")]
+    public async Task GeneratedWinFormsSolutionBuildsWithThePortableRuntimeAndDesignerDocument(
+        ProjectTemplate template, string targetFramework)
     {
         var root = Path.Combine(Path.GetTempPath(), "basalt-forms-template-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var generated = await SolutionTemplates.CreateAsync(root, "PortableForms", ProjectTemplate.WinFormsApp);
+            if (template == ProjectTemplate.WinFormsAppNet11)
+            {
+                Directory.CreateDirectory(root);
+                await SdkBuildFixture.PinAsync(root);
+            }
+
+            var generated = await SolutionTemplates.CreateAsync(root, "PortableForms", template);
             var project = XDocument.Load(generated.ProjectPath);
-            Assert.Equal("net10.0", project.Descendants("TargetFramework").Single().Value);
+            Assert.Equal(targetFramework, project.Descendants("TargetFramework").Single().Value);
             Assert.Empty(project.Descendants("UseWindowsForms"));
             Assert.Contains(project.Descendants("Import"), element => (string?)element.Attribute("Include") == "System.Windows.Forms");
             Assert.NotNull(generated.MainFormDesignerPath);
@@ -68,11 +78,38 @@ public sealed class WinFormsSolutionTemplatesTests
             var source = await File.ReadAllTextAsync(companion);
             source = source.Replace("End Class", "    Private Sub ShowGreeting()\n        MessageBox.Show(\"Hello\")\n    End Sub\nEnd Class", StringComparison.Ordinal);
             await File.WriteAllTextAsync(companion, source);
+
+            var usesBundledPackages = project.Descendants("PackageReference").Any();
+            if (usesBundledPackages)
+            {
+                var previousDirectory = Path.GetDirectoryName(generated.SolutionPath)!;
+                var movedDirectory = Path.Combine(root, "Moved solution");
+                Directory.Move(previousDirectory, movedDirectory);
+                generated = generated with
+                {
+                    ProjectPath = Path.Combine(movedDirectory, Path.GetRelativePath(previousDirectory, generated.ProjectPath)),
+                    SolutionPath = Path.Combine(movedDirectory, Path.GetFileName(generated.SolutionPath))
+                };
+            }
+
             var builder = new MsBuildBuildService();
+            if (usesBundledPackages)
+                builder.Compatibility = new WindowsDesktopCompatibilitySession(_ => WindowsDesktopRetargeting.None);
+
             var output = new System.Text.StringBuilder();
             builder.OutputReceived += (_, line) => { lock (output) output.AppendLine(line); };
-            var result = await builder.BuildAsync(generated.ProjectPath);
+            var result = await builder.BuildAsync(generated.SolutionPath);
             Assert.True(result.Succeeded, output.ToString());
+            var runtimeConfig = Path.Combine(Path.GetDirectoryName(generated.ProjectPath)!,
+                "bin", "Debug", targetFramework, "PortableForms.runtimeconfig.json");
+            Assert.True(File.Exists(runtimeConfig), output.ToString());
+            if (usesBundledPackages)
+            {
+                var assets = await File.ReadAllTextAsync(
+                    Path.Combine(Path.GetDirectoryName(generated.ProjectPath)!, "obj", "project.assets.json"));
+                Assert.Contains($"lib/{targetFramework}/System.Windows.Forms.dll", assets, StringComparison.Ordinal);
+                Assert.Contains($"lib/{targetFramework}/System.Drawing.Common.dll", assets, StringComparison.Ordinal);
+            }
         }
         finally
         {

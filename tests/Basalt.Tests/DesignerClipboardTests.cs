@@ -88,7 +88,7 @@ public sealed class DesignerClipboardTests
     }
 
     [AvaloniaFact]
-    public void APasteIsOneUndo()
+    public void UndoingAPasteDropsDetachedControlsAndPreservesTheRestOfTheSelection()
     {
         var session = Open();
 
@@ -97,10 +97,35 @@ public sealed class DesignerClipboardTests
         session.PasteClipboard();
 
         Assert.Equal(4, Buttons(session).Count);
+        var pasted = session.SelectedElements.ToArray();
+        var original = Buttons(session)[0];
+        session.SelectMany([original, .. pasted]);
+        var selectionChanges = 0;
+        session.SelectionChanged += (_, _) => selectionChanges++;
 
         session.Undo();
 
         Assert.Equal(2, Buttons(session).Count);
+        Assert.Equal(1, selectionChanges);
+        Assert.Same(original, Assert.Single(session.SelectedElements));
+        session.SetProperty("Content", "Edited");
+        Assert.Equal("Edited", original.Attribute("Content")?.Value);
+    }
+
+    [AvaloniaFact]
+    public void RedoingADeletionClearsTheSelectionOfTheDeletedControl()
+    {
+        var session = Open();
+        var button = Buttons(session)[0];
+        session.Select(button);
+        session.RemoveSelected();
+        session.Undo();
+        session.Select(button);
+
+        session.Redo();
+
+        Assert.Null(session.Selection);
+        Assert.Single(Buttons(session));
     }
 
     [AvaloniaFact]

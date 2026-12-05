@@ -395,6 +395,10 @@ public sealed class WindowsPtyConnection : IPtyConnection
         foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
             variables[(string)entry.Key] = (string)entry.Value!;
 
+        // A "dotnet build" typed in the terminal must find its own MSBuild.
+        // Restore only removes or rewrites entries, so no null value appears.
+        MsBuildChildEnvironment.Restore(variables!);
+
         if (overrides is not null)
             foreach (var (key, value) in overrides)
                 variables[key] = value;

@@ -61,6 +61,97 @@ public sealed class WinFormsDesignerLocalizationViewTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task RegionalPreviewInheritsParentValuesAndResetsOnlyItsOwnOverride()
+    {
+        var designer = new EditorDocumentViewModel("MainForm.Designer.vb",
+            WinFormsDesignerLocalizationDocumentTests.Localized, true);
+        var neutral = new EditorDocumentViewModel("MainForm.resx", WinFormsDesignerLocalizationSessionTests.NeutralResources);
+        var parent = new EditorDocumentViewModel("MainForm.fr.resx",
+            new WinFormsResourceDocument("<root />").SetString("Button1.Text", "Bouton"));
+        var regional = new EditorDocumentViewModel("MainForm.fr-FR.resx",
+            new WinFormsResourceDocument("<root />").SetString("$this.Text", "Formulaire régional"));
+        var originalParent = parent.Text;
+        using var view = new WinFormsDesignerView(designer, findCode: path => path switch
+        {
+            "MainForm.resx" => neutral,
+            "MainForm.fr.resx" => parent,
+            "MainForm.fr-FR.resx" => regional,
+            _ => null,
+        });
+        var window = new Window { Content = view, Width = 1100, Height = 700 };
+        window.Show();
+        try
+        {
+            await WaitUntilAsync(() => view.DesignerSession is not null);
+            await view.SetLanguageAsync("fr-FR");
+            var session = Assert.IsType<WinFormsDesignerSession>(view.DesignerSession);
+            Assert.Equal("Formulaire régional", session.Form.Text);
+            Assert.Equal("Bouton", session.FindControl("Button1")!.Text);
+
+            await session.SetPropertyAsync(session.FindControl("Button1")!, "Text", "Button");
+            Assert.Equal("Button", new WinFormsResourceDocument(regional.Text).TryGet("Button1.Text")?.Value);
+            Assert.Equal("Button", session.FindControl("Button1")!.Text);
+
+            await session.SetPropertyAsync(session.FindControl("Button1")!, "Text", "Bouton");
+            Assert.Null(new WinFormsResourceDocument(regional.Text).TryGet("Button1.Text"));
+            Assert.Equal("Bouton", session.FindControl("Button1")!.Text);
+            Assert.Equal(originalParent, parent.Text);
+            Assert.Equal(WinFormsDesignerLocalizationSessionTests.NeutralResources, neutral.Text);
+
+            await view.SetLanguageAsync("fr-CA");
+            Assert.Equal("Bouton", session.FindControl("Button1")!.Text);
+            Assert.Equal("Main form", session.Form.Text);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DesignerReloadsSavedParentResourcesForTheCurrentLanguage(bool returnToDesigner)
+    {
+        await WithFolderAsync(async folder =>
+        {
+            var path = Path.Combine(folder, "MainForm.Designer.vb");
+            var parentPath = Path.Combine(folder, "MainForm.fr.resx");
+            var translations = new WinFormsResourceDocument("<root />");
+            await File.WriteAllTextAsync(parentPath, translations.SetString("Button1.Text", "Avant"));
+            await File.WriteAllTextAsync(Path.Combine(folder, "MainForm.resx"),
+                WinFormsDesignerLocalizationSessionTests.NeutralResources);
+            var designer = new EditorDocumentViewModel(path, WinFormsDesignerLocalizationDocumentTests.Localized, true);
+            var open = new OpenDocuments();
+            using var view = new WinFormsDesignerView(designer, findCode: open.Find, getCode: open.GetAsync);
+            var window = new Window { Content = view, Width = 1100, Height = 700 };
+            window.Show();
+            try
+            {
+                await WaitUntilAsync(() => view.DesignerSession is not null);
+                await view.SetLanguageAsync("fr-FR");
+                var session = Assert.IsType<WinFormsDesignerSession>(view.DesignerSession);
+                Assert.Equal("Avant", session.FindControl("Button1")!.Text);
+
+                if (returnToDesigner)
+                {
+                    window.Content = null;
+                    await WaitUntilAsync(() => !view.IsAttachedToVisualTree());
+                }
+                var parent = await open.GetAsync(parentPath);
+                parent.Text = translations.SetString("Button1.Text", "Après");
+                await parent.SaveAsync();
+                if (returnToDesigner) window.Content = view;
+
+                await WaitUntilAsync(() => session.FindControl("Button1")?.Text == "Après");
+                Assert.Same(session, view.DesignerSession);
+                Assert.Equal("fr-FR", session.Culture);
+                Assert.Equal(WinFormsDesignerLocalizationDocumentTests.Localized, designer.Text);
+                Assert.False(designer.IsModified);
+                Assert.False(File.Exists(Path.Combine(folder, "MainForm.fr-FR.resx")));
+            }
+            finally { window.Close(); }
+        });
+    }
+
     /// <summary>
     /// The host's open documents as the app keeps them: findCode sees only what is open, and getCode reads a file
     /// from disk and opens it, the way GetWinFormsCodeAsync does.
@@ -111,7 +202,8 @@ public sealed class WinFormsDesignerLocalizationViewTests
             var designerPath = Path.Combine(folder, "MainForm.Designer.vb");
             await File.WriteAllTextAsync(Path.Combine(folder, "MainForm.resx"), WinFormsDesignerLocalizationSessionTests.NeutralResources);
             await File.WriteAllTextAsync(Path.Combine(folder, "MainForm.it.resx"), WinFormsDesignerLocalizationSessionTests.ItalianResources);
-            await File.WriteAllTextAsync(Path.Combine(folder, "MainForm.fr-FR.resx"), WinFormsDesignerLocalizationSessionTests.ItalianResources);
+            await File.WriteAllTextAsync(Path.Combine(folder, "MainForm.fr-FR.resx"),
+                new WinFormsResourceDocument("<root />").SetString("Button1.Text", "Bouton régional"));
             await File.WriteAllTextAsync(Path.Combine(folder, "MainForm.backup.resx"), WinFormsDesignerLocalizationSessionTests.ItalianResources);
             var designer = new EditorDocumentViewModel(designerPath, WinFormsDesignerLocalizationDocumentTests.Localized, true);
             var open = new OpenDocuments();
@@ -125,6 +217,12 @@ public sealed class WinFormsDesignerLocalizationViewTests
                 var names = view.DesignerSession!.ListCultureResources!();
 
                 Assert.Equal(["fr-FR", "it"], names.OrderBy(name => name, StringComparer.Ordinal));
+                var rows = Assert.IsType<WinFormsFormDesignRows>(view.FormDesignRows());
+                Assert.Contains("fr-FR", rows.Cultures);
+                Assert.DoesNotContain("backup", rows.Cultures);
+                Assert.Single(rows.Cultures, name => name == "it");
+                rows.SetLanguage("fr-FR");
+                await WaitUntilAsync(() => view.DesignerSession.FindControl("Button1")?.Text == "Bouton régional");
             }
             finally { window.Close(); }
         });

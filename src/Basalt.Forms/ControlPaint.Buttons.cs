@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Windows.Forms.Internal.Rendering;
 
 namespace System.Windows.Forms;
 
@@ -10,14 +11,14 @@ public static partial class ControlPaint
         ArgumentNullException.ThrowIfNull(graphics);
         if (rectangle.Width <= 0 || rectangle.Height <= 0) return;
 
-        using var face = new SolidBrush(SystemColors.Control);
+        using var face = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.Control));
 
         // Flat beats Pushed beats Inactive beats Normal: a flat button stays a
         // single dark line no matter its other state flags, and an inactive
         // one is drawn as a face with no bevel at all.
         if ((state & ButtonState.Flat) != 0)
         {
-            using var pen = new Pen(SystemColors.ControlDark);
+            using var pen = new Pen(ClassicControlPalette.Resolve(SystemColors.ControlDark));
             graphics.DrawRectangle(pen, rectangle.Left, rectangle.Top, rectangle.Width - 1, rectangle.Height - 1);
             graphics.FillRectangle(face, Shrink(rectangle, 1));
         }
@@ -186,10 +187,21 @@ public static partial class ControlPaint
         using var face = new SolidBrush(SystemColors.Control);
         graphics.FillRectangle(face, Shrink(rectangle, 2));
 
-        var arrowColor = (state & ButtonState.Inactive) != 0 ? SystemColors.GrayText : SystemColors.ControlText;
         var glyphArea = Shrink(rectangle, 4);
-        if (pushed) glyphArea.Offset(1, 1);
+        if (glyphArea.Width == 0 || glyphArea.Height == 0)
+        {
+            // A three-pixel arrow needs room on each side of its center.
+            if (rectangle.Width < 3 || rectangle.Height < 3) return;
 
+            var center = new Point(rectangle.Left + rectangle.Width / 2, rectangle.Top + rectangle.Height / 2);
+            glyphArea = new Rectangle(center, Size.Empty);
+        }
+        else if (pushed)
+        {
+            glyphArea.Offset(1, 1);
+        }
+
+        var arrowColor = (state & ButtonState.Inactive) != 0 ? SystemColors.GrayText : SystemColors.ControlText;
         using var brush = new SolidBrush(arrowColor);
         graphics.FillPolygon(brush, ArrowPoints(glyphArea, button));
     }
@@ -270,11 +282,16 @@ public static partial class ControlPaint
     /// <summary>Two overlapping squares: the back one erased where the front one covers it, as Windows draws Restore.</summary>
     private static void DrawRestoreGlyph(Graphics graphics, Pen pen, Rectangle glyph)
     {
-        var size = Math.Max(glyph.Width, glyph.Height) * 2 / 3;
+        // A centered square keeps the two windows overlapping even on a narrow caption button.
+        var squareSide = Math.Min(glyph.Width, glyph.Height);
+        var size = squareSide * 2 / 3;
         if (size <= 0) return;
 
-        var back = new Rectangle(glyph.Left, glyph.Top, size, size);
-        var front = new Rectangle(glyph.Right - size, glyph.Bottom - size, size, size);
+        var left = glyph.Left + (glyph.Width - squareSide) / 2;
+        var top = glyph.Top + (glyph.Height - squareSide) / 2;
+        var offset = squareSide - size;
+        var back = new Rectangle(left, top, size, size);
+        var front = new Rectangle(left + offset, top + offset, size, size);
 
         graphics.DrawRectangle(pen, back.Left, back.Top, back.Width - 1, back.Height - 1);
 

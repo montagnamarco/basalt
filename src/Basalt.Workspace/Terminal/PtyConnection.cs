@@ -75,6 +75,10 @@ public sealed class UnixPtyConnection : IPtyConnection
         foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
             childEnvironment[(string)entry.Key] = (string?)entry.Value ?? "";
 
+        // A "dotnet build" typed in the terminal must find its own MSBuild.
+        // Restore only removes or rewrites entries, so no null value appears.
+        MsBuildChildEnvironment.Restore(childEnvironment!);
+
         // TERM tells programs which escape sequences they may emit; xterm-256color
         // is what terminal emulators advertise and what our parser understands.
         childEnvironment["TERM"] = "xterm-256color";

@@ -3,7 +3,9 @@ using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using Basalt.Core.Localization;
 using Basalt.Shell;
+using Basalt.Shell.Controls;
 using Basalt.Shell.Database;
+using Basalt.Shell.Docking;
 using Basalt.Shell.ViewModels;
 using Dock.Avalonia.Controls;
 
@@ -70,6 +72,80 @@ public sealed class ResetLayoutTests
         // Closing is where the tab, out of its strip, asked for the editor a second time.
         host.Dispose();
         await host.SettleAsync(5);
+    }
+
+    [AvaloniaFact]
+    public async Task ResetKeepsTheSelectedDesignerAheadOfALaterCodeTab()
+    {
+        var directory = Directory.CreateTempSubdirectory("basalt-reset-active-");
+        try
+        {
+            var markup = Path.Combine(directory.FullName, "MainWindow.axaml");
+            var code = Path.Combine(directory.FullName, "Module1.vb");
+            await File.WriteAllTextAsync(markup, """<UserControl xmlns="https://github.com/avaloniaui"><Button Content="Before" /></UserControl>""");
+            await File.WriteAllTextAsync(code, "Module Module1\nEnd Module\n");
+
+            using var host = new TestWindow();
+            var model = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+            await model.OpenFileAsync(markup, inDesigner: true);
+            await model.OpenFileAsync(code);
+            await model.OpenFileAsync(markup, inDesigner: true);
+            await host.SettleAsync();
+            var designer = Assert.IsType<EditorDocumentViewModel>(model.ActiveDocument);
+            var session = Assert.IsType<Basalt.Designer.DesignerSession>(model.ActiveDesigner);
+            designer.Text = designer.Text.Replace("Before", "Kept after reset", StringComparison.Ordinal);
+
+            Invoke(host.Window, Localizer.Get(StringKeys.MenuViewResetLayout));
+            await host.SettleAsync();
+
+            Assert.Same(designer, model.ActiveDocument);
+            Assert.True(designer.IsModified);
+            Assert.Contains("Module1.vb", TabTitles(host));
+            var surface = Assert.Single(host.Window.GetVisualDescendants().OfType<DesignSurface>());
+            Assert.Same(model.ActiveDesigner, surface.Session);
+            Assert.NotSame(session, surface.Session);
+            Assert.Contains(surface.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Kept after reset"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ReplacedTabStopsFollowingDocumentTitleChanges()
+    {
+        var directory = Directory.CreateTempSubdirectory("basalt-reset-tab-lifetime-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "Module1.vb");
+            await File.WriteAllTextAsync(file, "Module Module1\nEnd Module\n");
+            using var host = new TestWindow();
+            var model = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+            await model.OpenFileAsync(file);
+            await host.SettleAsync();
+            var previousTab = FileTab();
+            var previousTitle = previousTab.Title;
+
+            Invoke(host.Window, Localizer.Get(StringKeys.MenuViewResetLayout));
+            await host.SettleAsync();
+            var currentTab = FileTab();
+            Assert.NotSame(previousTab, currentTab);
+
+            currentTab.Document.Text += "' Unsaved change\n";
+
+            Assert.Equal(currentTab.Document.Title, currentTab.Title);
+            Assert.NotEqual(previousTitle, currentTab.Title);
+            Assert.Equal(previousTitle, previousTab.Title);
+
+            IdeDocument FileTab() => Assert.IsType<IdeDocument>(
+                Assert.Single(host.Window.GetVisualDescendants().OfType<DocumentTabStripItem>(),
+                    tab => tab.DataContext is IdeDocument document && document.Document.FilePath == file).DataContext);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [AvaloniaFact]

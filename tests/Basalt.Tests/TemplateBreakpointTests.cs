@@ -104,7 +104,7 @@ public sealed class TemplateBreakpointTests : IAsyncLifetime
         await File.WriteAllTextAsync(Path.ChangeExtension(_assemblyPath, ".runtimeconfig.json"), $$"""
             {
               "runtimeOptions": {
-                "tfm": "net10.0",
+                "tfm": "net{{Environment.Version.Major}}.0",
                 "framework": { "name": "Microsoft.NETCore.App", "version": "{{Environment.Version.ToString(3)}}" }
               }
             }

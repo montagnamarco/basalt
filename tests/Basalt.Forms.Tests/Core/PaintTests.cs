@@ -51,6 +51,54 @@ public class PaintTests
     }
 
     [Fact]
+    public void ClassicBackgroundUsesTheWindowsFaceColorAndPreservesExplicitRgb()
+    {
+        using var panel = new Panel { Size = new Size(40, 30), VisualStylesOverride = false };
+        var face = OperatingSystem.IsWindows() ? SystemColors.Control : Color.FromArgb(240, 240, 240);
+        using (var defaultBackground = Draw(panel))
+            Assert.Equal(face.ToArgb(), defaultBackground.GetPixel(10, 10).ToArgb());
+        Assert.Equal(SystemColors.Control, panel.BackColor);
+
+        panel.BackColor = Color.FromArgb(SystemColors.Control.ToArgb());
+        using var explicitBackground = Draw(panel);
+        Assert.Equal(panel.BackColor.ToArgb(), explicitBackground.GetPixel(10, 10).ToArgb());
+    }
+
+    [Fact]
+    public void ClassicButtonUsesTheWindowsFaceAndBevelAndPreservesExplicitRgb()
+    {
+        using var button = new Button { Size = new Size(40, 30), VisualStylesOverride = false };
+        using (var normal = Draw(button))
+        {
+            Assert.Equal(ClassicRasterColors.Face, normal.GetPixel(10, 10).ToArgb());
+            Assert.Equal(ClassicRasterColors.DarkDark, normal.GetPixel(39, 29).ToArgb());
+        }
+
+        button.BackColor = Color.FromArgb(SystemColors.Control.ToArgb());
+        using var custom = Draw(button);
+        Assert.Equal(button.BackColor.ToArgb(), custom.GetPixel(10, 10).ToArgb());
+        Assert.Equal(ClassicRasterColors.DarkDark, custom.GetPixel(39, 29).ToArgb());
+    }
+
+    [Fact]
+    public void FixedSinglePanelPaintsTheWindowsFrameAroundAnExplicitBackground()
+    {
+        using var panel = new Panel
+        {
+            Size = new Size(40, 30),
+            VisualStylesOverride = false,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.Navy
+        };
+        using var bitmap = Draw(panel);
+        var frame = OperatingSystem.IsWindows() ? SystemColors.WindowFrame : Color.FromArgb(100, 100, 100);
+
+        Assert.Equal(frame.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+        Assert.Equal(frame.ToArgb(), bitmap.GetPixel(39, 29).ToArgb());
+        Assert.Equal(Color.Navy.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
+    }
+
+    [Fact]
     public void Children_are_clipped_to_their_parents_client_area()
     {
         var parent = new Control { Size = new Size(40, 30), BackColor = Color.Red };
@@ -72,8 +120,8 @@ public class PaintTests
         using var bitmap = Draw(control);
 
         // The two-pixel sunken edge, then the client area's first pixel.
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-        Assert.Equal(SystemColors.ControlDarkDark.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
+        Assert.Equal(ClassicRasterColors.DarkDark, bitmap.GetPixel(1, 1).ToArgb());
         Assert.Equal(Color.Black.ToArgb(), bitmap.GetPixel(2, 2).ToArgb());
         Assert.Equal(Color.White.ToArgb(), bitmap.GetPixel(3, 3).ToArgb());
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(29, 29).ToArgb());

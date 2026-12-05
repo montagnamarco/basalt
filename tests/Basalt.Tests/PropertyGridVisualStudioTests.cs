@@ -1,11 +1,11 @@
-using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
@@ -103,10 +103,14 @@ public class PropertyGridVisualStudioTests
         combo.SelectedItem = "False";
         Assert.Equal(["False"], edits);
         var font = PropertyRow(grid, "Font");
+        Assert.Contains(font.GetVisualDescendants().OfType<Button>(),
+            button => AutomationProperties.GetName(button) == "Expand Font");
         Key(font, Avalonia.Input.Key.F4);
         Assert.Equal("Font", custom!.Name);
         Assert.DoesNotContain(grid.Rows, control => control.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Size"));
         Key(font, Avalonia.Input.Key.Right);
+        Assert.Contains(PropertyRow(grid, "Font").GetVisualDescendants().OfType<Button>(),
+            button => AutomationProperties.GetName(button) == "Collapse Font");
         var size = PropertyRow(grid, "Size").GetVisualDescendants().OfType<TextBox>().Single();
         size.Text = "14";
         Key(size, Avalonia.Input.Key.Enter);
@@ -115,9 +119,10 @@ public class PropertyGridVisualStudioTests
         Assert.Empty(PropertyRow(grid, "ReadOnly").GetVisualDescendants().OfType<TextBox>());
         var items = PropertyRow(grid, "Items");
         Assert.Empty(items.GetVisualDescendants().OfType<TextBox>());
-        items.GetVisualDescendants().OfType<Button>()
-            .Single(button => button.Name == "PropertyGridEllipsis")
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var editorButton = items.GetVisualDescendants().OfType<Button>()
+            .Single(button => button.Name == "PropertyGridEllipsis");
+        Assert.Equal("Open editor for Items", AutomationProperties.GetName(editorButton));
+        editorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal("Items", custom!.Name);
     }
 
@@ -132,6 +137,9 @@ public class PropertyGridVisualStudioTests
             Properties = [Property("Zulu"), Property("Alpha") with { CategoryName = "Appearance" }],
         };
         using var owner = new Owner(grid);
+        var eventsButton = grid.GetVisualDescendants().OfType<ToggleButton>()
+            .Single(button => button.Name == "PropertyGridEvents");
+        Assert.Equal("Events", AutomationProperties.GetName(eventsButton));
         var header = grid.Rows.OfType<Button>().Single(button => button.Content?.ToString()?.Contains("Design", StringComparison.Ordinal) == true);
         header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.DoesNotContain(grid.Rows, row => row.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Zulu"));
@@ -152,26 +160,8 @@ public class PropertyGridVisualStudioTests
     private static void Click(PropertyGrid grid, string name) => grid.GetVisualDescendants().OfType<Button>()
         .Single(button => button.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void AssertPixel(Window window, Point point, Color expected)
-    {
-        using var bitmap = new RenderTargetBitmap(new PixelSize(360, 260));
-        bitmap.Render(window);
-        bitmap.Save(Path.Combine(Path.GetTempPath(), "basalt-vs-property-grid.png"), new PngBitmapEncoderOptions());
-        var bytes = new byte[360 * 260 * 4];
-        var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-        try
-        {
-            bitmap.CopyPixels(new PixelRect(0, 0, 360, 260), pin.AddrOfPinnedObject(), bytes.Length, 360 * 4);
-        }
-        finally
-        {
-            pin.Free();
-        }
-        var offset = ((int)point.Y * 360 + (int)point.X) * 4;
-        Assert.Equal(expected.R, bytes[offset]);
-        Assert.Equal(expected.G, bytes[offset + 1]);
-        Assert.Equal(expected.B, bytes[offset + 2]);
-    }
+    private static void AssertPixel(Window window, Point point, Color expected) =>
+        Assert.Equal(expected, Raster.Of(window).At((int)point.X, (int)point.Y));
 
     private sealed class Owner : IDisposable
     {

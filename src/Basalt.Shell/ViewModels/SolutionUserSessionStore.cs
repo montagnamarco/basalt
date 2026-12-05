@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Basalt.Core.Settings;
+using Basalt.Workspace;
 
 namespace Basalt.Shell.ViewModels;
 
@@ -7,11 +8,12 @@ namespace Basalt.Shell.ViewModels;
 internal static class SolutionUserSessionStore
 {
     private const string Marker = "BasaltSolutionSession";
+    private const int CurrentVersion = 1;
 
     private sealed class UserFile
     {
-        public string Format { get; set; } = Marker;
-        public int Version { get; set; } = 1;
+        public string? Format { get; set; }
+        public int Version { get; set; }
         public SolutionSession? Session { get; set; }
     }
 
@@ -47,14 +49,21 @@ internal static class SolutionUserSessionStore
             if (!File.Exists(path)) return null;
 
             var file = JsonSerializer.Deserialize<UserFile>(File.ReadAllText(path));
-            if (file is not { Format: Marker, Version: 1, Session: { } session })
+            if (file is not { Format: Marker, Version: CurrentVersion, Session: { } session })
                 return null;
 
-            return string.Equals(session.SolutionPath, solutionPath, StringComparison.Ordinal)
-                ? session
-                : null;
+            if (string.Equals(session.SolutionPath, solutionPath, StringComparison.Ordinal))
+                return session;
+
+            if (session.SolutionPath is not { Length: > 0 } savedPath || !Path.IsPathFullyQualified(savedPath))
+                return null;
+
+            // Compare the actual on-disk spellings so case-sensitive volumes can keep distinct sessions.
+            return string.Equals(PathIdentity.Canonical(savedPath), PathIdentity.Canonical(solutionPath),
+                StringComparison.Ordinal) ? session : null;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
+            or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             // A corrupt or foreign .user file must not prevent the solution opening.
             return null;
@@ -67,18 +76,42 @@ internal static class SolutionUserSessionStore
             return false;
 
         var path = PathFor(session.SolutionPath);
-        if (File.Exists(path) && Read(session.SolutionPath) is null)
+        var replacingExistingFile = File.Exists(path);
+        if (replacingExistingFile && Read(session.SolutionPath) is null)
             return false;
 
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var staged = false;
         try
         {
-            var file = new UserFile { Session = session };
-            File.WriteAllText(temporary, JsonSerializer.Serialize(file, new JsonSerializerOptions
+            var destination = new FileInfo(path);
+            if (destination.LinkTarget is not null || (destination.Exists && destination.IsReadOnly))
+                return false;
+
+            var file = new UserFile { Format = Marker, Version = CurrentVersion, Session = session };
+            var streamOptions = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+                streamOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+            using (var stream = new FileStream(temporary, streamOptions))
             {
-                WriteIndented = true
-            }));
-            File.Move(temporary, path, overwrite: true);
+                staged = true;
+                JsonSerializer.Serialize(stream, file, new JsonSerializerOptions { WriteIndented = true });
+                if (!OperatingSystem.IsWindows() && replacingExistingFile)
+                    File.SetUnixFileMode(temporary, File.GetUnixFileMode(path));
+
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (replacingExistingFile && Read(session.SolutionPath) is null)
+                return false;
+
+            if (OperatingSystem.IsWindows() && replacingExistingFile)
+                File.Replace(temporary, path, destinationBackupFileName: null, ignoreMetadataErrors: false);
+            else
+                File.Move(temporary, path, overwrite: replacingExistingFile);
+
+            staged = false;
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -87,8 +120,11 @@ internal static class SolutionUserSessionStore
         }
         finally
         {
-            try { File.Delete(temporary); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            if (staged)
+            {
+                try { File.Delete(temporary); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 }

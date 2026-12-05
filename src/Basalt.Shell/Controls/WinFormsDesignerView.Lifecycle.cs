@@ -1,4 +1,7 @@
+using System.ComponentModel;
+using Avalonia.Threading;
 using Basalt.Core.Localization;
+using Basalt.Shell.ViewModels;
 using Basalt.Workspace;
 using Forms = System.Windows.Forms;
 
@@ -10,6 +13,20 @@ internal sealed partial class WinFormsDesignerView
     private int _loadGeneration;
     private string[] _retainedSelectionNames = [];
 
+    private void DesignerDocumentChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(EditorDocumentViewModel.Text)) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || !_attached || _session is not { } session || session.Document.Source == _document.Text)
+                return;
+
+            _retainedSelectionNames = _surface.SelectedControls.Select(session.NameOf).ToArray();
+            AttachDesignerSession();
+        });
+    }
+
     private async void AttachDesignerSession()
     {
         if (_disposed)
@@ -20,10 +37,6 @@ internal sealed partial class WinFormsDesignerView
         if (retainedSession is not null)
         {
             RestoreSessionVisuals();
-        }
-        else
-        {
-            ReleaseDesignerSession();
         }
 
         try
@@ -64,10 +77,13 @@ internal sealed partial class WinFormsDesignerView
                     _handlers[name] = handlers;
             }
 
+            var culture = _session?.Culture;
             if (retainedSession is null)
             {
-                _session = new WinFormsDesignerSession(parsed, resources, WinFormsProjectResources.FindProject(_document.FilePath),
+                var replacement = new WinFormsDesignerSession(parsed, resources, DesignerProjectPath,
                     _designContext);
+                ReleaseDesignerSession();
+                _session = replacement;
                 BindResourceEditing(_session);
                 BindImageResourceCreation(_session);
                 _session.SourceChanging += ValidateDesignerBuffer;
@@ -78,13 +94,30 @@ internal sealed partial class WinFormsDesignerView
             {
                 retainedSession.UpdateResources(resources);
             }
+
+            if (culture is not null && _session is { } currentSession)
+            {
+                // Reload the selected language and its ancestors against the current source.
+                var previousCulture = currentSession.Culture;
+                var cultureSource = currentSession.CultureResourceSource;
+                await currentSession.SetCultureAsync(culture, () =>
+                    !_disposed && _attached && generation == _loadGeneration
+                    && ReferenceEquals(currentSession, _session) && _document.Text == source
+                    && currentSession.Culture == previousCulture && currentSession.CultureResourceSource == cultureSource);
+                if (_disposed || !_attached || generation != _loadGeneration) return;
+            }
             TrackResourceBuffer(resourceBuffer);
             RestoreSessionVisuals();
         }
         catch (Exception exception)
         {
             if (!_disposed && _attached && generation == _loadGeneration)
+            {
+                if (_surface.RootForm is null)
+                    RestoreSessionVisuals();
+
                 ShowError(exception);
+            }
         }
     }
 
@@ -122,6 +155,7 @@ internal sealed partial class WinFormsDesignerView
 
     private void ReleaseDesignerSession()
     {
+        StopObservingCultureBuffers();
         _surface.RootForm = null;
         if (_session is null)
             return;
@@ -151,6 +185,7 @@ internal sealed partial class WinFormsDesignerView
             return;
         _disposed = true;
         _attached = false;
+        _document.PropertyChanged -= DesignerDocumentChanged;
         ++_loadGeneration;
         UnsubscribeFromBuilds();
         TrackResourceBuffer(null);

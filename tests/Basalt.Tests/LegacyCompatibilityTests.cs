@@ -67,6 +67,71 @@ public sealed class LegacyCompatibilityTests : IDisposable
     }
 
     [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task OpeningASolutionExplainsUnconditionalComDeclarations()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows evaluates COM references with native tooling.");
+        var comProject = Write("Interop/Interop.vbproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><COMFileReference Include="Vendor.tlb" /></ItemGroup>
+            </Project>
+            """);
+        Write("Conditional/Conditional.vbproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup Condition="'$(EnableCom)' == 'true'"><COMReference Include="Vendor" /></ItemGroup>
+            </Project>
+            """);
+        var solution = Write("Desktop.slnx", """
+            <Solution>
+              <Project Path="Interop/Interop.vbproj" />
+              <Project Path="Conditional/Conditional.vbproj" />
+            </Solution>
+            """);
+        var original = await File.ReadAllBytesAsync(comProject);
+        using var viewModel = new MainWindowViewModel();
+
+        await viewModel.OpenSolutionAsync(solution);
+
+        var message = Assert.Single(viewModel.BuildOutput.Where(line =>
+            line.Contains("declares Windows COM references", StringComparison.Ordinal)));
+        Assert.Contains("Interop.vbproj", message);
+        Assert.Equal(original, await File.ReadAllBytesAsync(comProject));
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task OpeningAMixedSolutionExplainsOnlyItsUnconditionalWpfProject()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows evaluates WPF projects with the native desktop SDK.");
+        var wpfProject = Write("Wpf/Wpf.vbproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0-windows</TargetFramework><UseWPF>true</UseWPF></PropertyGroup>
+            </Project>
+            """);
+        Write("Conditional/Conditional.vbproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <PropertyGroup Condition="'$(EnableWpf)' == 'true'"><UseWPF>true</UseWPF></PropertyGroup>
+            </Project>
+            """);
+        var solution = Write("Desktop.slnx", """
+            <Solution>
+              <Project Path="Wpf/Wpf.vbproj" />
+              <Project Path="Conditional/Conditional.vbproj" />
+            </Solution>
+            """);
+        var original = await File.ReadAllBytesAsync(wpfProject);
+        using var viewModel = new MainWindowViewModel();
+
+        await viewModel.OpenSolutionAsync(solution);
+
+        var message = Assert.Single(viewModel.BuildOutput.Where(line =>
+            line.Contains("declares WPF support", StringComparison.Ordinal)));
+        Assert.Contains("Wpf.vbproj", message);
+        Assert.Equal(original, await File.ReadAllBytesAsync(wpfProject));
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
     public async Task OpeningLegacyProjectReportsMigrationBeforeWorkspaceLoad()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows can open legacy Windows Forms projects without this warning.");

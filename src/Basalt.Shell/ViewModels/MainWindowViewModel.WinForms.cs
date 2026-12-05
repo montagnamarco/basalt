@@ -1,10 +1,17 @@
+using Basalt.Core.Localization;
+using Basalt.Workspace;
+
 namespace Basalt.Shell.ViewModels;
 
 public sealed partial class MainWindowViewModel
 {
-    private async Task SaveWinFormsCompanionAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
+    private string? FindWinFormsFormPath(string path)
     {
-        var path = document.FilePath;
+        if (!path.EndsWith(".vb", StringComparison.OrdinalIgnoreCase)
+            && !path.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        path = PathIdentity.Canonical(path);
         string formPath;
         if (path.EndsWith(".Designer.vb", StringComparison.OrdinalIgnoreCase))
         {
@@ -20,47 +27,58 @@ public sealed partial class MainWindowViewModel
         }
         else
         {
-            return;
+            return null;
         }
 
-        // Resource files also belong to unrelated projects. Only a form's
-        // existing code/designer pair identifies this coordinated save.
-        if (!HasFormCompanion(formPath + ".vb") || !HasFormCompanion(formPath + ".Designer.vb"))
-        {
-            return;
-        }
+        // Prefer an exact form name before interpreting the last part of a
+        // resource file name as a culture, as in MainForm.it.resx.
+        if (HasWinFormsPair(formPath)) return formPath;
+        if (!path.EndsWith(".resx", StringComparison.OrdinalIgnoreCase)) return null;
 
-        var siblings = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        var cultureSuffix = Path.GetExtension(formPath);
+        if (cultureSuffix.Length == 0) return null;
+
+        var neutralFormPath = formPath[..^cultureSuffix.Length];
+        return SolutionExplorerViewModel.IsResourceCompanion(path, neutralFormPath)
+            && HasWinFormsPair(neutralFormPath) ? neutralFormPath : null;
+    }
+
+    private IEnumerable<EditorDocumentViewModel> ModifiedWinFormsCompanions(EditorDocumentViewModel document)
+    {
+        if (FindWinFormsFormPath(document.FilePath) is not { } formPath) return [];
+
+        var siblings = new[] { ".vb", ".Designer.vb", ".resx" }
+            .Select(extension => PathIdentity.Canonical(formPath + extension))
+            .ToHashSet(PathIdentity.Comparer);
+        var initiatingPath = PathIdentity.Canonical(document.FilePath);
+        return OpenDocuments.Where(item =>
         {
-            formPath + ".vb",
-            formPath + ".Designer.vb",
-            formPath + ".resx",
-        };
-        // Designer declarations, Handles bindings and resources form one saved
-        // form. Resolve each path again after awaits, since tabs may be replaced.
-        var pendingPaths = OpenDocuments.Where(item => !ReferenceEquals(item, document)
-            && item.IsModified && siblings.Contains(item.FilePath))
-            .Select(item => item.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        foreach (var companionPath in pendingPaths)
+            if (!item.IsModified) return false;
+
+            var path = PathIdentity.Canonical(item.FilePath);
+            if (PathIdentity.Comparer.Equals(path, initiatingPath)) return false;
+
+            return siblings.Contains(path)
+                || SolutionExplorerViewModel.IsResourceCompanion(path, formPath)
+                    && PathIdentity.Comparer.Equals(FindWinFormsFormPath(path), formPath);
+        });
+    }
+
+    private void CheckWinFormsSaveDestinations(EditorDocumentViewModel document)
+    {
+        foreach (var companion in ModifiedWinFormsCompanions(document))
         {
-            var companion = OpenDocuments.FirstOrDefault(item =>
-                string.Equals(item.FilePath, companionPath, StringComparison.OrdinalIgnoreCase));
-            if (companion is null || !companion.IsModified)
+            var path = companion.FilePath;
+            if (companion.IsReadOnly || (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0))
             {
-                continue;
+                throw new UnauthorizedAccessException(Localizer.Get(StringKeys.WinFormsSaveReadOnly, path));
             }
-            var prepared = await PrepareDocumentForSaveAsync(companion, applySaveRules: false)
-                .ConfigureAwait(true);
-            if (prepared is null || !prepared.IsModified) continue;
-
-            var savedPath = prepared.FilePath;
-            await prepared.SaveAsync().ConfigureAwait(true);
-            savedPaths.Add(savedPath);
-            if (prepared.FilePath.EndsWith(".vb", StringComparison.OrdinalIgnoreCase))
-                await UpdateSavedDocumentAsync(prepared).ConfigureAwait(true);
         }
     }
 
     private bool HasFormCompanion(string path) => File.Exists(path)
-        || OpenDocuments.Any(document => string.Equals(document.FilePath, path, StringComparison.OrdinalIgnoreCase));
+        || OpenDocuments.Any(document => PathIdentity.Same(document.FilePath, path));
+
+    private bool HasWinFormsPair(string path) =>
+        HasFormCompanion(path + ".vb") && HasFormCompanion(path + ".Designer.vb");
 }

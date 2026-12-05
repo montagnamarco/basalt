@@ -196,7 +196,7 @@ public class ListViewTests
         Assert.True(headerHeight > 0, "Details view must reserve space for the column header.");
 
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-        Assert.Equal(SystemColors.ControlDarkDark.ToArgb(), bitmap.GetPixel(79, headerHeight - 1).ToArgb());
+        Assert.Equal(ClassicRasterColors.DarkDark, bitmap.GetPixel(79, headerHeight - 1).ToArgb());
     }
 
     [AvaloniaFact]

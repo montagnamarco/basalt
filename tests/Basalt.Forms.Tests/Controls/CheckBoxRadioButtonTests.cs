@@ -160,7 +160,7 @@ public class CheckBoxRadioButtonTests
         using var bitmap = Draw(checkBox);
 
         // ButtonBase's PaintButton draws the dark top-left edge only when Pushed is true.
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
     }
 
     [Fact]

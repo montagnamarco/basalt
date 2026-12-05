@@ -66,14 +66,25 @@ internal sealed partial class WinFormsDesignerSession
             : _resources.Entries.Select(entry => entry.Name);
         if (_culture is not null && _cultureResources is not null)
             names = names.Concat(_cultureResources.Entries.Select(entry => entry.Name));
+        names = names.Concat(_parentCultureResources.SelectMany(document => document.Entries.Select(entry => entry.Name)));
         return names.Where(name => name.StartsWith(dotted, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// The entry the surface shows for a key: the culture's own when the culture overrides it, else the neutral one.
+    /// The entry the surface shows for a key, following the culture fallback order.
     /// </summary>
     private WinFormsResourceEntry? VisibleResourceEntry(string key) =>
-        (_culture is null ? null : _cultureResources?.TryGet(key)) ?? _resources?.TryGet(key);
+        _cultureResources?.TryGet(key) ?? InheritedResourceEntry(key);
+
+    private WinFormsResourceEntry? InheritedResourceEntry(string key)
+    {
+        foreach (var parent in _parentCultureResources)
+        {
+            if (parent.TryGet(key) is { } entry) return entry;
+        }
+
+        return _resources?.TryGet(key);
+    }
 
     private object? ReadResourceValue(string key, Type expectedType)
     {

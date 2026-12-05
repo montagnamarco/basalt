@@ -4,10 +4,12 @@
   <PropertyGroup>
     <BasaltRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</BasaltRoot>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <DesignerFrameworkSuffix Condition="'$(BasaltShellTargetFramework)' == 'net11.0'">.net11.0</DesignerFrameworkSuffix>
+    <PackageRoot Condition="'$(PackageRoot)' == '' and '$(DesignerFrameworkSuffix)' != ''">$(BasaltRoot)/artifacts/packages-net11</PackageRoot>
     <PackageRoot Condition="'$(PackageRoot)' == ''">$(BasaltRoot)/artifacts/packages</PackageRoot>
     <PackageRoot>$([System.IO.Path]::GetFullPath('$(PackageRoot)'))</PackageRoot>
-    <DesignerDirectory>$(PackageRoot)/designer/$(RuntimeIdentifier)</DesignerDirectory>
-    <DesignerArchive>$(PackageRoot)/Basalt.IDE.Designer.$(VersionPrefix).$(RuntimeIdentifier).zip</DesignerArchive>
+    <DesignerDirectory>$(PackageRoot)/designer/$(RuntimeIdentifier)$(DesignerFrameworkSuffix)</DesignerDirectory>
+    <DesignerArchive>$(PackageRoot)/Basalt.IDE.Designer.$(VersionPrefix).$(RuntimeIdentifier)$(DesignerFrameworkSuffix).zip</DesignerArchive>
   </PropertyGroup>
 
   <ItemGroup>
@@ -46,7 +48,7 @@
            Text="Specify RuntimeIdentifier: win-x64, win-arm64, osx-x64, osx-arm64, linux-x64 or linux-arm64." />
   </Target>
 
-  <Target Name="Designer" DependsOnTargets="ValidateDesignerRuntime;WinForms">
+  <Target Name="Designer" DependsOnTargets="ValidateDesignerRuntime;NuGet">
     <Delete Files="$(PackageRoot)/SHA256SUMS" />
     <RemoveDir Directories="$(DesignerDirectory)" />
     <MSBuild Projects="$(BasaltRoot)/src/Basalt.Shell/Basalt.Shell.csproj" Targets="Restore"
@@ -56,10 +58,22 @@
     <ItemGroup>
       <DesignerRuntimePackage Include="$(PackageRoot)/Basalt.WinForms.$(WinFormsVersion).nupkg" />
       <DesignerRuntimePackage Include="$(PackageRoot)/Basalt.Drawing.$(WinFormsVersion).nupkg" />
+      <DesignerRazorPackage Include="$(PackageRoot)/Basalt.Razor.Vb.$(VersionPrefix).nupkg" />
+      <DesignerRazorPackage Include="$(PackageRoot)/Basalt.Razor.Vb.AspNetCore.$(VersionPrefix).nupkg" />
     </ItemGroup>
     <Copy SourceFiles="@(DesignerRuntimePackage)" DestinationFolder="$(DesignerDirectory)/WinFormsPackages" />
+    <Copy SourceFiles="@(DesignerRazorPackage)" DestinationFolder="$(DesignerDirectory)/RazorPackages" />
+    <CallTarget Targets="ValidateDesignerLayout" />
     <ZipDirectory SourceDirectory="$(DesignerDirectory)" DestinationFile="$(DesignerArchive)" Overwrite="true" />
     <Message Importance="high" Text="IDE with WinForms Designer: $(DesignerArchive)" />
+  </Target>
+
+  <Target Name="ValidateDesignerLayout">
+    <ItemGroup>
+      <RequiredDesktopBuildFile Include="Basalt.WindowsDesktop.props;Basalt.WindowsDesktop.Retarget.targets;Basalt.WindowsDesktop.targets;Basalt.WindowsDesktop.Late.targets;Basalt.WindowsDesktop.References.targets" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(DesignerDirectory)/WindowsDesktop/%(RequiredDesktopBuildFile.Identity)')"
+           Text="Designer package is missing WindowsDesktop/%(RequiredDesktopBuildFile.Identity)." />
   </Target>
 
   <Target Name="Checksums">

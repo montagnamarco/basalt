@@ -85,17 +85,42 @@ public sealed class UserJourneyItemsTests : IDisposable
         else hit.Command!.Execute(null);
     }
 
-    internal static async Task<Window?> WaitForDialogAsync(TestWindow host, int maxPasses = 100)
+    internal static Task<Window?> WaitForDialogAsync(TestWindow host, int maxPasses = 100) =>
+        WaitForDialogAsync(host, _ => true, maxPasses);
+
+    internal static async Task<Window?> WaitForDialogAsync(TestWindow host, Func<Window, bool> matches, int maxPasses = 100)
     {
         Window? dialog = null;
 
         for (var i = 0; i < maxPasses && dialog is null; i++)
         {
             await host.SettleAsync(1);
-            dialog = host.Window.OwnedWindows.FirstOrDefault();
+            dialog = host.Window.OwnedWindows.FirstOrDefault(matches);
         }
 
         return dialog;
+    }
+
+    [AvaloniaFact]
+    public async Task WaitingForASpecificDialogIgnoresAnotherOwnedWindow()
+    {
+        using var host = new TestWindow();
+        var other = new Window { Title = "Other dialog" };
+        var requested = new Window { Title = "Requested dialog" };
+        try
+        {
+            other.Show(host.Window);
+            requested.Show(host.Window);
+
+            var actual = await WaitForDialogAsync(host, window => window.Title == requested.Title);
+
+            Assert.Same(requested, actual);
+        }
+        finally
+        {
+            requested.Close();
+            other.Close();
+        }
     }
 
     internal static async Task<bool> WaitUntilAsync(TestWindow host, Func<bool> condition, TimeSpan timeout)
@@ -171,7 +196,8 @@ public sealed class UserJourneyItemsTests : IDisposable
         explorer.TreeForTests.SelectedItem = node;
         ClickContextMenuItem(explorer, L(StringKeys.ExplorerAddNewItem));
 
-        var dialog = await WaitForDialogAsync(host);
+        var dialog = await WaitForDialogAsync(host, window => window is AddItemDialog &&
+            window.GetVisualDescendants().OfType<TreeView>().Any(tree => tree.Name == "AddItemCategories"));
         Assert.NotNull(dialog);
         return dialog!;
     }

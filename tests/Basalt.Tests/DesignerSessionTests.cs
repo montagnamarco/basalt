@@ -23,6 +23,36 @@ public class DesignerSessionTests
     private static ToolboxItem Bottone => ToolboxCatalog.Items.First(i => i.ElementName == "Button");
 
     [Fact]
+    public void RestoresSelectionOrderForNamesThatStillIdentifyTheSameControlTypes()
+    {
+        var previous = NewSession("""
+            <StackPanel>
+              <Button Name="First"/>
+              <Button Name="Ambiguous"/>
+              <Button Name="Replaced"/>
+              <Button Name="Last"/>
+            </StackPanel>
+            """);
+        foreach (var control in previous.Document.Root.Elements())
+            previous.ToggleSelection(control);
+
+        var current = NewSession("""
+            <StackPanel>
+              <Button Name="Last"/>
+              <Button Name="Ambiguous"/>
+              <TextBox Name="Replaced"/>
+              <Button Name="Ambiguous"/>
+              <Button Name="First"/>
+            </StackPanel>
+            """);
+
+        current.RestoreSelection(previous.CaptureSelection());
+
+        Assert.Equal(new[] { "First", "Last" }, current.SelectedElements.Select(XamlDocument.GetName));
+        Assert.Same(current.Document.Root.Elements().First(), current.Selection);
+    }
+
+    [Fact]
     public void InserisceUnControlloDentroIlContenitoreSelezionato()
     {
         var session = NewSession();

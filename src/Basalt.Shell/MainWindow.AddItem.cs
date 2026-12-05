@@ -47,10 +47,10 @@ public partial class MainWindow
 
         // Every template is offered; the ones that do not fit the project the
         // folder belongs to are marked in the dialog, and warned about when
-        // added, rather than hidden. ProjectContaining looks from a file's
+        // added, rather than hidden. The owner lookup starts from a file's
         // folder upwards, so a placeholder name inside the folder is what it
         // is given.
-        var project = ExplorerFileOperations.ProjectContaining(Path.Combine(directory, "_"));
+        var project = ViewModel.Explorer.FindProjectForFile(Path.Combine(directory, "_"));
         var profile = ItemProjectProfile.FromProjectFile(project);
 
         var memory = AddItemMemory.PathBeside(_settingsStore.FilePath);

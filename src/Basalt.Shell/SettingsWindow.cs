@@ -640,6 +640,7 @@ public sealed class SettingsWindow : Window
         ]),
         ("Build", [
             (IdeCommands.BuildSolution, "Build Solution"),
+            (IdeCommands.BuildRestorePackages, Localizer.Get(StringKeys.MenuBuildRestorePackages)),
             (IdeCommands.DebugStartWithout, "Run without Debugging"),
             (IdeCommands.DebugStop, "Stop")
         ]),

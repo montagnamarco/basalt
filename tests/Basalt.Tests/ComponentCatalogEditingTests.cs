@@ -47,7 +47,7 @@ public sealed class ComponentCatalogEditingTests : IDisposable
     /// framework reference the Web SDK brings in, with no package of ours
     /// needed for the catalog itself.
     /// </summary>
-    private string WriteProject()
+    private async Task<string> WriteProjectAsync()
     {
         Directory.CreateDirectory(Path.Combine(_root, "Components"));
 
@@ -73,6 +73,8 @@ public sealed class ComponentCatalogEditingTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "Components", "Card.vbrazor"), CardText);
         File.WriteAllText(Path.Combine(_root, "Components", "Page.vbrazor"), PageText);
 
+        var restore = await new MsBuildBuildService().RestoreAsync(Path.Combine(_root, "Site.vbproj"));
+        Assert.True(restore.Succeeded, string.Join(Environment.NewLine, restore.Diagnostics));
         return _root;
     }
 
@@ -94,7 +96,7 @@ public sealed class ComponentCatalogEditingTests : IDisposable
     [Fact]
     public async Task WithTheCatalogThePageCompilesCleanly()
     {
-        var root = WriteProject();
+        var root = await WriteProjectAsync();
         var pagePath = Path.Combine(root, "Components", "Page.vbrazor");
 
         using var roslyn = new RoslynLanguageService();
@@ -120,7 +122,7 @@ public sealed class ComponentCatalogEditingTests : IDisposable
         // withheld — exactly what TemplateGeneration.For did before this
         // change — the same page must fail, so the passing assertion above
         // is proof of the fix rather than proof the page was fine regardless.
-        var root = WriteProject();
+        var root = await WriteProjectAsync();
         var pagePath = Path.Combine(root, "Components", "Page.vbrazor");
 
         using var roslyn = new RoslynLanguageService();

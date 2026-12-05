@@ -84,6 +84,22 @@ public sealed class PropertyGridTests
     }
 
     [AvaloniaFact]
+    public void WinFormsPropertyEditorsExposeTheDisplayedPropertyName()
+    {
+        var grid = Grid(
+            Property("Text", current: "Original caption") with { DisplayName = "Caption" },
+            Property("Enabled", PropertyEditorKind.Boolean));
+        grid.VisualStudioStyle = true;
+        Settle(grid);
+
+        var editors = grid.GetVisualDescendants().ToList();
+        var caption = Assert.Single(editors.OfType<TextBox>(), control => control.Name == "PropertyGridValue");
+        var enabled = Assert.Single(editors.OfType<ComboBox>(), control => control.Name == "PropertyGridValue");
+        Assert.Equal("Caption", Avalonia.Automation.AutomationProperties.GetName(caption));
+        Assert.Equal("Enabled", Avalonia.Automation.AutomationProperties.GetName(enabled));
+    }
+
+    [AvaloniaFact]
     public void EachKindGetsItsOwnEditor()
     {
         // The old panel had three kinds and sent everything else to a text
@@ -101,8 +117,28 @@ public sealed class PropertyGridTests
         Assert.Contains(editors, c => c is NumericUpDown);
         Assert.Contains(editors, c => c is ComboBox);
 
+        Assert.Equal("Enabled", Avalonia.Automation.AutomationProperties.GetName(Assert.Single(editors.OfType<CheckBox>())));
+        Assert.Equal("Width", Avalonia.Automation.AutomationProperties.GetName(Assert.Single(editors.OfType<NumericUpDown>())));
+        Assert.Equal("Align", Avalonia.Automation.AutomationProperties.GetName(Assert.Single(editors.OfType<ComboBox>())));
+
         // Four boxes for the four sides of a thickness.
         Assert.True(editors.OfType<TextBox>().Count() >= 4, "the thickness has no four fields");
+    }
+
+    [AvaloniaFact]
+    public void ThicknessFieldsIdentifyThePropertyAndSide()
+    {
+        var grid = Grid(Property("Margin", PropertyEditorKind.Thickness, current: "1,2,3,4"));
+        var fields = grid.GetVisualDescendants()
+            .OfType<TextBox>()
+            .Where(field => ToolTip.GetTip(field) is string)
+            .OrderBy(field => Avalonia.Controls.Grid.GetColumn(field))
+            .ToArray();
+
+        Assert.Equal(["1", "2", "3", "4"], fields.Select(field => field.Text));
+        Assert.Equal(
+            ["Margin, Left", "Margin, Top", "Margin, Right", "Margin, Bottom"],
+            fields.Select(Avalonia.Automation.AutomationProperties.GetName));
     }
 
     [AvaloniaFact]

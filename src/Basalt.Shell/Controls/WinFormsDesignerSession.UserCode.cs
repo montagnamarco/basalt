@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using Basalt.Core.Localization;
 using Basalt.Designer;
@@ -268,6 +269,7 @@ internal sealed partial class WinFormsDesignerSession
             base.Text = reason;
         }
 
+        [AllowNull]
         public override string Text
         {
             get => base.Text;

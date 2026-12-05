@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using Avalonia.Controls;
-using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Basalt.Core.Localization;
 using Basalt.Shell;
 using Basalt.Shell.ViewModels;
+using Basalt.Workspace;
 
 namespace Basalt.Tests;
 
@@ -69,6 +69,9 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
         MenuEntryAt(window, L(StringKeys.MenuBuild)).Children!;
 
     /// <summary>The arguments a process was started with, as a list.</summary>
+    private static void AssertTargetPath(string expected, string actual) =>
+        Assert.Equal(PathIdentity.Canonical(expected), PathIdentity.Canonical(actual), PathIdentity.Comparer);
+
     private static List<string> ArgumentsOf(ProcessStartInfo? start) =>
         start?.ArgumentList.ToList() ?? [];
 
@@ -101,6 +104,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
                 L(StringKeys.MenuBuildBuildSolution),
                 L(StringKeys.MenuBuildRebuildSolution),
                 L(StringKeys.MenuBuildCleanSolution),
+                L(StringKeys.MenuBuildRestorePackages),
                 L(StringKeys.MenuBuildBuildProject, L(StringKeys.MenuBuildProjectFallback)),
                 L(StringKeys.MenuBuildRebuildProject, L(StringKeys.MenuBuildProjectFallback)),
                 L(StringKeys.MenuBuildCleanProject, L(StringKeys.MenuBuildProjectFallback)),
@@ -120,12 +124,13 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
         viewModel.StartupProject = MissingProject;
         host.Window.RebuildMenuForTests();
 
-        var entries = BuildMenu(host.Window).Where(e => !e.IsSeparator).ToList();
+        var projectEntries = BuildMenu(host.Window).SkipWhile(e => !e.IsSeparator).Skip(1).ToList();
 
-        Assert.Equal(L(StringKeys.MenuBuildBuildProject, "Missing"), entries[3].Header);
-        Assert.Equal(L(StringKeys.MenuBuildRebuildProject, "Missing"), entries[4].Header);
-        Assert.Equal(L(StringKeys.MenuBuildCleanProject, "Missing"), entries[5].Header);
-        Assert.All(entries.Skip(3), e => Assert.True(e.IsEnabled, $"'{e.Header}' is disabled with a startup project."));
+        Assert.Equal(
+            [L(StringKeys.MenuBuildBuildProject, "Missing"), L(StringKeys.MenuBuildRebuildProject, "Missing"),
+                L(StringKeys.MenuBuildCleanProject, "Missing")],
+            projectEntries.Select(entry => entry.Header));
+        Assert.All(projectEntries, e => Assert.True(e.IsEnabled, $"'{e.Header}' is disabled with a startup project."));
     }
 
     // ------------------------------------------------------------------
@@ -145,7 +150,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
 
         var arguments = ArgumentsOf(viewModel.LastTargetStartInfo);
         Assert.Equal("clean", arguments[0]);
-        Assert.Contains(MissingProject, arguments);
+        AssertTargetPath(MissingProject, arguments[1]);
         Assert.Equal("Debug", arguments[arguments.IndexOf("-c") + 1]);
         Assert.Null(viewModel.LastBuildStartInfo);
     }
@@ -166,6 +171,103 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
         Assert.Null(viewModel.LastBuildStartInfo);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedBuildDoesNotStartAfterTheConfigurationChanges(bool returnToOriginalConfiguration)
+    {
+        var project = Path.Combine(_root, "QueuedBuild.vbproj");
+        await File.WriteAllTextAsync(project, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        using var host = new TestWindow();
+        var viewModel = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        await viewModel.OpenSolutionAsync(project);
+        Task<bool> build;
+        using (await viewModel.BuildGate.AcquireAsync("fixture build"))
+        {
+            build = viewModel.BuildProjectForTestsAsync();
+            Assert.False(build.IsCompleted);
+            await viewModel.ChangeConfigurationAsync("Release");
+            if (returnToOriginalConfiguration)
+                await viewModel.ChangeConfigurationAsync("Debug");
+        }
+
+        Assert.False(await build.WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.Null(viewModel.LastBuildStartInfo);
+        Assert.Equal(L(StringKeys.StatusBuildSelectionChanged), viewModel.StatusMessage);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedBuildTracksStartupSwitchesOnlyForProjectBuilds(bool wholeSolution)
+    {
+        var solution = WriteTwoProjectSolution(out var projects);
+        using var host = new TestWindow();
+        var viewModel = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        await viewModel.OpenSolutionAsync(solution);
+        viewModel.SetStartupProject(projects[0]);
+        Task build;
+        using (await viewModel.BuildGate.AcquireAsync("fixture build"))
+        {
+            build = wholeSolution ? viewModel.BuildCommand.ExecuteAsync(null) : viewModel.BuildStartupProjectAsync();
+            Assert.False(build.IsCompleted);
+            viewModel.SetStartupProject(projects[1]);
+            Assert.Equal(projects[1], viewModel.StartupProject);
+            viewModel.SetStartupProject(projects[0]);
+            Assert.Equal(projects[0], viewModel.StartupProject);
+        }
+
+        await build.WaitAsync(TimeSpan.FromSeconds(20));
+        if (wholeSolution)
+        {
+            AssertTargetPath(solution, ArgumentsOf(viewModel.LastBuildStartInfo)[1]);
+            return;
+        }
+
+        Assert.Null(viewModel.LastBuildStartInfo);
+        Assert.Equal(L(StringKeys.StatusBuildSelectionChanged), viewModel.StatusMessage);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanAndRebuildIgnoreASelectionChangedWhileCleaning(bool reopenProject)
+    {
+        var project = Path.Combine(_root, "RebuildProbe.vbproj");
+        var marker = Path.Combine(_root, "clean-started.txt");
+        await File.WriteAllTextAsync(project, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <Target Name="HoldClean" BeforeTargets="Clean">
+                <WriteLinesToFile File="clean-started.txt" Lines="$(Configuration)" Overwrite="true" />
+                <Exec Condition="'$(OS)' == 'Windows_NT'" Command="powershell -NoProfile -Command &quot;Start-Sleep -Seconds 3&quot;" />
+                <Exec Condition="'$(OS)' != 'Windows_NT'" Command="sleep 3" />
+              </Target>
+            </Project>
+            """);
+        using var host = new TestWindow();
+        var viewModel = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        await viewModel.OpenSolutionAsync(project);
+        var clean = reopenProject ? viewModel.CleanAsync() : null;
+        var operation = (Task?)clean ?? viewModel.RebuildAsync();
+        Assert.True(await WaitUntilAsync(host, () => File.Exists(marker)));
+        Assert.False(operation.IsCompleted);
+
+        if (reopenProject)
+            await viewModel.OpenSolutionAsync(project);
+        else
+            await viewModel.ChangeConfigurationAsync("Release");
+        await operation.WaitAsync(TimeSpan.FromSeconds(20));
+
+        if (clean is not null) Assert.False(await clean);
+        Assert.Equal("Debug", (await File.ReadAllTextAsync(marker)).Trim());
+        Assert.Null(viewModel.LastBuildStartInfo);
+    }
+
     [AvaloniaFact]
     public async Task RebuildSolutionCleansTheStartupProjectAndStopsWhenTheCleanFails()
     {
@@ -182,7 +284,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
 
         var clean = ArgumentsOf(viewModel.LastTargetStartInfo);
         Assert.Equal("clean", clean[0]);
-        Assert.Contains(MissingProject, clean);
+        AssertTargetPath(MissingProject, clean[1]);
         Assert.Null(viewModel.LastBuildStartInfo);
     }
 
@@ -201,7 +303,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
         await host.SettleAsync(5);
 
         Assert.Equal("clean", ArgumentsOf(viewModel.LastTargetStartInfo)[0]);
-        Assert.Contains(MissingProject, ArgumentsOf(viewModel.LastTargetStartInfo));
+        AssertTargetPath(MissingProject, ArgumentsOf(viewModel.LastTargetStartInfo)[1]);
         Assert.Null(viewModel.LastBuildStartInfo);
     }
 
@@ -220,7 +322,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
 
         var build = ArgumentsOf(viewModel.LastBuildStartInfo);
         Assert.Equal("build", build[0]);
-        Assert.Contains(MissingProject, build);
+        AssertTargetPath(MissingProject, build[1]);
         Assert.Equal("Debug", build[build.IndexOf("-c") + 1]);
         Assert.Null(viewModel.LastTargetStartInfo);
     }
@@ -275,7 +377,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
 
         var build = ArgumentsOf(viewModel.LastBuildStartInfo);
         Assert.Equal("build", build[0]);
-        Assert.Equal(solution, build[1]);
+        AssertTargetPath(solution, build[1]);
         Assert.DoesNotContain(projects[0], build);
     }
 
@@ -300,7 +402,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
             "the project build did not finish.");
 
         var build = ArgumentsOf(viewModel.LastBuildStartInfo);
-        Assert.Equal(startup, build[1]);
+        AssertTargetPath(startup, build[1]);
         Assert.DoesNotContain(solution, build);
     }
 
@@ -327,7 +429,9 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
 
         var clean = ArgumentsOf(viewModel.LastTargetStartInfo);
         Assert.Equal("clean", clean[0]);
-        Assert.Equal(solution, clean[1]);
+        AssertTargetPath(solution, clean[1]);
+        AssertTargetPath(Path.GetDirectoryName(solution)!, viewModel.LastTargetStartInfo!.WorkingDirectory);
+        Assert.Contains("-nr:false", clean);
     }
 
     [AvaloniaFact]
@@ -349,8 +453,8 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
                 () => viewModel.LastBuildStartInfo is not null && !viewModel.IsBusy),
             "the rebuild did not finish.");
 
-        Assert.Equal(solution, ArgumentsOf(viewModel.LastTargetStartInfo)[1]);
-        Assert.Equal(solution, ArgumentsOf(viewModel.LastBuildStartInfo)[1]);
+        AssertTargetPath(solution, ArgumentsOf(viewModel.LastTargetStartInfo)[1]);
+        AssertTargetPath(solution, ArgumentsOf(viewModel.LastBuildStartInfo)[1]);
         Assert.Equal(1, viewModel.BuildStartsForTests);
     }
 
@@ -407,7 +511,7 @@ public sealed class ProjectSystemFixTests2BuildMenu : IDisposable
         Assert.True(await WaitUntilAsync(host,
                 () => viewModel.LastBuildStartInfo is not null && !viewModel.IsBusy),
             "the solution build did not start without a startup project.");
-        Assert.Equal(solution, ArgumentsOf(viewModel.LastBuildStartInfo)[1]);
+        AssertTargetPath(solution, ArgumentsOf(viewModel.LastBuildStartInfo)[1]);
     }
 
     [AvaloniaFact]

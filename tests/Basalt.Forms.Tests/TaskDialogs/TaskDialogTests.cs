@@ -200,6 +200,32 @@ public class TaskDialogTests
     }
 
     [AvaloniaFact]
+    public void Radio_buttons_in_a_prepopulated_collection_bind_to_the_page()
+    {
+        var small = new TaskDialogRadioButton("Small") { Checked = true };
+        var large = new TaskDialogRadioButton("Large");
+        var page = new TaskDialogPage
+        {
+            RadioButtons = new TaskDialogRadioButtonCollection { small, large }
+        };
+        page.Buttons.Add(TaskDialogButton.OK);
+
+        var result = ShowAndInteract(form =>
+        {
+            Assert.Same(page, small.BoundPage);
+            Assert.Same(page, large.BoundPage);
+            large.Checked = true;
+            FindButton(form, "OK").PerformClick();
+        }, page);
+
+        Assert.Equal(TaskDialogButton.OK, result);
+        Assert.False(small.Checked);
+        Assert.True(large.Checked);
+        Assert.Null(small.BoundPage);
+        Assert.Null(large.BoundPage);
+    }
+
+    [AvaloniaFact]
     public void The_verification_check_box_toggles_and_raises_CheckedChanged()
     {
         var page = new TaskDialogPage { Text = "Remember?" };

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis.VisualBasic;
@@ -34,7 +35,7 @@ public static class WinFormsProjectResources
 
     /// <summary>
     /// The .vbproj a WinForms designer form belongs to, found the same way
-    /// <see cref="ExplorerFileOperations.ProjectContaining"/> does for any other file, but
+    /// <see cref="ExplorerFileOperations.ProjectContaining(string)"/> does for any other file, but
     /// narrowed to .vbproj: a form with no .vbproj above it (a .csproj, or no project at all)
     /// has no My Project folder and no Project resource file to offer.
     /// </summary>
@@ -127,9 +128,8 @@ public static class WinFormsProjectResources
     /// project items that wire them together the first time), and adds the strongly-typed
     /// property to Resources.Designer.vb.
     ///
-    /// Every text edit is computed first, from the files already on disk; only once all three
-    /// (Resources.resx, Resources.Designer.vb and the .vbproj) have been rewritten is the file
-    /// itself copied in, last. A Resources.resx or Resources.Designer.vb that does not match the
+    /// Every text edit is computed and the source resource is read before publication.
+    /// A Resources.resx or Resources.Designer.vb that does not match the
     /// shape Visual Studio writes (hand-edited into something this method cannot find its way
     /// around) throws a <see cref="FormatException"/> before anything is written, rather than
     /// leaving a copied file with no resx entry pointing at it, or a half-written Designer.vb.
@@ -140,7 +140,11 @@ public static class WinFormsProjectResources
     /// Visual Studio: importing a project resource is not something "Edit > Undo" ever reverts
     /// there either, only the statement that used it.
     /// </summary>
-    public static WinFormsProjectResourceEntry Import(string projectPath, string sourceFilePath, bool isIcon)
+    public static WinFormsProjectResourceEntry Import(string projectPath, string sourceFilePath, bool isIcon) =>
+        Import(projectPath, sourceFilePath, isIcon, recoveryDirectory: null);
+
+    internal static WinFormsProjectResourceEntry Import(
+        string projectPath, string sourceFilePath, bool isIcon, string? recoveryDirectory)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentException.ThrowIfNullOrEmpty(sourceFilePath);
@@ -149,7 +153,7 @@ public static class WinFormsProjectResources
         var resourcesDirectory = ImportedFilesDirectory(projectPath);
 
         var resxPath = ResourcesResxPath(projectPath);
-        var resxText = File.Exists(resxPath) ? File.ReadAllText(resxPath) : WinFormsResourceDocumentTemplate.Empty;
+        var (resxText, resxEncoding, resxBytes) = ReadImportText(resxPath, () => WinFormsResourceDocumentTemplate.Empty);
         var reservedNames = new[] { "ResourceManager", "Culture" };
         var existingNames = new WinFormsResourceDocument(resxText).Entries.Select(e => e.Name).Concat(reservedNames);
 
@@ -172,24 +176,43 @@ public static class WinFormsProjectResources
         var updatedResxText = AppendResxEntry(resxText, name, relativeValue, assemblyQualifiedType);
 
         var designerPath = ResourcesDesignerVbPath(projectPath);
-        var designerText = File.Exists(designerPath) ? File.ReadAllText(designerPath) : BuildDesignerSkeleton(RootNamespace(projectPath));
+        var (designerText, designerEncoding, designerBytes) = ReadImportText(designerPath,
+            () => BuildDesignerSkeleton(RootNamespace(projectPath)));
         var updatedDesignerText = AppendDesignerProperty(designerText, name, isIcon);
 
-        var projectText = File.ReadAllText(projectPath);
+        var (projectText, projectEncoding, projectBytes) = ReadImportText(projectPath);
         var updatedProjectText = AddProjectItemsIfMissing(projectText);
+        var sourceBytes = File.ReadAllBytes(sourceFilePath);
 
-        Directory.CreateDirectory(myProjectDirectory);
-        Directory.CreateDirectory(resourcesDirectory);
-        File.WriteAllText(resxPath, updatedResxText);
-        File.WriteAllText(designerPath, updatedDesignerText);
-        if (updatedProjectText != projectText) File.WriteAllText(projectPath, updatedProjectText);
+        var writes = new List<WinFormsResourcePublication.Output>
+        {
+            PrepareTextOutput(resxPath, updatedResxText, resxEncoding, resxBytes),
+            PrepareTextOutput(designerPath, updatedDesignerText, designerEncoding, designerBytes)
+        };
+        if (updatedProjectText != projectText)
+            writes.Add(PrepareTextOutput(projectPath, updatedProjectText, projectEncoding, projectBytes));
+        writes.Add(new WinFormsResourcePublication.Output(targetFilePath, null, sourceBytes));
+        WinFormsResourcePublication.Publish(writes, recoveryDirectory: recoveryDirectory);
 
-        // Copied last: every edit above already succeeded, so this is the only step left
-        // that can still fail (a locked or read-only source), and it leaves nothing behind
-        // to clean up when it does.
-        File.Copy(sourceFilePath, targetFilePath);
+        return new WinFormsProjectResourceEntry(name, isIcon, sourceBytes);
+    }
 
-        return new WinFormsProjectResourceEntry(name, isIcon, File.ReadAllBytes(targetFilePath));
+    private static WinFormsResourcePublication.Output PrepareTextOutput(
+        string path, string text, Encoding encoding, byte[]? originalBytes) =>
+        new(path, originalBytes, [.. encoding.Preamble, .. encoding.GetBytes(text)]);
+
+    private static (string Text, Encoding Encoding, byte[]? Bytes) ReadImportText(
+        string path, Func<string>? createText = null)
+    {
+        var defaultEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        if (createText is not null && !File.Exists(path))
+            return (createText(), defaultEncoding, null);
+
+        var bytes = File.ReadAllBytes(path);
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var reader = new StreamReader(stream, defaultEncoding, detectEncodingFromByteOrderMarks: true);
+        var text = reader.ReadToEnd();
+        return (text, reader.CurrentEncoding, bytes);
     }
 
     /// <summary>

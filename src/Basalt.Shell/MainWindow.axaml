@@ -157,6 +157,13 @@
                        Foreground="{DynamicResource StatusBarForegroundBrush}"
                        FontSize="12" />
           </Button>
+          <Button x:Name="LinkedEditorProjectButton" Click="OnStatusLinkedEditorProject"
+                  IsVisible="False" Padding="4,0" Background="Transparent"
+                  BorderThickness="0" VerticalAlignment="Center">
+            <TextBlock x:Name="LinkedEditorProjectLabel"
+                       Foreground="{DynamicResource StatusBarForegroundBrush}"
+                       FontSize="12" />
+          </Button>
           <!-- How big the form being designed will really be, which the
                surface cannot show: it draws at whatever size the panel is. -->
           <TextBlock x:Name="DesignerSizeLabel"

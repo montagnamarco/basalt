@@ -14,7 +14,7 @@ public sealed class TrackBarNativeRenderingTests
         using var image = Draw(trackBar);
 
         Assert.Equal(SystemColors.Control.ToArgb(), image.GetPixel(30, 35).ToArgb());
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), image.GetPixel(8, 10).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, image.GetPixel(8, 10).ToArgb());
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), image.GetPixel(45, 2).ToArgb());
         Assert.Equal(SystemColors.ControlDarkDark.ToArgb(), image.GetPixel(50, 23).ToArgb());
         Assert.Equal(Color.Black.ToArgb(), image.GetPixel(13, 28).ToArgb());
@@ -27,9 +27,9 @@ public sealed class TrackBarNativeRenderingTests
         using var trackBar = CreateTrackBar(Orientation.Vertical, TickStyle.Both);
         using var image = Draw(trackBar);
 
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), image.GetPixel(19, 8).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, image.GetPixel(19, 8).ToArgb());
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), image.GetPixel(10, 64).ToArgb());
-        Assert.Equal(SystemColors.ControlDarkDark.ToArgb(), image.GetPixel(31, 74).ToArgb());
+        Assert.Equal(ClassicRasterColors.DarkDark, image.GetPixel(31, 74).ToArgb());
         Assert.Equal(Color.Black.ToArgb(), image.GetPixel(5, 13).ToArgb());
         Assert.Equal(Color.Black.ToArgb(), image.GetPixel(36, 106).ToArgb());
     }
@@ -41,7 +41,7 @@ public sealed class TrackBarNativeRenderingTests
         using var image = Draw(trackBar);
 
         Assert.Equal(SystemColors.Control.ToArgb(), image.GetPixel(8, 18).ToArgb());
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), image.GetPixel(8, 20).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, image.GetPixel(8, 20).ToArgb());
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), image.GetPixel(8, 23).ToArgb());
     }
 

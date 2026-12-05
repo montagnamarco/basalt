@@ -12,7 +12,12 @@ internal sealed class VisualBasicProjectConstants : IDisposable
         Path.GetTempPath(), "basalt-compiler-constants", Guid.NewGuid().ToString("N"));
     private readonly List<string> _unrecoveredProjects = [];
 
-    internal BinaryLogger Logger { get; }
+    private int _logCount;
+    // The remote build host accepts BinaryLogger; each evaluation must retain its compiler command line.
+    internal BinaryLogger Logger => new()
+    {
+        Parameters = Path.Combine(_logDirectory, $"compiler-{++_logCount}.binlog") + ";ProjectImports=None;OmitInitialInfo"
+    };
     internal IReadOnlyList<string> UnrecoveredProjects => _unrecoveredProjects;
 
     internal VisualBasicProjectConstants()
@@ -22,12 +27,6 @@ internal sealed class VisualBasicProjectConstants : IDisposable
         else
             Directory.CreateDirectory(_logDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        // Roslyn's remote host ignores custom ILogger callbacks. It recognizes
-        // BinaryLogger and passes its parameter text to the build host instead.
-        Logger = new BinaryLogger
-        {
-            Parameters = Path.Combine(_logDirectory, "compiler.binlog") + ";ProjectImports=None;OmitInitialInfo"
-        };
     }
 
     internal Solution Apply(Solution solution, CancellationToken cancellationToken = default)
@@ -85,7 +84,9 @@ internal sealed class VisualBasicProjectConstants : IDisposable
         foreach (var logPath in Directory.EnumerateFiles(_logDirectory, "*.binlog"))
         {
             var contexts = new Dictionary<(int Node, int Project), string>();
-            var replay = new BinaryLogReplayEventSource();
+            // A dropped record needs no handling here: a project whose Vbc command
+            // line is lost is already reported through UnrecoveredProjects.
+            var replay = ForwardCompatibleBuildLog.CreateReplay();
             replay.ProjectStarted += (_, started) =>
             {
                 if (started.BuildEventContext is null || started.ProjectFile is null) return;

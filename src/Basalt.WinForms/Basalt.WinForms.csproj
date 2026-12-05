@@ -29,7 +29,9 @@
     build/pack.ps1 pack it and prove a project can build against the result.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(BasaltWinFormsNet11)' != 'true'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(BasaltWinFormsNet11)' == 'true'"></TargetFramework>
+    <TargetFrameworks Condition="'$(BasaltWinFormsNet11)' == 'true'">net10.0;net11.0</TargetFrameworks>
     <Avalonia_I_Want_To_Use_Private_Apis_In_Nuget_Package_And_Promise_To_Pin_The_Exact_Avalonia_Version_In_Package_Dependency>true</Avalonia_I_Want_To_Use_Private_Apis_In_Nuget_Package_And_Promise_To_Pin_The_Exact_Avalonia_Version_In_Package_Dependency>
     <IsPackable>true</IsPackable>
     <PackageId>Basalt.WinForms</PackageId>
@@ -94,6 +96,26 @@
     <ItemGroup>
       <TfmSpecificPackageFile Include="@(_WinFormsAssembly)" PackagePath="lib/$(TargetFramework)/" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="ValidateDrawingPackageDependency" AfterTargets="Pack">
+    <!-- A restore through mixed physical and symbolic paths can omit project dependencies from the nuspec. -->
+    <PropertyGroup>
+      <_WinFormsNuspec>$(NuspecOutputAbsolutePath)/$(PackageId).$(PackageVersion).nuspec</_WinFormsNuspec>
+      <_DrawingDependency>/*[local-name()='package']/*[local-name()='metadata']/*[local-name()='dependencies']/*[local-name()='group']</_DrawingDependency>
+    </PropertyGroup>
+    <XmlPeek XmlInputPath="$(_WinFormsNuspec)"
+             Query="$(_DrawingDependency)[@targetFramework='net10.0']/*[local-name()='dependency'][@id='Basalt.Drawing']/@version">
+      <Output TaskParameter="Result" PropertyName="_Net10DrawingDependency" />
+    </XmlPeek>
+    <XmlPeek Condition="'$(BasaltWinFormsNet11)' == 'true'" XmlInputPath="$(_WinFormsNuspec)"
+             Query="$(_DrawingDependency)[@targetFramework='net11.0']/*[local-name()='dependency'][@id='Basalt.Drawing']/@version">
+      <Output TaskParameter="Result" PropertyName="_Net11DrawingDependency" />
+    </XmlPeek>
+    <Error Condition="'$(_Net10DrawingDependency)' == ''"
+           Text="The WinForms package is missing its Basalt.Drawing dependency for net10.0. Pack from the physical checkout path." />
+    <Error Condition="'$(BasaltWinFormsNet11)' == 'true' and '$(_Net11DrawingDependency)' == ''"
+           Text="The WinForms package is missing its Basalt.Drawing dependency for net11.0. Pack from the physical checkout path." />
   </Target>
 
 </Project>

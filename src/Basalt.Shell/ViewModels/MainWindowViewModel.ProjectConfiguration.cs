@@ -1,9 +1,79 @@
+using Basalt.Core.Settings;
 using Basalt.Workspace;
+using Basalt.Workspace.Projects;
 
 namespace Basalt.Shell.ViewModels;
 
 public partial class MainWindowViewModel
 {
+    public IReadOnlyList<string> BuildConfigurations { get; private set; } = ["Debug", "Release"];
+    private IReadOnlyList<(string Configuration, string Platform)> _solutionConfigurations = [];
+    private IReadOnlyDictionary<string, IReadOnlyDictionary<string, (string Configuration, string Platform)>>
+        _projectBuildConfigurations = new Dictionary<string, IReadOnlyDictionary<string, (string, string)>>();
+    private string? _preferredBuildPlatform;
+
+    public IReadOnlyList<string> BuildPlatforms => _solutionConfigurations
+        .Where(option => option.Configuration.Equals(Configuration, StringComparison.OrdinalIgnoreCase))
+        .Select(option => option.Platform)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    public string? BuildPlatform
+    {
+        get
+        {
+            var platforms = BuildPlatforms;
+            return platforms.FirstOrDefault(platform => platform.Equals(_preferredBuildPlatform, StringComparison.OrdinalIgnoreCase))
+                ?? platforms.FirstOrDefault(platform => platform.Equals("Any CPU", StringComparison.OrdinalIgnoreCase))
+                ?? platforms.FirstOrDefault();
+        }
+    }
+
+    public async Task SelectBuildPlatformAsync(string platform)
+    {
+        if (!BuildPlatforms.Contains(platform, StringComparer.OrdinalIgnoreCase) || BuildPlatform == platform) return;
+
+        _preferredBuildPlatform = platform;
+        InvalidateConfigurationBuildOutputs();
+        ClearBuildContextDiagnostics();
+        InvalidateProjectDiagnostics();
+        if (SolutionPath is not null && !_loadingSolution)
+            await ReloadLanguageServiceAsync().ConfigureAwait(true);
+    }
+
+    private (string Configuration, string? Platform) StartupBuildConfiguration()
+    {
+        var platform = BuildPlatform ?? "Any CPU";
+        if (StartupProject is { } project
+            && _projectBuildConfigurations.TryGetValue(project, out var configurations)
+            && configurations.TryGetValue($"{Configuration}|{platform}", out var mapped))
+            return mapped;
+
+        return (Configuration, null);
+    }
+
+    private async Task SetSolutionConfigurationsAsync(string path,
+        IReadOnlyList<(string Configuration, string Platform)> configurations, SolutionSession? remembered)
+    {
+        _solutionConfigurations = configurations;
+        _preferredBuildPlatform = remembered?.BuildPlatform;
+        BuildConfigurations = configurations.Count > 0
+            ? configurations.Select(option => option.Configuration).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+            : ["Debug", "Release"];
+        var selected = BuildConfigurations.FirstOrDefault(option =>
+            option.Equals(remembered?.BuildConfiguration, StringComparison.OrdinalIgnoreCase));
+        selected ??= BuildConfigurations.FirstOrDefault(option =>
+            option.Equals(Configuration, StringComparison.OrdinalIgnoreCase));
+        if (selected is null && !SolutionFile.IsSolutionFile(path)) return;
+
+        await ChangeConfigurationAsync(selected ?? BuildConfigurations[0]).ConfigureAwait(true);
+    }
+
+    private string? EditorBuildPlatform =>
+        BuildPlatform is { } platform && !platform.Equals("Any CPU", StringComparison.OrdinalIgnoreCase)
+            ? platform
+            : null;
+
     private readonly SemaphoreSlim _languageServiceReloadGate = new(1, 1);
     internal Func<EditorDocumentViewModel, Task>? BeforeRestoringEditorBufferForTests { get; set; }
 
@@ -14,7 +84,8 @@ public partial class MainWindowViewModel
         try
         {
             var configuration = Configuration;
-            await Task.Run(() => _languageService.OpenSolutionAsync(path, configuration)).ConfigureAwait(true);
+            var platform = EditorBuildPlatform;
+            await Task.Run(() => _languageService.OpenSolutionAsync(path, configuration, platform, CancellationToken.None)).ConfigureAwait(true);
         }
         finally
         {
@@ -29,6 +100,8 @@ public partial class MainWindowViewModel
         if (Configuration == configuration) return;
 
         Configuration = configuration;
+        InvalidateConfigurationBuildOutputs();
+        ClearBuildContextDiagnostics();
         InvalidateProjectDiagnostics();
         if (SolutionPath is null || _loadingSolution) return;
 
@@ -47,18 +120,19 @@ public partial class MainWindowViewModel
         await _languageServiceReloadGate.WaitAsync().ConfigureAwait(true);
         try
         {
-            string configuration;
+            (string Configuration, string? Platform) selection;
             do
             {
-                configuration = Configuration;
-                await Task.Run(() => _languageService.ReloadAsync(configuration)).ConfigureAwait(true);
+                selection = (Configuration, EditorBuildPlatform);
+                await Task.Run(() => _languageService.ReloadAsync(selection.Configuration, selection.Platform, CancellationToken.None))
+                    .ConfigureAwait(true);
                 await ReapplyOpenBuffersAsync().ConfigureAwait(true);
                 InvalidateProjectDiagnostics();
                 await RefreshDiagnosticsOfAsync(OpenDocuments.ToList()).ConfigureAwait(true);
 
                 // Selection can change while MSBuild runs or buffers are
                 // restored. The completed request must reflect that selection.
-            } while (configuration != Configuration);
+            } while (selection != (Configuration, EditorBuildPlatform));
 
             ReportEditorProjectWarnings();
         }
@@ -102,6 +176,11 @@ public partial class MainWindowViewModel
 
     private void ReportEditorProjectWarnings()
     {
+        var warnings = _languageService.ReferenceWarnings;
+        if (warnings.Count > 0 || Diagnostics.Any(diagnostic => diagnostic.Id == RoslynLanguageService.MissingReferencesDiagnosticId))
+            Diagnostics.ReplaceAll(Diagnostics.Where(diagnostic => diagnostic.Id != RoslynLanguageService.MissingReferencesDiagnosticId)
+                .Concat(warnings));
+
         foreach (var warning in _languageService.LoadWarnings)
             AppendOutput($"[warning] {warning}");
     }

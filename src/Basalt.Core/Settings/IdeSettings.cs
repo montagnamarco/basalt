@@ -317,17 +317,62 @@ public sealed class SettingsStore
     /// <summary>Writes the settings, reporting whether it worked.</summary>
     public bool Save(IdeSettings settings)
     {
+        string? stagedPath = null;
         try
         {
-            var directory = Path.GetDirectoryName(_path);
+            var destination = new FileInfo(Path.GetFullPath(_path));
+            if (destination.LinkTarget is not null)
+            {
+                if (destination.ResolveLinkTarget(returnFinalTarget: true) is not FileInfo target)
+                    return false;
 
-            if (directory is { Length: > 0 }) Directory.CreateDirectory(directory);
+                destination = target;
+            }
 
-            File.WriteAllText(_path, JsonSerializer.Serialize(settings, Format));
+            var directory = destination.DirectoryName!;
+            Directory.CreateDirectory(directory);
+            if (destination.Exists && destination.IsReadOnly) return false;
+
+            var stagingFile = Path.Combine(directory, $".basalt-settings-{Guid.NewGuid():N}.tmp");
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+            // Readers keep a complete snapshot while the replacement is being written.
+            using (var stream = new FileStream(stagingFile, options))
+            {
+                stagedPath = stagingFile;
+                JsonSerializer.Serialize(stream, settings, Format);
+                if (!OperatingSystem.IsWindows() && destination.Exists)
+                    File.SetUnixFileMode(stagingFile, File.GetUnixFileMode(destination.FullName));
+
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (OperatingSystem.IsWindows() && File.Exists(destination.FullName))
+            {
+                // Replace preserves the destination's ACL and reports a metadata merge failure.
+                File.Replace(stagingFile, destination.FullName, destinationBackupFileName: null,
+                    ignoreMetadataErrors: false);
+            }
+            else
+            {
+                File.Move(stagingFile, destination.FullName, overwrite: !OperatingSystem.IsWindows());
+            }
+
+            stagedPath = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+        finally
+        {
+            if (stagedPath is not null)
+            {
+                try { File.Delete(stagedPath); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
 
         Changed?.Invoke(this, settings);

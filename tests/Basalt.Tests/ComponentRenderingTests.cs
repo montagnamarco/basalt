@@ -14,7 +14,110 @@ namespace Basalt.Tests;
 /// </remarks>
 public class ComponentRenderingTests
 {
+    [Fact]
+    public async Task ACustomEventCanUseATypedMethodReference()
+    {
+        var html = await RenderAsync("Page", ["""
+            Namespace Global.ProbeEvents
+                <Microsoft.AspNetCore.Components.EventHandler("onmousebasaltprobe", GetType(ProbeEventArgs), True, True)>
+                Public Class EventHandlers
+                End Class
+
+                Public Class ProbeEventArgs
+                    Inherits EventArgs
+                End Class
+            End Namespace
+            """],
+            Component("Page", """
+                @Imports ProbeEvents
+                <button @onmousebasaltprobe="AddressOf Receive">Probe</button>
+                @Code
+                    Private Sub Receive(args As ProbeEventArgs)
+                    End Sub
+                End Code
+                """));
+
+        Assert.Contains("Probe</button>", html);
+    }
+
     private const string Parameter = "<Parameter>";
+
+    [Fact]
+    public async Task LocalAndImportedEventDeclarationsCanBothSupplyArgumentTypes()
+    {
+        var library = Emit(GeneratorRun.Run("VbComponentGenerator", new GeneratorRun.Setup
+        {
+            ProjectDirectory = Site,
+            AssemblyName = "LibraryEvents",
+            Code = ["""
+                Namespace LibraryEvents
+                    <Microsoft.AspNetCore.Components.EventHandler("onlibraryprobe", GetType(LibraryArgs), True, True)>
+                    Public Class EventHandlers
+                    End Class
+
+                    Public Class LibraryArgs
+                        Inherits EventArgs
+                    End Class
+                End Namespace
+                """],
+        }));
+
+        var page = GeneratorRun.Run("VbComponentGenerator", new GeneratorRun.Setup
+        {
+            ProjectDirectory = Site,
+            OptionStrict = true,
+            Code = ["""
+                Namespace LocalEvents
+                    <Microsoft.AspNetCore.Components.EventHandler("onlocalprobe", GetType(LocalArgs), True, True)>
+                    Public Class EventHandlers
+                    End Class
+
+                    Public Class LocalArgs
+                        Inherits EventArgs
+                    End Class
+                End Namespace
+                """],
+            References = [Microsoft.CodeAnalysis.MetadataReference.CreateFromImage(library)],
+        }, Component("Page", """
+            @Namespace LocalEvents
+            @Imports LibraryEvents
+            <button @onlocalprobe="AddressOf ReceiveLocal">Local</button>
+            <button @onlibraryprobe="AddressOf ReceiveLibrary">Library</button>
+            @Code
+                Private Sub ReceiveLocal(args As LocalArgs)
+                End Sub
+
+                Private Sub ReceiveLibrary(args As LibraryArgs)
+                End Sub
+            End Code
+            """));
+
+        var html = await RenderAsync("Page", page, library);
+        Assert.Contains("Local</button>", html);
+        Assert.Contains("Library</button>", html);
+    }
+
+    [Fact]
+    public async Task ALocalEventDeclarationCannotRetypeTheBuiltInInputEvent()
+    {
+        var html = await RenderAsync("Page", ["""
+            Namespace ProbeEvents
+                <Microsoft.AspNetCore.Components.EventHandler("oninput", GetType(EventArgs), True, True)>
+                Public Class EventHandlers
+                End Class
+            End Namespace
+            """],
+            Component("Page", """
+                @Namespace ProbeEvents
+                <input @oninput="AddressOf ReceiveInput" />
+                @Code
+                    Private Sub ReceiveInput(args As ChangeEventArgs)
+                    End Sub
+                End Code
+                """));
+
+        Assert.Contains("<input", html);
+    }
 
     private static readonly (string, string) Card = Component("Card", $"""
         <section><header>@Header</header><div class="body">@ChildContent</div></section>

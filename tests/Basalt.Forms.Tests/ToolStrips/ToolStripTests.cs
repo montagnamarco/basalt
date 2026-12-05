@@ -152,7 +152,7 @@ public class ToolStripTests
 
         button.SetPressedInternal(true);
         using var pressed = Draw(strip);
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), pressed.GetPixel(button.Bounds.Left, button.Bounds.Top).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, pressed.GetPixel(button.Bounds.Left, button.Bounds.Top).ToArgb());
     }
 
     [Fact]

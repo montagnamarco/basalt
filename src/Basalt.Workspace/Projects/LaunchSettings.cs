@@ -32,6 +32,7 @@ public sealed class LaunchSettings
 
     /// <summary>Profile being edited; a project may define several.</summary>
     public string ProfileName { get; }
+    internal bool IsLegacy => _migratedFrom is not null;
 
     /// <summary>
     /// Loads the settings for a project, creating an empty set when the file

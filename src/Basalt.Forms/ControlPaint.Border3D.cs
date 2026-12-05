@@ -84,8 +84,8 @@ public static partial class ControlPaint
         var hasRight = (sides & Border3DSide.Right) != 0;
         var hasBottom = (sides & Border3DSide.Bottom) != 0;
 
-        using var first = new SolidBrush(topLeft);
-        using var second = new SolidBrush(bottomRight);
+        using var first = new SolidBrush(Internal.Rendering.ClassicControlPalette.Resolve(topLeft));
+        using var second = new SolidBrush(Internal.Rendering.ClassicControlPalette.Resolve(bottomRight));
 
         if ((sides & Border3DSide.Top) != 0) graphics.FillRectangle(first, rect.Left, rect.Top, rect.Width - (hasRight ? 1 : 0), 1);
         if ((sides & Border3DSide.Left) != 0) graphics.FillRectangle(first, rect.Left, rect.Top, 1, rect.Height - (hasBottom ? 1 : 0));
@@ -109,7 +109,7 @@ public static partial class ControlPaint
     {
         if ((sides & Border3DSide.Middle) == 0 || rect.Width <= 0 || rect.Height <= 0) return;
 
-        using var brush = new SolidBrush(SystemColors.Control);
+        using var brush = new SolidBrush(Internal.Rendering.ClassicControlPalette.Resolve(SystemColors.Control));
         graphics.FillRectangle(brush, rect);
     }
 

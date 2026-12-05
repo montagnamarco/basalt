@@ -46,6 +46,104 @@ public sealed class SessionRestoreTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task OpeningASolutionThroughADirectoryAliasRestoresItsDesigner()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating symbolic links on Windows can require elevated privileges.");
+        Directory.CreateDirectory(Path.Combine(_root, "Project"));
+        var solution = Write("Project/App.slnx", "<Solution><Project Path=\"App.vbproj\" /></Solution>");
+        Write("Project/App.vbproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write("Project/Palette.axaml", """
+            <ResourceDictionary xmlns="https://github.com/avaloniaui"
+                                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <SolidColorBrush x:Key="PreviewBrush" Color="#1267A0" />
+            </ResourceDictionary>
+            """);
+        var view = Write("Project/View.axaml", """
+            <UserControl xmlns="https://github.com/avaloniaui">
+              <UserControl.Resources>
+                <ResourceDictionary>
+                  <ResourceDictionary.MergedDictionaries>
+                    <ResourceInclude Source="Palette.axaml" />
+                  </ResourceDictionary.MergedDictionaries>
+                </ResourceDictionary>
+              </UserControl.Resources>
+              <Border Background="{StaticResource PreviewBrush}" />
+            </UserControl>
+            """);
+        var alias = Path.Combine(_root, "Alias");
+        Directory.CreateSymbolicLink(alias, Path.GetDirectoryName(solution)!);
+        Assert.True(SolutionUserSessionStore.Write(new SolutionSession
+        {
+            SolutionPath = solution,
+            ActiveFile = view,
+            ActiveInDesigner = true,
+            OpenTabs = [new OpenDocumentSession { Path = view, InDesigner = true }]
+        }));
+
+        using var model = new MainWindowViewModel();
+        await model.OpenSolutionAsync(Path.Combine(alias, "App.slnx"));
+
+        Assert.Equal(view, Assert.Single(model.OpenDocuments).FilePath);
+        var designer = Assert.IsType<Basalt.Designer.DesignerSession>(model.ActiveDesigner);
+        var preview = designer.Render();
+        Assert.True(preview.Succeeded, preview.Error);
+    }
+
+    [AvaloniaFact]
+    public async Task RestoresTheRemainingTabsWhenAFileDisappearsDuringOpen()
+    {
+        using var model = new MainWindowViewModel();
+        var removedPath = Write("Removed.vb");
+        var remainingPath = Write("Remaining.vb");
+        model.FileRouter = path =>
+        {
+            if (path == removedPath) File.Delete(path);
+            return Task.FromResult(false);
+        };
+
+        await model.RestoreSessionAsync(new SolutionSession
+        {
+            OpenFiles = [removedPath, remainingPath],
+            ActiveFile = remainingPath
+        });
+
+        var document = Assert.Single(model.OpenDocuments);
+        Assert.Equal(remainingPath, document.FilePath);
+        Assert.Same(document, model.ActiveDocument);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosingTheDocumentsPreventsAnOlderOpenFromAddingItsTab(bool restoreSession)
+    {
+        using var model = new MainWindowViewModel();
+        var originalPath = Write("Original.vb");
+        var replacementPath = Write("Replacement.vb");
+        var resumeOpen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.FileRouter = path => path == originalPath ? resumeOpen.Task : Task.FromResult(false);
+
+        var opening = restoreSession
+            ? model.RestoreSessionAsync(new SolutionSession
+            {
+                OpenFiles = [originalPath, Write("AnotherOldTab.vb")]
+            })
+            : model.OpenFileAsync(originalPath);
+        model.CloseAllDocuments();
+        await model.OpenFileAsync(replacementPath);
+        resumeOpen.SetResult(false);
+        await opening;
+
+        var document = Assert.Single(model.OpenDocuments);
+        Assert.Equal(replacementPath, document.FilePath);
+        Assert.Same(document, model.ActiveDocument);
+    }
+
+    [AvaloniaFact]
     public async Task RemembersWhichFilesWereOpenAndWhichWasInFront()
     {
         var (vm, _) = WithSettings();
@@ -97,6 +195,39 @@ public sealed class SessionRestoreTests : IDisposable
         });
 
         Assert.True(vm.OpenDocuments.Single().OpenInDesigner);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoresTheActiveDesignerWhenAnOlderSessionListedItsFileTwice(bool explicitTabs)
+    {
+        var (vm, _) = WithSettings();
+        var form = Write("MainWindow.axaml", """<Window xmlns="https://github.com/avaloniaui" />""");
+        var formAlias = Path.Combine(_root, ".", "MainWindow.axaml");
+        var other = Write("Other.vb");
+        var session = new SolutionSession
+        {
+            OpenFiles = [form, formAlias, other],
+            InDesigner = [form, formAlias],
+            ActiveFile = formAlias,
+            ActiveInDesigner = true
+        };
+        if (explicitTabs)
+        {
+            session.OpenTabs =
+            [
+                new OpenDocumentSession { Path = form, InDesigner = true },
+                new OpenDocumentSession { Path = formAlias, InDesigner = true },
+                new OpenDocumentSession { Path = other }
+            ];
+        }
+
+        await vm.RestoreSessionAsync(session);
+
+        Assert.Equal(2, vm.OpenDocuments.Count);
+        Assert.Equal(form, vm.ActiveDocument?.FilePath);
+        Assert.True(vm.ActiveDocument?.OpenInDesigner);
     }
 
     [AvaloniaFact]

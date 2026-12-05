@@ -80,8 +80,12 @@ public sealed class TestDiscoveryFixTests : IDisposable
         Assert.False(File.Exists(marker), "Discovery ran the tests.");
     }
 
-    [Fact]
-    public async Task RunsAnMSTestSdkProjectAndNamesEachResult()
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, "microsoft.testing.platform")]
+    [InlineData(true, "VSTest")]
+    public async Task RunsAnMSTestSdkProjectAndNamesEachResult(bool nativeRunner, string? runnerOverride)
     {
         var project = Project("MsTestSdkRun", """
             <Project Sdk="MSTest.Sdk/3.9.3">
@@ -89,12 +93,184 @@ public sealed class TestDiscoveryFixTests : IDisposable
             </Project>
             """, MSTestSdkCode(Path.Combine(_root, "ran-again.marker")));
 
-        var results = await _service.RunAsync(project);
+        var configuredRunner = nativeRunner ? "Microsoft.Testing.Platform" : "VSTest";
+        File.WriteAllText(Path.Combine(_root, "global.json"), $$"""
+            {
+              "sdk": { "version": "{{Environment.Version.Major}}.0.100", "rollForward": "latestFeature" },
+              "test": { "runner": "{{configuredRunner}}" }
+            }
+            """);
 
+        const string runnerVariable = "DOTNET_TEST_RUNNER";
+        var previousRunner = Environment.GetEnvironmentVariable(runnerVariable);
+        IReadOnlyList<TestResult> results;
+        try
+        {
+            Environment.SetEnvironmentVariable(runnerVariable, runnerOverride);
+            results = await _service.RunAsync(project);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(runnerVariable, previousRunner);
+        }
+
+        var expectedNativeRunner = Environment.Version.Major >= 11 && runnerOverride is not null
+            ? runnerOverride != "VSTest"
+            : nativeRunner;
+        Assert.Equal(expectedNativeRunner, _service.LastStartInfo!.ArgumentList.Contains("--project"));
         // The platform's report carries the class in its definitions, so each result
         // has the name discovery gave it.
         Assert.Equal(TestOutcome.Passed, Outcome(results, "Sample.SdkTests.A"));
         Assert.Equal(TestOutcome.Passed, Outcome(results, "Sample.SdkTests.B (1,2)"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MtpRunsOnlyTheSelectedMSTestCase(bool nativeRunner)
+    {
+        var marker = Path.Combine(_root, "unselected.marker");
+        var project = Project("MsTestSdkSelection", """
+            <Project Sdk="MSTest.Sdk/3.9.3">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework><RootNamespace></RootNamespace></PropertyGroup>
+            </Project>
+            """, MSTestSdkCode(marker));
+        var configuredRunner = nativeRunner ? "Microsoft.Testing.Platform" : "VSTest";
+        File.WriteAllText(Path.Combine(_root, "global.json"), $$"""
+            {
+              "sdk": { "version": "{{Environment.Version.Major}}.0.100", "rollForward": "latestFeature" },
+              "test": { "runner": "{{configuredRunner}}" }
+            }
+            """);
+
+        var results = await _service.RunAsync(project,
+            DotnetTestService.FilterFor(["Sample.SdkTests.B (1,2)"]));
+
+        Assert.False(File.Exists(marker), "The unrelated test A ran.");
+        var result = Assert.Single(results);
+        Assert.Equal("Sample.SdkTests.B (1,2)", result.FullyQualifiedName);
+        Assert.Equal(TestOutcome.Passed, result.Outcome);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MtpFiltersXunitMethodsAndImportsTheirTrx(bool nativeRunner)
+    {
+        var source = XUnitCode.Replace("    End Class", """
+                <Fact>
+                Public Sub Unselected()
+                    Assert.True(False)
+                End Sub
+            End Class
+            """, StringComparison.Ordinal);
+        var project = Project("MtpXunit", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net10.0</TargetFramework>
+                <RootNamespace></RootNamespace>
+                <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+                <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="xunit.v3" Version="3.2.2" />
+              </ItemGroup>
+            </Project>
+            """, source);
+        var runner = nativeRunner ? "Microsoft.Testing.Platform" : "VSTest";
+        File.WriteAllText(Path.Combine(_root, "global.json"), $$"""
+            {
+              "sdk": { "version": "{{Environment.Version.Major}}.0.100", "rollForward": "latestFeature" },
+              "test": { "runner": "{{runner}}" }
+            }
+            """);
+
+        var discovered = await _service.DiscoverAsync(project);
+        Assert.Contains(discovered, test => test.FullyQualifiedName == "Sample.CalculatorTests.Unselected");
+        var theoryCase = Assert.Single(discovered, test =>
+            test.FullyQualifiedName.StartsWith("Sample.CalculatorTests.AddsTheseNumbersToo(a: 1,", StringComparison.Ordinal));
+        var results = await _service.RunAsync(project, DotnetTestService.FilterFor(
+            ["Sample.CalculatorTests.AddsTwoNumbers", theoryCase.FullyQualifiedName]));
+
+        Assert.Equal(4, results.Count);
+        Assert.All(results, result => Assert.Equal(TestOutcome.Passed, result.Outcome));
+        Assert.Contains(results, result => result.FullyQualifiedName == theoryCase.FullyQualifiedName);
+        Assert.DoesNotContain(results, result => result.FullyQualifiedName.Contains("Unselected", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MtpRunsOnlyTheSelectedNUnitCase(bool nativeRunner)
+    {
+        var project = Project("MtpNUnit", $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net10.0</TargetFramework>
+                <RootNamespace></RootNamespace>
+                <EnableNUnitRunner>true</EnableNUnitRunner>
+                <IsTestProject Condition="'{{nativeRunner}}' == 'true'">true</IsTestProject>
+                <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
+                <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="NUnit" Version="4.3.2" />
+                <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
+                <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="1.7.3" />
+                <PackageReference Include="Microsoft.Testing.Extensions.VSTestBridge" Version="1.7.3" />
+                <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="1.7.3" />
+              </ItemGroup>
+            </Project>
+            """, NUnitCode);
+        var runner = nativeRunner ? "Microsoft.Testing.Platform" : "VSTest";
+        File.WriteAllText(Path.Combine(_root, "global.json"), $$"""
+            {
+              "sdk": { "version": "{{Environment.Version.Major}}.0.100", "rollForward": "latestFeature" },
+              "test": { "runner": "{{runner}}" }
+            }
+            """);
+
+        Assert.True(TestProjectDetector.IsTestProject(project));
+        var discovered = await _service.DiscoverAsync(project);
+        Assert.Contains(discovered, test => test.FullyQualifiedName == "Sample.CalcTests.Adds(2,2,5)");
+        var output = new List<string>();
+        _service.OutputReceived += (_, text) => output.Add(text);
+        var results = await _service.RunAsync(project,
+            DotnetTestService.FilterFor(["Sample.CalcTests.Adds(1,1,2)"]));
+
+        Assert.True(results.Count > 0, string.Join(Environment.NewLine, output));
+        var result = Assert.Single(results);
+        Assert.Equal("Sample.CalcTests.Adds(1,1,2)", result.FullyQualifiedName);
+        Assert.Equal(TestOutcome.Passed, result.Outcome);
+    }
+
+    [Fact]
+    public async Task PlatformDiscoveryFailureReportsTheErrorInsteadOfListingTheStack()
+    {
+        var project = Project("FailedPlatformDiscovery", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net10.0</TargetFramework>
+                <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+              </PropertyGroup>
+            </Project>
+            """, """
+            Module Program
+                Function Main() As Integer
+                    Console.Error.WriteLine("Discovery failed")
+                    Console.Error.WriteLine("  at Fixture.BrokenAdapter.Discover()")
+                    Return 1
+                End Function
+            End Module
+            """);
+        var output = new List<string>();
+        _service.OutputReceived += (_, text) => output.Add(text);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.DiscoverAsync(project));
+        Assert.Contains(output, text => text.Contains("  at Fixture.BrokenAdapter.Discover()", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -322,6 +498,7 @@ public sealed class TestDiscoveryFixTests : IDisposable
 
                 <DataTestMethod>
                 <DataRow(1, 2)>
+                <DataRow(3, 4)>
                 Public Sub B(x As Integer, y As Integer)
                 End Sub
             End Class

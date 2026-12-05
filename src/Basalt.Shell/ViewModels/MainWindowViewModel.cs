@@ -71,6 +71,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>The generation Stop most recently asked to end, or none.</summary>
     private int _stoppedRunGeneration = -1;
 
+    private long _documentOpenGeneration;
+    internal string? EditorRecoveryDirectory { get; init; }
+
     public MainWindowViewModel()
     {
         Explorer = new SolutionExplorerViewModel();
@@ -116,8 +119,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public ReplaceableCollection<IdeDiagnostic> Diagnostics { get; } = [];
     public ReplaceableCollection<string> BuildOutput { get; } = [];
 
+    private string? _startupProject;
+    private long _startupProjectGeneration;
+
     /// <summary>Project used to build and run.</summary>
-    public string? StartupProject { get; internal set; }
+    public string? StartupProject
+    {
+        get => _startupProject;
+        internal set
+        {
+            if (string.Equals(_startupProject, value, StringComparison.Ordinal)) return;
+
+            _startupProject = value;
+            _startupProjectGeneration++;
+            _builtOutput = null;
+        }
+    }
 
     /// <summary>
     /// Every project in the solution that can be run.
@@ -167,11 +184,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public SolutionSession CaptureSession() => new()
     {
         SolutionPath = SolutionPath ?? "",
+        StartupProjectPath = StartupProject,
+        BuildConfiguration = Configuration,
+        BuildPlatform = BuildPlatform,
         OpenFiles = [.. OpenDocuments.Where(d => !d.IsReadOnly).Select(d => d.FilePath)],
         OpenTabs = [.. OpenDocuments.Where(d => !d.IsReadOnly).Select(d => new OpenDocumentSession
         {
             Path = d.FilePath,
-            InDesigner = d.OpenInDesigner
+            InDesigner = d.OpenInDesigner,
+            OwningProjectPath = d.OpenInDesigner
+                ? d.OwningProjectPath
+                : _languageService.SelectedLinkedDocumentProject(d.FilePath),
+            LinkedEditorVariant = d.OpenInDesigner ? null : _languageService.SelectedLinkedDocumentContext(d.FilePath).Variant,
+            LinkedXamlPath = AvaloniaPreviewMarkup.IsMarkupPath(d.FilePath)
+                ? d.LinkedProjectFilePath
+                : null
         }), .. ExtraOpenTabs?.Invoke() ?? []],
         ActiveFile = ActiveDocument is { IsReadOnly: false } active ? active.FilePath : null,
         ActiveInDesigner = ActiveDocument?.OpenInDesigner ?? false,
@@ -207,6 +234,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </remarks>
     public async Task RestoreSessionAsync(SolutionSession session)
     {
+        var generation = _documentOpenGeneration;
+
+        if (session.StartupProjectPath is { } startupProject)
+            SetStartupProject(startupProject);
+
         RestoreMakeExecutableChoice(session);
 
         var tabs = session.OpenTabs.Count > 0
@@ -221,7 +253,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (!File.Exists(tab.Path)) continue;
 
-            await OpenFileAsync(tab.Path, tab.InDesigner).ConfigureAwait(true);
+            var owningProject = tab.OwningProjectPath is { } savedProject
+                ? Explorer.ResolveLinkedProject(tab.Path, savedProject, tab.InDesigner)
+                : null;
+            if (!tab.InDesigner && owningProject is null && tab.OwningProjectPath is { } editorProject
+                && _languageService.EditorProjectContainsDocument(editorProject, tab.Path))
+                owningProject = editorProject;
+
+            string? linkedPath = null;
+            if (tab.InDesigner && owningProject is not null && AvaloniaPreviewMarkup.IsMarkupPath(tab.Path))
+                linkedPath = Explorer.ResolveLinkedXamlPath(owningProject, tab.Path, tab.LinkedXamlPath);
+
+            try
+            {
+                if (!tab.InDesigner && owningProject is not null)
+                    _languageService.SelectLinkedDocumentProject(tab.Path, owningProject,
+                        PathIdentity.Comparer.Equals(owningProject, tab.OwningProjectPath) ? tab.LinkedEditorVariant : null);
+
+                await OpenFileAsync(tab.Path, tab.InDesigner, tab.InDesigner ? owningProject : null, linkedPath)
+                    .ConfigureAwait(true);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException
+                && !File.Exists(tab.Path))
+            {
+                // A file removed after the existence check is equivalent to a missing saved tab.
+            }
+
+            if (generation != _documentOpenGeneration) return;
         }
 
         // After the files, so the tree has been rebuilt for whatever they
@@ -232,15 +290,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (session.SelectedPath is { Length: > 0 } selected)
             Explorer.SelectPathQuietly(selected);
 
-        if (session.ActiveFile is { Length: > 0 } active
-            && OpenDocuments.FirstOrDefault(d =>
-                string.Equals(d.FilePath, active, StringComparison.Ordinal)
-                && d.OpenInDesigner == (session.OpenTabs.Count > 0
-                    ? session.ActiveInDesigner
-                    : session.InDesigner.Contains(active))) is { } document)
-        {
+        if (session.ActiveFile is not { Length: > 0 } active) return;
+
+        var activeInDesigner = session.OpenTabs.Count > 0
+            ? session.ActiveInDesigner
+            : session.InDesigner.Contains(active);
+        if (FindOpenDocument(active, activeInDesigner) is { } document)
             ActivateDocument(document);
-        }
     }
 
     /// <summary>
@@ -282,9 +338,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </remarks>
     public void CloseAllDocuments()
     {
-        foreach (var document in OpenDocuments.ToList()) ForgetDesignerSession(document);
+        _documentOpenGeneration++;
+
+        foreach (var document in OpenDocuments.ToList())
+        {
+            ForgetDesignerSession(document);
+            _ = document.RecoveryCheckpoint?.CloseAsync();
+        }
 
         OpenDocuments.Clear();
+        ActiveDesigner = null;
         ActiveDocument = null;
 
         // Query tabs belong to a solution's session like the code tabs do: a .sql tab of the solution left
@@ -326,28 +389,39 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // And the documents themselves. Opening a second solution used to
         // leave the first one's files in their tabs, belonging to a project
         // no longer loaded.
+        _solutionLoadGeneration++;
+        _languageService.ClearLinkedDocumentProjects();
         CloseAllDocuments();
+        ClearBuildContextDiagnostics();
+        _projectBuildOutputs.Clear();
+        _buildsWithoutDesignerOutput.Clear();
+        _builtOutput = null;
 
         BeginBusy();
         _loadingSolution = true;
         StatusMessage = Localizer.Get(StringKeys.StatusOpening, Path.GetFileName(path));
         try
         {
-            // Read once, off the interface thread: the solution file, each of
-            // its project files, and the launch settings an older IDE left in
-            // Properties/. The explorer then reuses the parsed solution file.
-            var catalog = await Task.Run(() =>
-            {
-                var entries = ProjectCatalog.Read(path);
-                foreach (var project in entries.Projects) LaunchSettingsLocation.MigrateLegacy(project);
-                return entries;
-            }).ConfigureAwait(true);
+            // Project discovery and restored documents need the same base path for relative assets.
+            var fileSession = await Task.Run(() => SolutionUserSessionStore.Read(path)).ConfigureAwait(true);
+            path = fileSession?.SolutionPath ?? path;
 
+            // Read the project metadata off the interface thread. The explorer
+            // then reuses the parsed solution file.
+            var (catalog, buildConfigurations, projectBuildConfigurations) = await Task.Run(() =>
+                (ProjectCatalog.Read(path),
+                    SolutionFile.BuildConfigurationsOf(path),
+                    SolutionFile.ProjectBuildConfigurationsOf(path))).ConfigureAwait(true);
+
+            var remembered = fileSession ?? LoadSettings?.Invoke().Session.For(path);
+            await SetSolutionConfigurationsAsync(path, buildConfigurations, remembered)
+                .ConfigureAwait(true);
+            _projectBuildConfigurations = projectBuildConfigurations;
+            RunnableProjects = catalog.Runnable;
+            StartupProject = catalog.Startup;
             SolutionPath = path;
             Explorer.Load(path);
             Opened?.Invoke(this, (path, true));
-            RunnableProjects = catalog.Runnable;
-            StartupProject = catalog.Startup;
 
             await ReportLegacyWindowsFormsProjectsAsync(path).ConfigureAwait(true);
 
@@ -356,17 +430,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             await OpenEditorProjectAsync(path).ConfigureAwait(true);
 
             ReportEditorProjectWarnings();
-            await ReportMissingWindowsDesktopSourcesAsync(path).ConfigureAwait(true);
+            await ReportWindowsDesktopAvailabilityAsync(path).ConfigureAwait(true);
 
             await DetectRepositoryAsync(path).ConfigureAwait(true);
 
             // Back to whatever was open last time, which is what makes
             // reopening a project resuming rather than starting again.
-            if ((SolutionUserSessionStore.Read(path)
-                 ?? LoadSettings?.Invoke().Session.For(path)) is { } remembered)
+            if (remembered is not null)
                 await RestoreSessionAsync(remembered).ConfigureAwait(true);
 
-            if (_languageService.CurrentConfiguration != Configuration)
+            if (_languageService.CurrentConfiguration != Configuration || _languageService.CurrentPlatform != EditorBuildPlatform)
                 await ReloadLanguageServiceAsync().ConfigureAwait(true);
 
             // Guarded: opening a solution runs in the background from the
@@ -404,23 +477,39 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public Func<string, Task<bool>>? FileRouter { get; set; }
 
     /// <summary>Opens a file: .axaml files in the designer, everything else in the text editor.</summary>
-    public async Task OpenFileAsync(string path, bool inDesigner = false)
+    public Task OpenFileAsync(string path, bool inDesigner = false) => OpenFileAsync(path, inDesigner, null);
+
+    private async Task OpenFileAsync(string path, bool inDesigner, string? owningProjectPath,
+        string? linkedProjectFilePath = null)
     {
+        var generation = _documentOpenGeneration;
+
         // A file the window opens another way (a .sql as a query document) is handed over, and this is done.
         if (!inDesigner && FileRouter is { } route && await route(path).ConfigureAwait(true)) return;
+        if (generation != _documentOpenGeneration) return;
 
-        var existing = OpenDocuments.FirstOrDefault(d =>
-            string.Equals(d.FilePath, path, StringComparison.Ordinal) && d.OpenInDesigner == inDesigner);
-
-        if (existing is not null)
-        {
-            ActivateDocument(existing);
-            return;
-        }
+        var existing = FindOpenDocument(path, inDesigner);
+        if (TryActivateExisting(existing)) return;
 
         var text = await File.ReadAllTextAsync(path).ConfigureAwait(true);
+        if (generation != _documentOpenGeneration) return;
+
+        // Another open can finish during the read, or the existing buffer can become dirty.
+        existing = FindOpenDocument(path, inDesigner);
+        if (TryActivateExisting(existing)) return;
+
+        if (existing is not null) CloseDocument(existing);
+
         var document = new EditorDocumentViewModel(path, text, inDesigner,
-            isReadOnly: _languageService.IsMetadataSource(path));
+            isReadOnly: _languageService.IsMetadataSource(path))
+        {
+            OwningProjectPath = owningProjectPath,
+            LinkedProjectFilePath = linkedProjectFilePath,
+            HasDiskBaseline = true
+        };
+        if (!document.IsReadOnly && EditorRecoveryDirectory is { } recoveryDirectory)
+            AttachEditorRecovery(document, new EditorRecoveryCheckpoint(recoveryDirectory));
+
         OpenDocuments.Add(document);
         ActivateDocument(document);
 
@@ -428,7 +517,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         // While a solution loads, its end checks every open file at once.
         if (!_loadingSolution) _ = RefreshDiagnosticsOfAsync([document]);
+
+        bool TryActivateExisting(EditorDocumentViewModel? candidate)
+        {
+            if (candidate is null) return false;
+            if (candidate.IsEmbeddedDebugSource && File.Exists(path)) return false;
+
+            var contextChanged = owningProjectPath is not null
+                && (!PathIdentity.Comparer.Equals(candidate.OwningProjectPath, owningProjectPath)
+                    || !PathIdentity.Comparer.Equals(candidate.LinkedProjectFilePath, linkedProjectFilePath));
+            if (contextChanged && !candidate.IsModified) return false;
+
+            ActivateDocument(candidate);
+            if (contextChanged)
+                StatusMessage = Localizer.Get(StringKeys.StatusDesignerContextBlocked, candidate.FileName);
+
+            return true;
+        }
     }
+
+    private EditorDocumentViewModel? FindOpenDocument(string path, bool inDesigner) =>
+        OpenDocuments.FirstOrDefault(document => document.OpenInDesigner == inDesigner
+            && (PathIdentity.Comparer.Equals(document.FilePath, path) || PathIdentity.Same(document.FilePath, path)));
 
     /// <summary>
     /// Why a document could not be opened in the designer, when it could not.
@@ -486,7 +596,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             opened.Saved += OnOpenDocumentSaved;
     }
 
-    private void OnOpenDocumentSaved(object? sender, EventArgs e) => DocumentSaved?.Invoke(sender, e);
+    private void OnOpenDocumentSaved(object? sender, EventArgs e)
+    {
+        if (sender is EditorDocumentViewModel document)
+            RefreshAvaloniaPreviewsAfterSave(document.FilePath);
+
+        DocumentSaved?.Invoke(sender, e);
+    }
 
     /// <summary>
     /// Active design sessions, one per document open in the designer.
@@ -533,12 +649,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// comparison, not a retry, is what decides.
     /// </remarks>
     private readonly Dictionary<EditorDocumentViewModel, string> _designerSessionText = [];
+    private readonly Dictionary<EditorDocumentViewModel, IReadOnlyList<DesignerSession.SelectionIdentity>>
+        _designerSelectionsPendingParse = [];
+
+    internal bool IsCurrentDesignerSession(EditorDocumentViewModel document, DesignerSession session) =>
+        _designerSessions.TryGetValue(document, out var currentSession)
+        && ReferenceEquals(currentSession, session)
+        && _designerSessionText.TryGetValue(document, out var synchronizedText)
+        && synchronizedText == document.Text;
 
     /// <summary>Forgets a session and the text it was last known to agree with.</summary>
     private void ForgetDesignerSession(EditorDocumentViewModel document)
     {
-        _designerSessions.Remove(document);
+        if (_designerSessions.Remove(document, out var session) && _avaloniaPreviews.Remove(session, out var preview))
+        {
+            preview.StopWatchingSources();
+            session.ReleasePreviewContext();
+            preview.Context?.Unload();
+        }
         _designerSessionText.Remove(document);
+        _designerSelectionsPendingParse.Remove(document);
     }
 
     /// <summary>
@@ -550,11 +680,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!document.OpenInDesigner) return null;
         if (document.FilePath.EndsWith(".Designer.vb", StringComparison.OrdinalIgnoreCase)) return null;
 
-        if (_designerSessions.ContainsKey(document)
+        if (_designerSessions.TryGetValue(document, out var previousSession)
             && (!_designerSessionText.TryGetValue(document, out var lastSynced)
                 || !string.Equals(document.Text, lastSynced, StringComparison.Ordinal)))
         {
+            var selection = previousSession.CaptureSelection();
             ForgetDesignerSession(document);
+            if (selection.Count > 0) _designerSelectionsPendingParse[document] = selection;
         }
 
         if (!_designerSessions.TryGetValue(document, out var session))
@@ -562,11 +694,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             // The code-behind language follows that of the project containing
             // the file, not the .axaml extension.
             var language = DetectProjectLanguage(document.FilePath);
+            var originalMarkup = document.Text;
 
             try
             {
                 session = new DesignerSession(
-                    XamlDocument.Parse(document.Text, document.FilePath), language);
+                    XamlDocument.Parse(originalMarkup, document.FilePath), language);
+                if (_designerSelectionsPendingParse.Remove(document, out var selection))
+                    session.RestoreSelection(selection);
             }
             catch (System.Xml.XmlException ex)
             {
@@ -588,11 +723,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             // against it instead of re-serialising (see _designerSessionText).
             session.DocumentModified += (_, _) =>
             {
-                document.Text = session.Document.ToXaml();
-                _designerSessionText[document] = document.Text;
+                if (!IsCurrentDesignerSession(document, session)) return;
+
+                // At the start of the undo history the parsed source is exact,
+                // including formatting the designer's serializer would normalize.
+                var markup = session.History.CanUndo ? session.Document.ToXaml() : originalMarkup;
+
+                // Text change listeners can request the live session synchronously.
+                _designerSessionText[document] = markup;
+                document.Text = markup;
             };
 
             _designerSessions[document] = session;
+            RegisterAvaloniaPreview(session, document);
             _designerSessionText[document] = document.Text;
         }
 
@@ -611,9 +754,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Activates the document the user picked in the tab bar.
-    /// The binding has already updated ActiveDocument, but the design session
-    /// must be realigned to the new document.
+    /// Updates the active document and design session when the dock selects a document.
     /// </summary>
     public void ActivateFromTabSelection(EditorDocumentViewModel document) =>
         ActivateDocument(document);
@@ -679,6 +820,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         ForgetDesignerSession(document);
         DesignerProblems.Remove(document);
+        _ = document.RecoveryCheckpoint?.CloseAsync();
 
         var wasActive = ActiveDocument == document;
 
@@ -689,37 +831,66 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // The last one closed leaves nothing active, and the welcome screen
         // comes back on its own.
         if (OpenDocuments.LastOrDefault() is { } next) ActivateDocument(next);
-        else ActiveDocument = null;
+        else
+        {
+            ActiveDesigner = null;
+            ActiveDocument = null;
+        }
     }
 
     /// <summary>
     /// Deletes what the last build produced, for the solution: its file when one is open. Returns whether the clean
     /// succeeded.
     /// </summary>
-    public Task<bool> CleanAsync() => BuildWithTargetAsync("clean", wholeSolution: true);
+    public Task<bool> CleanAsync() => CleanTargetAsync(wholeSolution: true);
 
     /// <summary>Deletes what the last build of the startup project produced. Returns whether the clean succeeded.</summary>
-    public Task<bool> CleanStartupProjectAsync() => BuildWithTargetAsync("clean", wholeSolution: false);
+    public Task<bool> CleanStartupProjectAsync() => CleanTargetAsync(wholeSolution: false);
 
     /// <summary>
     /// Cleans the solution and then builds it once. A build is not started after a clean that failed: the output it
     /// would write is the one the failed clean could not delete.
     /// </summary>
-    public async Task RebuildAsync()
+    public Task RebuildAsync() => RebuildTargetAsync(wholeSolution: true);
+
+    private async Task RebuildTargetAsync(bool wholeSolution)
     {
-        if (!await CleanAsync().ConfigureAwait(true)) return;
-        await BuildAsync().ConfigureAwait(true);
+        var selection = CurrentBuildSelection(wholeSolution);
+        if (!await CleanTargetAsync(wholeSolution).ConfigureAwait(true)) return;
+        if (selection != CurrentBuildSelection(wholeSolution))
+        {
+            if (selection.Generation == _solutionLoadGeneration)
+                StatusMessage = Localizer.Get(StringKeys.StatusBuildSelectionChanged);
+            return;
+        }
+
+        await BuildProjectAsync(wholeSolution).ConfigureAwait(true);
+    }
+
+    private long _solutionLoadGeneration;
+    private long _buildConfigurationGeneration;
+
+    private (long Generation, long ConfigurationGeneration, long StartupProjectGeneration,
+        string? Target, string Configuration, string? Platform)
+        CurrentBuildSelection(bool wholeSolution)
+    {
+        if (wholeSolution && SolutionPath is { } path && SolutionFile.IsSolutionFile(path))
+            return (_solutionLoadGeneration, _buildConfigurationGeneration, 0, path, Configuration, BuildPlatform);
+
+        var (configuration, platform) = StartupBuildConfiguration();
+        return (_solutionLoadGeneration, _buildConfigurationGeneration, _startupProjectGeneration,
+            StartupProject, configuration, platform);
     }
 
     /// <summary>The process Clean or Rebuild last started, for the tests.</summary>
-    internal System.Diagnostics.ProcessStartInfo? LastTargetStartInfo { get; private set; }
+    internal System.Diagnostics.ProcessStartInfo? LastTargetStartInfo => _buildService.LastCleanStartInfo;
 
-    private async Task<bool> BuildWithTargetAsync(string target, bool wholeSolution)
+    private async Task<bool> CleanTargetAsync(bool wholeSolution)
     {
         // The same choice as a build: the solution file when a solution is open and the target is the solution's,
         // else the startup project. A solution without a startup project is still cleaned as a whole.
-        var solution = wholeSolution && SolutionPath is { } path && SolutionFile.IsSolutionFile(path) ? path : null;
-        var targetPath = solution ?? StartupProject;
+        var selection = CurrentBuildSelection(wholeSolution);
+        var targetPath = selection.Target;
         if (targetPath is null)
         {
             StatusMessage = Localizer.Get(StringKeys.StatusNoProject);
@@ -738,33 +909,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 holder => StatusMessage = Localizer.Get(StringKeys.StatusWaitingForBuild, holder),
                 operation.Token).ConfigureAwait(true);
 
-            var start = new System.Diagnostics.ProcessStartInfo("dotnet")
-            {
-                ArgumentList = { target, targetPath, "-c", Configuration, "--nologo" },
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            if (!CheckCleanSelection()) return false;
 
-            // Clean and rebuild print into the Output panel as well.
-            Basalt.Workspace.DotnetProcess.UseInterfaceLanguage(start);
+            var result = await _buildService.CleanAsync(targetPath, selection.Configuration, selection.Platform, operation.Token).ConfigureAwait(true);
+            if (!CheckCleanSelection()) return false;
 
-            await AddCompatibilityArgumentsAsync(start).ConfigureAwait(true);
-
-            LastTargetStartInfo = start;
-            using var process = System.Diagnostics.Process.Start(start);
-
-            if (process is null) return false;
-
-            var output = await process.StandardOutput.ReadToEndAsync().ConfigureAwait(true);
-
-            await process.WaitForExitAsync().ConfigureAwait(true);
-
-            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                AppendOutput(line.TrimEnd());
-
-            var succeeded = process.ExitCode == 0;
+            var succeeded = result.Succeeded;
+            if (succeeded)
+                ForgetRemovedBuildOutputs();
             StatusMessage = succeeded
                 ? Localizer.Get(StringKeys.StatusCleaned)
                 : Localizer.Get(StringKeys.StatusCleanFailed);
@@ -772,7 +924,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = Localizer.Get(StringKeys.StatusBuildStopped);
+            if (CheckCleanSelection())
+                StatusMessage = Localizer.Get(StringKeys.StatusBuildStopped);
             return false;
         }
         finally
@@ -780,6 +933,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Operations.Finish(operation);
             gate?.Dispose();
             EndBusy();
+        }
+
+        bool CheckCleanSelection()
+        {
+            if (selection == CurrentBuildSelection(wholeSolution)) return true;
+
+            if (selection.Generation == _solutionLoadGeneration)
+                StatusMessage = Localizer.Get(StringKeys.StatusBuildSelectionChanged);
+            return false;
         }
     }
 
@@ -1254,6 +1416,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var filePath = document.FilePath;
         var codeStyleGeneration = _codeStyleGeneration;
         var projectGeneration = Volatile.Read(ref _projectEvaluationGeneration);
+        var linkedContext = _languageService.SelectedLinkedDocumentContext(filePath);
 
         if (RoutedProviderFor(filePath) is { } provider)
         {
@@ -1270,7 +1433,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (DiagnosticsComputedForTests is { } hold) await hold(document).ConfigureAwait(true);
 
-        if (IsCurrent(document, filePath, text, codeStyleGeneration, projectGeneration))
+        if (linkedContext == _languageService.SelectedLinkedDocumentContext(filePath)
+            && IsCurrent(document, filePath, text, codeStyleGeneration, projectGeneration))
             ReplaceDiagnosticsOf(filePath, diagnostics);
     }
 
@@ -1424,6 +1588,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         EndHotReload();
+
+        foreach (var (session, registration) in _avaloniaPreviews)
+        {
+            registration.StopWatchingSources();
+            session.ReleasePreviewContext();
+            registration.Context?.Unload();
+        }
+        _avaloniaPreviews.Clear();
 
         _languageService.Dispose();
         _runService.Dispose();

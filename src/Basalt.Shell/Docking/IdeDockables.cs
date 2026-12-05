@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Basalt.Shell.Controls;
 using Dock.Model.Mvvm.Controls;
 using Basalt.Core.Localization;
@@ -259,7 +260,7 @@ public sealed class TerminalTool : IdeTool
 }
 
 /// <summary>An open document: a code file in the editor or a window in the designer.</summary>
-public sealed class IdeDocument : Document
+public sealed class IdeDocument : Document, IDisposable
 {
     public IdeDocument(ViewModels.EditorDocumentViewModel document)
     {
@@ -267,18 +268,17 @@ public sealed class IdeDocument : Document
         Id = $"{document.FilePath}|{document.OpenInDesigner}";
         Title = document.Title;
 
-        // Title is read once above rather than bound: a rename in Solution
-        // Explorer calls document.Retarget, which changes document.Title
-        // (and the unsaved-changes marker changes it too), but nothing would
-        // tell this tab to read it again without this subscription — it
-        // would go on showing the name the file had when the tab was first
-        // opened.
-        document.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(ViewModels.EditorDocumentViewModel.Title))
-                Title = document.Title;
-        };
+        // The dock title follows renames and edits for the lifetime of this tab.
+        document.PropertyChanged += OnDocumentPropertyChanged;
     }
 
     public ViewModels.EditorDocumentViewModel Document { get; }
+
+    private void OnDocumentPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ViewModels.EditorDocumentViewModel.Title))
+            Title = Document.Title;
+    }
+
+    public void Dispose() => Document.PropertyChanged -= OnDocumentPropertyChanged;
 }

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
@@ -52,17 +53,22 @@ public sealed partial class PropertyGrid : UserControl
     /// </remarks>
     public event Action<string, string?>? PropertyEdited;
 
+    internal void FocusSearch() => _search.Focus();
+
     public PropertyGrid()
     {
+        var searchLabel = Localizer.Get(StringKeys.PropertiesSearch);
         _search = new TextBox
         {
-            PlaceholderText = Localizer.Get(StringKeys.PropertiesSearch),
+            PlaceholderText = searchLabel,
             Margin = new Thickness(Spacing.Normal, Spacing.Tight),
             FontSize = 12,
         };
 
+        AutomationProperties.SetName(_search, searchLabel);
         _search.TextChanged += (_, _) => Rebuild();
 
+        var sortLabel = Localizer.Get(StringKeys.PropertiesSortByCategory);
         _sortByCategory = new ToggleButton
         {
             // Drawn rather than typed: a glyph renders as whatever the
@@ -74,9 +80,10 @@ public sealed partial class PropertyGrid : UserControl
             Height = 24,
             Padding = new Thickness(0),
             Margin = new Thickness(0, Spacing.Tight, Spacing.Normal, Spacing.Tight),
-            [ToolTip.TipProperty] = Localizer.Get(StringKeys.PropertiesSortByCategory),
+            [ToolTip.TipProperty] = sortLabel,
         };
 
+        AutomationProperties.SetName(_sortByCategory, sortLabel);
         _sortByCategory.IsCheckedChanged += (_, _) => Rebuild();
 
         _rows = new StackPanel();
@@ -356,6 +363,7 @@ public sealed partial class PropertyGrid : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
 
+        AutomationProperties.SetName(box, property.Name);
         box.IsCheckedChanged += (_, _) => Set(property, box.IsChecked?.ToString());
 
         return box;
@@ -375,6 +383,7 @@ public sealed partial class PropertyGrid : UserControl
             VerticalContentAlignment = VerticalAlignment.Center,
         };
 
+        AutomationProperties.SetName(combo, property.Name);
         combo.SelectionChanged += (_, _) => Set(property, combo.SelectedItem as string);
 
         return WithReset(property, combo);
@@ -399,6 +408,7 @@ public sealed partial class PropertyGrid : UserControl
             VerticalContentAlignment = VerticalAlignment.Center,
         };
 
+        AutomationProperties.SetName(box, property.Name);
         box.ValueChanged += (_, _) =>
             Set(property, box.Value?.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
@@ -429,6 +439,7 @@ public sealed partial class PropertyGrid : UserControl
             Background = ParseBrush(DisplayedValue(property)),
         };
 
+        AutomationProperties.SetName(box, property.Name);
         box.TextChanged += (_, _) => swatch.Background = ParseBrush(box.Text);
         box.LostFocus += (_, _) => Set(property, Blank(box.Text));
 
@@ -464,6 +475,13 @@ public sealed partial class PropertyGrid : UserControl
     {
         var parts = (DisplayedValue(property) ?? "").Split(',', StringSplitOptions.TrimEntries);
 
+        string[] sideKeys =
+        [
+            StringKeys.PropertiesThicknessLeft,
+            StringKeys.PropertiesThicknessTop,
+            StringKeys.PropertiesThicknessRight,
+            StringKeys.PropertiesThicknessBottom,
+        ];
         var boxes = new TextBox[4];
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*") };
 
@@ -479,6 +497,7 @@ public sealed partial class PropertyGrid : UserControl
                 _ => "",
             };
 
+            var side = Localizer.Get(sideKeys[i]);
             var box = new TextBox
             {
                 Text = text,
@@ -486,9 +505,10 @@ public sealed partial class PropertyGrid : UserControl
                 MinHeight = 0,
                 Padding = new Thickness(4, 2),
                 Margin = new Thickness(i == 0 ? 0 : 1, 0, 0, 0),
-                [ToolTip.TipProperty] = new[] { "Left", "Top", "Right", "Bottom" }[i],
+                [ToolTip.TipProperty] = side,
             };
 
+            AutomationProperties.SetName(box, Localizer.Get(StringKeys.PropertiesThicknessField, property.Name, side));
             boxes[i] = box;
             row.Children.Add(box);
             Grid.SetColumn(box, i);
@@ -518,6 +538,7 @@ public sealed partial class PropertyGrid : UserControl
             Padding = Spacing.RowPadding,
         };
 
+        AutomationProperties.SetName(box, property.Name);
         box.LostFocus += (_, _) => Set(property, Blank(box.Text));
 
         return WithReset(property, box);

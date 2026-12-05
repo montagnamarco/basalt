@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Xml.Linq;
 
 namespace Basalt.Workspace.Testing;
@@ -20,6 +21,65 @@ public static class TestProjectDetector
 
     /// <summary>The property that asks the build to use the Microsoft Testing Platform runner.</summary>
     internal const string TestingPlatformProperty = "UseMicrosoftTestingPlatformRunner";
+
+    internal enum PlatformFramework { Unknown, MSTestOrNUnit, XUnit }
+
+    internal static PlatformFramework GetPlatformFramework(string projectPath)
+    {
+        try
+        {
+            var root = XDocument.Load(projectPath).Root;
+            if (root is null) return PlatformFramework.Unknown;
+            if (root.Attribute("Sdk")?.Value is { } sdk && sdk.Split(';').Any(IsMSTestSdk))
+                return PlatformFramework.MSTestOrNUnit;
+
+            foreach (var reference in ElementsNamed(root, "PackageReference"))
+            {
+                var package = reference.Attribute("Include")?.Value?.Trim().ToLowerInvariant();
+                if (package is "xunit.v3" or "xunit.v3.mtp-v1" or "xunit.v3.mtp-v2")
+                    return PlatformFramework.XUnit;
+                if (package is "mstest" or "mstest.testadapter" or "nunit" or "nunit3testadapter")
+                    return PlatformFramework.MSTestOrNUnit;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            // The build reports unreadable project files.
+        }
+
+        return PlatformFramework.Unknown;
+    }
+
+    internal static bool UsesNativeTestingPlatform(string projectPath)
+    {
+        var workingDirectory = PathIdentity.Canonical(Path.GetDirectoryName(Path.GetFullPath(projectPath))!);
+        for (var directory = new DirectoryInfo(workingDirectory); directory is not null; directory = directory.Parent)
+        {
+            var configuration = Path.Combine(directory.FullName, "global.json");
+            if (!File.Exists(configuration)) continue;
+
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllBytes(configuration), new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true
+                });
+                return document.RootElement.ValueKind == JsonValueKind.Object
+                    && document.RootElement.TryGetProperty("test", out var test)
+                    && test.ValueKind == JsonValueKind.Object
+                    && test.TryGetProperty("runner", out var runner)
+                    && runner.ValueKind == JsonValueKind.String
+                    && string.Equals(runner.GetString(), "Microsoft.Testing.Platform", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Whether the project file declares a test project.
@@ -50,9 +110,7 @@ public static class TestProjectDetector
         var root = document.Root;
         if (root is null) return false;
 
-        // MSTest.Sdk is a project SDK of its own, and the project opts in by naming it.
-        var sdk = root.Attribute("Sdk")?.Value;
-        if (sdk is not null && sdk.Split(';').Any(IsMSTestSdk)) return true;
+        if (UsesTestingPlatform(document)) return true;
 
         // The explicit flag, which the SDKs read to decide the project is tested.
         if (ElementsNamed(root, "IsTestProject").Any(e => IsTrue(e.Value))) return true;
@@ -93,7 +151,9 @@ public static class TestProjectDetector
 
         if (root.Attribute("Sdk")?.Value is { } sdk && sdk.Split(';').Any(IsMSTestSdk)) return true;
 
-        return ElementsNamed(root, TestingPlatformProperty).Any(e => IsTrue(e.Value));
+        return ElementsNamed(root, TestingPlatformProperty).Any(e => IsTrue(e.Value))
+            || ElementsNamed(root, "EnableNUnitRunner").Any(e => IsTrue(e.Value))
+            || ElementsNamed(root, "EnableMSTestRunner").Any(e => IsTrue(e.Value));
     }
 
     /// <summary>

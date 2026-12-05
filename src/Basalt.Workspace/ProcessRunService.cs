@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using Basalt.Core.Services;
+using Basalt.Workspace.Debugging;
+using Basalt.Workspace.Projects;
 
 namespace Basalt.Workspace;
 
@@ -9,9 +12,8 @@ public sealed class ProcessRunService : IDisposable
 
     public bool IsRunning => _process is { HasExited: false };
 
-    /// <summary>The arguments the most recent <see cref="Start"/> passed to
-    /// "dotnet", for tests that must tell "run the build's output" apart from
-    /// a rebuild on run.</summary>
+    /// <summary>The arguments passed to the most recent launcher, for tests
+    /// that distinguish running the build output from rebuilding it.</summary>
     public IReadOnlyList<string> LastArguments { get; private set; } = [];
 
     /// <summary>The process the last start created, for the tests.</summary>
@@ -26,12 +28,23 @@ public sealed class ProcessRunService : IDisposable
     public event EventHandler<string>? OutputReceived;
     public event EventHandler<int>? Exited;
 
+    internal static LaunchOptions? ReadLegacyLaunchProfile(string projectPath)
+    {
+        // The CLI reads the standard location itself. Read the older location
+        // only when it is the sole source of launch settings.
+        var legacyPath = LaunchSettingsLocation.LegacyPathOf(projectPath);
+        if (legacyPath is null || !File.Exists(legacyPath) || File.Exists(LaunchSettingsLocation.PathOf(projectPath)))
+            return null;
+
+        return DebugLaunchProfile.ForLegacy(projectPath);
+    }
+
     /// <summary>
     /// Starts the project with "dotnet run --no-build" in the project
     /// directory.
     ///
     /// Launching through "dotnet run" rather than "dotnet &lt;dll&gt;" is
-    /// deliberate: only "dotnet run" applies the project's launchSettings.json
+    /// deliberate: "dotnet run" applies the project's launchSettings.json
     /// (environment variables, arguments, applicationUrl), read from its
     /// AppDesignerFolder (My Project for Visual Basic), and without it web and
     /// Blazor apps start in Production. The caller builds first, so
@@ -47,20 +60,22 @@ public sealed class ProcessRunService : IDisposable
     /// </summary>
     public void Start(string projectPath, string configuration = "Debug",
         IReadOnlyList<string>? compatibilityArguments = null,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null) =>
+        Start(ProjectRunCommand.ForSdk(projectPath, configuration, compatibilityArguments ?? []), environment);
+
+    internal void Start(ProjectRunCommand command, IReadOnlyDictionary<string, string>? environment)
     {
         if (IsRunning)
             throw new InvalidOperationException("The application is already running.");
 
-        var startInfo = DotnetProcess.CreateStartInfo(Path.GetDirectoryName(Path.GetFullPath(projectPath)));
+        var startInfo = DotnetProcess.CreateStartInfo(command.WorkingDirectory);
+        startInfo.FileName = command.Program;
         LastStartInfo = startInfo;
 
         // The build put its output in bin/basalt; without the same properties
         // "dotnet run" would look in bin/Debug and find nothing, or a
         // Windows-only framework it cannot run.
-        var arguments = new List<string> { "run", "--project", projectPath, "-c", configuration, "--no-build" };
-        if (compatibilityArguments is not null) arguments.AddRange(compatibilityArguments);
-        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        foreach (var argument in command.Arguments) startInfo.ArgumentList.Add(argument);
 
         LastArguments = [.. startInfo.ArgumentList];
 

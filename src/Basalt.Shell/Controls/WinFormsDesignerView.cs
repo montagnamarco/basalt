@@ -35,6 +35,8 @@ internal sealed partial class WinFormsDesignerView : UserControl, IDisposable
     private string[] _editSelectionNames = [];
     private bool _rebuildingSurface;
 
+    internal string? RecoveryDirectory { get; init; }
+
     public WinFormsDesignerView(EditorDocumentViewModel document,
         Func<string, Task<EditorDocumentViewModel>>? openCode = null,
         Func<string, EditorDocumentViewModel?>? findCode = null,
@@ -43,8 +45,9 @@ internal sealed partial class WinFormsDesignerView : UserControl, IDisposable
         bool dockTools = false,
         Func<string, string, Task<EditorDocumentViewModel>>? createCode = null,
         Func<Task<string?>>? importImageFile = null,
-        Func<Action<string, string, long>, IDisposable>? subscribeToBuilds = null,
-        Action<string>? writeOutput = null)
+        Func<Action<string, string?, long>, IDisposable>? subscribeToBuilds = null,
+        Action<string>? writeOutput = null,
+        Func<string, long, bool>? isDesignerBuildInvalidated = null)
     {
         _document = document;
         _openCode = openCode;
@@ -53,6 +56,7 @@ internal sealed partial class WinFormsDesignerView : UserControl, IDisposable
         _createCode = createCode;
         _importImageFile = importImageFile;
         _subscribeToBuilds = subscribeToBuilds;
+        _isDesignerBuildInvalidated = isDesignerBuildInvalidated;
         _writeOutput = writeOutput;
         _rename = rename;
         var undo = new Button { Content = Localizer.Get(StringKeys.MenuEditUndo) };
@@ -98,6 +102,7 @@ internal sealed partial class WinFormsDesignerView : UserControl, IDisposable
     {
         base.OnAttachedToVisualTree(args);
         _attached = true;
+        _document.PropertyChanged += DesignerDocumentChanged;
         SubscribeToBuilds();
         AttachDesignerSession();
     }
@@ -105,9 +110,11 @@ internal sealed partial class WinFormsDesignerView : UserControl, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs args)
     {
         _attached = false;
+        _document.PropertyChanged -= DesignerDocumentChanged;
         UnsubscribeFromBuilds();
         ++_loadGeneration;
         TrackResourceBuffer(null);
+        StopObservingCultureBuffers();
         _retainedSelectionNames = _session is null ? []
             : _surface.SelectedControls.Select(_session.NameOf).ToArray();
         _surface.RootForm = null;

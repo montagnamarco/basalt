@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -48,6 +49,7 @@ public sealed partial class PropertyGrid
                 FontWeight = property.IsSet ? FontWeight.Bold : FontWeight.Normal,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
             };
+            AutomationProperties.SetName(combo, property.DisplayName ?? property.Name);
             combo.SelectionChanged += (_, _) => CommitVisualStudioProperty(property, combo.SelectedItem as string);
             editor = combo;
         }
@@ -70,6 +72,7 @@ public sealed partial class PropertyGrid
                 FontWeight = property.IsSet ? FontWeight.Bold : FontWeight.Normal,
                 PlaceholderText = property.IsMixed ? Localizer.Get(StringKeys.WinFormsDesignerMixedValues) : null,
             };
+            AutomationProperties.SetName(box, property.DisplayName ?? property.Name);
             // The box clips rather than ellipsizes, so the full value stays one hover away.
             void ShowFullValue() => ToolTip.SetTip(box, string.IsNullOrEmpty(box.Text) ? null : box.Text);
             box.TextChanged += (_, _) => ShowFullValue();
@@ -113,6 +116,8 @@ public sealed partial class PropertyGrid
             CornerRadius = new CornerRadius(0),
             [ToolTip.TipProperty] = Localizer.Get(StringKeys.PropertyGridOpenEditor),
         };
+        AutomationProperties.SetName(ellipsis, Localizer.Get(StringKeys.PropertyGridOpenEditorFor,
+            property.DisplayName ?? property.Name));
         VisualStudioPalette.StyleButton(ellipsis, VisualStudioPalette.ButtonBackgroundBrush,
             VisualStudioPalette.ButtonForegroundBrush);
         ellipsis.Click += (_, _) => PropertyEditorRequested?.Invoke(property);

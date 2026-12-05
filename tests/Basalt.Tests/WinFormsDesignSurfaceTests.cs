@@ -1,10 +1,8 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Basalt.Shell.Controls;
 using Forms = System.Windows.Forms;
@@ -382,20 +380,10 @@ public sealed class WinFormsDesignSurfaceTests
 
         surface.TabOrderMode = true;
         Dispatcher.UIThread.RunJobs();
-        using var bitmap = new RenderTargetBitmap(new PixelSize(320, 250));
-        bitmap.Render(window);
-        var pixels = new byte[320 * 250 * 4];
-        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-        try
-        {
-            bitmap.CopyPixels(new PixelRect(0, 0, 320, 250),
-                handle.AddrOfPinnedObject(), pixels.Length, 320 * 4);
-        }
-        finally { handle.Free(); }
-        var badgePixel = ((12 + 30 + 4) * 320 + (12 + 35 + 25)) * 4;
-        Assert.True(pixels[badgePixel + 2] > pixels[badgePixel] + 20,
-            $"the tab order badge should paint blue above the red Forms panel; " +
-            $"RGBA={pixels[badgePixel]},{pixels[badgePixel + 1]},{pixels[badgePixel + 2]},{pixels[badgePixel + 3]}");
+        var badgePixel = RenderedPixel.Read(window, new PixelSize(320, 250), 12 + 35 + 25, 12 + 30 + 4);
+        Assert.True(badgePixel.B > badgePixel.R + 20,
+            $"the tab order badge should paint blue above the red Forms panel. " +
+            $"RGBA={badgePixel.R},{badgePixel.G},{badgePixel.B},{badgePixel.A}");
 
         var edits = new List<IReadOnlyList<WinFormsTabIndexEdit>>();
         surface.TabOrderEdits += edits.Add;
@@ -415,25 +403,8 @@ public sealed class WinFormsDesignSurfaceTests
     public void RealFormsPaintAppearsInsideTheDesignerCanvas()
     {
         var (window, _, _, _) = Open();
-        using var bitmap = new RenderTargetBitmap(new PixelSize(320, 250));
-        bitmap.Render(window);
-
-        var pixels = new byte[320 * 250 * 4];
-        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-
-        try
-        {
-            bitmap.CopyPixels(new PixelRect(0, 0, 320, 250),
-                handle.AddrOfPinnedObject(), pixels.Length, 320 * 4);
-        }
-        finally
-        {
-            handle.Free();
-        }
-
-        var pixel = ((12 + 55) * 320 + (12 + 75)) * 4;
-        Assert.True(pixels[pixel] > pixels[pixel + 2] + 100,
-            "the Forms panel should paint red at its actual form position");
+        var pixel = RenderedPixel.Read(window, new PixelSize(320, 250), 12 + 75, 12 + 55);
+        Assert.True(pixel.R > pixel.B + 100, "the Forms panel should paint red at its actual form position");
     }
 
     /// <summary>

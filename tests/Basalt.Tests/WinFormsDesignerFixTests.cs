@@ -88,6 +88,23 @@ public sealed class WinFormsDesignerFixTests
         Assert.Contains(document.Controls, control => control.Name == "TabPage2" && control.ParentName == "TabControl1");
     }
 
+    [Theory]
+    [InlineData("&H10", 17)]
+    [InlineData("1_000", 1001)]
+    [InlineData("16S", 17)]
+    [InlineData("2147483647", int.MaxValue)]
+    public void DroppedControlFollowsTheExistingVisualBasicTabIndex(string literal, int expected)
+    {
+        var source = new WinFormsDesignerDocument(WinFormsDesignerDocumentTests.Source)
+            .AddControl("Existing", "Global.System.Windows.Forms.Button");
+        source = source.Replace("Me.Existing.TabIndex = 0", $"Me.Existing.TabIndex = {literal}",
+            StringComparison.Ordinal);
+        source = new WinFormsDesignerDocument(source).AddControl("Dropped", "Global.System.Windows.Forms.Button");
+
+        var dropped = new WinFormsDesignerDocument(source).Controls.Single(control => control.Name == "Dropped");
+        Assert.Equal(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), dropped.Properties["TabIndex"]);
+    }
+
     [Fact]
     public void PropertiesAreWrittenBeforeTheControlIsAddedToItsParent()
     {

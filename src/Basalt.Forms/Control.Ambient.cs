@@ -385,8 +385,8 @@ public partial class Control
 
     public void Hide() => Visible = false;
 
-    /// <summary>Starts hidden without raising anything: for constructors, where virtual calls are unsafe.</summary>
-    internal void InitializeHidden() => SetState(States.Visible, false);
+    /// <summary>Sets logical visibility without sending layout or visibility notifications.</summary>
+    private protected void SetVisibilityState(bool value) => SetState(States.Visible, value);
 
     /// <summary>The control's own visibility, whatever its parent's.</summary>
     internal bool DesiredVisibility => GetState(States.Visible);

@@ -190,8 +190,13 @@ public partial class MainWindow : Window
         if (File.Exists(_settingsStore.FilePath))
             ApplyTheme(_settingsStore.Load().Appearance.Theme);
 
-        var viewModel = new MainWindowViewModel();
+        var viewModel = new MainWindowViewModel
+        {
+            EditorRecoveryDirectory = Path.Combine(
+                Path.GetDirectoryName(Path.GetFullPath(_settingsStore.FilePath))!, "editor-recovery"),
+        };
         _viewModel = viewModel;
+        Opened += (_, _) => Guarded.Run(ReportEditorRecoveryAsync, viewModel.WriteOutput, "editor");
 
         // The window owns the settings file, so it is what lends the view
         // model a way to remember what was open.
@@ -209,7 +214,18 @@ public partial class MainWindow : Window
         viewModel.ReadExpandedFolders = () => _solutionExplorer?.ExpandedFolders();
         viewModel.WriteExpandedFolders = folders => _solutionExplorer?.ExpandFolders(folders);
 
-        viewModel.ActiveDocumentChanged += (_, _) => ShowActiveDocument();
+        viewModel.ActiveDocumentChanged += (_, _) =>
+        {
+            ShowActiveDocument();
+            LinkedEditorProjectLabel.Text = viewModel.LinkedEditorProjectName is { } project
+                ? Localizer.Get(StringKeys.StatusLinkedEditorProject, project)
+                : "";
+            LinkedEditorProjectButton.IsVisible = LinkedEditorProjectLabel.Text.Length != 0;
+            LinkedEditorProjectButton.IsEnabled = viewModel.ActiveDocument is { } document
+                && viewModel.LinkedEditorVariants(document).Count > 1;
+            _saveDocumentCopyCommand?.NotifyCanExecuteChanged();
+            _compareDocumentWithDiskCommand?.NotifyCanExecuteChanged();
+        };
 
         // Stop is lit only while something is running, and a run that ended
         // on its own left it lit with nothing to stop.
@@ -247,7 +263,11 @@ public partial class MainWindow : Window
         _factory.TerminalWorkingDirectory = Directory.GetCurrentDirectory();
 
         // Remembered so the next session can start where this one left off.
-        viewModel.Opened += (_, opened) => Remember(opened.Path, opened.IsSolution);
+        viewModel.Opened += (_, opened) =>
+        {
+            Remember(opened.Path, opened.IsSolution);
+            if (opened.IsSolution) BuildToolbar();
+        };
 
         _solutionExplorer = new SolutionExplorerPanel(viewModel);
 
@@ -626,7 +646,12 @@ public partial class MainWindow : Window
         {
             var forms = new WinFormsDesignerView(document, OpenWinFormsCodeAsync, FindWinFormsCode, GetWinFormsCodeAsync,
                 ViewModel.PreviewWinFormsRenameAsync, dockTools: true, createCode: CreateWinFormsCodeAsync,
-                subscribeToBuilds: ViewModel.SubscribeToSuccessfulBuilds, writeOutput: ViewModel.WriteOutput);
+                subscribeToBuilds: ViewModel.SubscribeToProjectOutputs, writeOutput: ViewModel.WriteOutput,
+                isDesignerBuildInvalidated: ViewModel.IsDesignerBuildInvalidated)
+            {
+                RecoveryDirectory = ViewModel.EditorRecoveryDirectory,
+                FindProjectForFile = ViewModel.Explorer.FindProjectForFile,
+            };
             forms.PropertiesPanelRequested += () => ShowTool(_factory.Properties);
             return forms;
         }
@@ -642,6 +667,7 @@ public partial class MainWindow : Window
         };
 
         surface.MenuCommand += (_, command) => RunDesignerMenu(session, surface, command);
+        surface.PropertiesRequested += (_, _) => FocusAvaloniaDesignerProperties(session);
 
         surface.DesignedSizeChanged += (_, size) => ShowDesignedSize(size);
 
@@ -724,7 +750,8 @@ public partial class MainWindow : Window
             var host = new DesignerHost(
                 document,
                 () => DesignSurfaceFor(document),
-                () => TextEditorFor(document));
+                () => TextEditorFor(document),
+                isSessionCurrent: session => ViewModel.IsCurrentDesignerSession(document, session));
             host.ViewChanged += (_, _) => RefreshDesignerToolDocks();
             return host;
         }
@@ -827,6 +854,13 @@ public partial class MainWindow : Window
     /// <summary>Opens or brings to the front the active document in the central area.</summary>
     private void ShowActiveDocument()
     {
+        // The dock already selected this tab. Sending the selection back can move focus to another dock.
+        if (_activatingDockDocument)
+        {
+            RefreshDesignerToolDocks();
+            return;
+        }
+
         if (ActingDocument is not { } document)
         {
             RefreshDesignerToolDocks();
@@ -834,13 +868,7 @@ public partial class MainWindow : Window
         }
         if (_factory.DocumentArea is not { } area) return;
 
-        if (!_documents.TryGetValue(document, out var dockable))
-        {
-            dockable = new IdeDocument(document);
-            _documents[document] = dockable;
-            _factory.AddDockable(area, dockable);
-        }
-
+        var dockable = GetOrAddDocumentTab(area, document);
         _factory.SetActiveDockable(dockable);
         _factory.SetFocusedDockable(area, dockable);
 
@@ -855,15 +883,6 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(GiveTabsTheirMenus, DispatcherPriority.Loaded);
         RefreshDesignerToolDocks();
         Dispatcher.UIThread.Post(RefreshDesignerToolDocks, DispatcherPriority.Loaded);
-
-        if (document.OpenInDesigner)
-        {
-            var designer = ViewModel.DesignerSessionFor(document);
-
-            _properties?.Show(designer);
-            _elementTree?.Show(designer);
-            _events?.Show(designer);
-        }
     }
 
     /// <summary>Opens a search result and puts the caret on the hit.</summary>
@@ -956,6 +975,9 @@ public partial class MainWindow : Window
         _callStack.FrameSelected += (_, index) => Guarded.Run(
             () => OnCallStackFrameSelectedAsync(index),
             ViewModel.WriteOutput, "ide");
+        _callStack.ThreadSelected += (_, threadId) => Guarded.Run(
+            () => OnCallStackThreadSelectedAsync(threadId),
+            ViewModel.WriteOutput, "debug");
 
         _contents[_factory.CallStack] = _callStack;
 
@@ -1021,15 +1043,13 @@ public partial class MainWindow : Window
 
         _debug.Exited += (_, code) =>
         {
+            if (_debuggedProgram is null)
+                ViewModel.WriteOutput($"[debug] {Localizer.Get(StringKeys.DebugExited, _debugTarget ?? Localizer.Get(StringKeys.DebugTheProgram), code)}");
+
             // The program is gone: its finished tab must not be brought forward by a later session.
             _debuggedProgram = null;
 
             OnDebuggerResumed();
-
-            // Which is the whole of what a run without breakpoints has to
-            // say: without it a program that started and ended looks the
-            // same as one that never started.
-            ViewModel.WriteOutput($"[debug] {Localizer.Get(StringKeys.DebugExited, _debugTarget ?? Localizer.Get(StringKeys.DebugTheProgram), code)}");
 
             _debugTarget = null;
             ShowDebugState();
@@ -1074,14 +1094,14 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Shows where execution stopped, and what is in scope there.</summary>
-    private async Task OnDebuggerPausedAsync(StackFrame frame)
+    private async Task OnDebuggerPausedAsync(StackFrame frame, bool reportException = true)
     {
         var selectionGeneration = BeginDebugValueSelection();
         _variables?.Clear();
         _watch?.ClearValues();
 
         // Said once, where the program's own output is: the banner shows it only while stopped here.
-        if (_debug.StoppedException is { } exception)
+        if (reportException && _debug.StoppedException is { } exception)
         {
             ViewModel.WriteOutput(Localizer.Get(
                 _debug.StoppedOnThrow ? StringKeys.DebugOutputExceptionThrown : StringKeys.DebugOutputException, exception));
@@ -1107,6 +1127,7 @@ public partial class MainWindow : Window
         _callStack?.Show(frames, shown);
 
         await RefreshDebugValuesAsync(frame, shown, selectionGeneration);
+        await RefreshCallStackThreadsAsync(frame);
 
         // Not when the session ended while the stop was being read (Stop pressed meanwhile): the debug layout
         // has been taken down, and the Call Stack would come back over a session that is over.
@@ -1139,8 +1160,26 @@ public partial class MainWindow : Window
     private async Task ShowFrameAsync(StackFrame frame, Func<bool>? stillWanted = null)
     {
         if (frame.FilePath is null || frame.Line <= 0) return;
+        if (stillWanted is not null && !stillWanted()) return;
 
-        await OpenAtAsync(frame.FilePath, frame.Line, 1);
+        if (!File.Exists(frame.FilePath))
+        {
+            var source = await ReadDebugSourceAsync(frame, stillWanted);
+            if (stillWanted is not null && !stillWanted()) return;
+
+            if (source is null)
+            {
+                ViewModel.WriteOutput(Localizer.Get(StringKeys.DebugSourceUnavailable, frame.FilePath, frame.Line));
+                return;
+            }
+
+            var opened = ViewModel.OpenEmbeddedDebugSource(frame.FilePath, source);
+            GoToLineWhenReady(opened, frame.Line, 1);
+        }
+        else
+        {
+            await OpenAtAsync(frame.FilePath, frame.Line, 1);
+        }
 
         if (stillWanted is not null && !stillWanted()) return;
 
@@ -1937,9 +1976,11 @@ public partial class MainWindow : Window
 
     /// <summary>Asks the user to pick one of a few options.</summary>
     private async Task<string?> AskForChoiceAsync(
-        string title, string prompt, IReadOnlyList<string> options)
+        string title, string prompt, IReadOnlyList<string> options, string? currentChoice = null)
     {
         var list = new ListBox { ItemsSource = options, SelectedIndex = 0, Height = 140 };
+        if (currentChoice is not null && options.Contains(currentChoice, StringComparer.Ordinal))
+            list.SelectedItem = currentChoice;
 
         var answered = false;
 
@@ -2143,6 +2184,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (ViewModel.CurrentBuildPlatformFailure is { } platformFailure
+            && ViewModel.StatusMessage == platformFailure)
+        {
+            ViewModel.WriteOutput($"[debug] {platformFailure}");
+            return;
+        }
+
         ViewModel.WriteOutput(
             $"[debug] {Localizer.Get(StringKeys.DebugNoAssembly, Path.GetFileName(ViewModel.StartupProject))}");
     }
@@ -2245,7 +2293,8 @@ public partial class MainWindow : Window
 
         toolbar.Show(ChosenToolbarButtons(available));
         var toolbarSettings = _settingsStore.Load();
-        RestoreBuildConfiguration(toolbarSettings.Build.Configuration);
+        if (ViewModel.SolutionPath is null)
+            RestoreBuildConfiguration(toolbarSettings.Build.Configuration);
 
         // Not buttons: these are chosen from a list, and they belong on the
         // toolbar because they change what Build and Run actually do.
@@ -2258,11 +2307,12 @@ public partial class MainWindow : Window
 
         toolbar.Add(new ToolbarChooser(
             Localizer.Get(StringKeys.ToolbarBuildConfiguration),
-            ["Debug", "Release"],
-            toolbarSettings.Build.Configuration,
+            ViewModel.BuildConfigurations,
+            ViewModel.Configuration,
             chosen => Apply(() => SelectBuildConfiguration(chosen)))
         { StartsGroup = true, Width = 100 });
 
+        AddBuildPlatformChooser(toolbar);
         AddStartupProjectChooser(toolbar);
 
         ToolbarHost.Child = toolbar;
@@ -2776,6 +2826,18 @@ public partial class MainWindow : Window
         // is built, and re-colouring an open file is not written yet.
         ViewModel.WriteOutput(
             $"[editor] {Localizer.Get(StringKeys.EditorTreatingAs, chosen)}");
+    }
+
+    private async void OnStatusLinkedEditorProject(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel.ActiveDocument is not { } document) return;
+        var choices = ViewModel.LinkedEditorVariants(document);
+        if (choices.Count < 2) return;
+
+        var selected = await AskForChoiceAsync(Localizer.Get(StringKeys.StatusLinkedEditorFramework),
+            Localizer.Get(StringKeys.StatusLinkedEditorFrameworkPrompt), choices, ViewModel.LinkedEditorProjectName);
+        if (selected is not null)
+            await ViewModel.SelectLinkedEditorVariantAsync(document, selected);
     }
 
     /// <summary>
@@ -3339,7 +3401,7 @@ public partial class MainWindow : Window
                 break;
 
             case IdeCommands.FileSaveAll:
-                await ViewModel.SaveAllAsync();
+                await ViewModel.SaveAllFromEditorAsync();
                 break;
 
             case IdeCommands.FileClose:
@@ -3374,6 +3436,10 @@ public partial class MainWindow : Window
 
             case IdeCommands.BuildRebuild:
                 await ViewModel.RebuildAsync();
+                break;
+
+            case IdeCommands.BuildRestorePackages:
+                await ViewModel.RestorePackagesAsync();
                 break;
 
             case IdeCommands.EditQuickInfo:
@@ -3704,11 +3770,11 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Asks the user to confirm something that cannot be undone.</summary>
-    private async Task<bool> ConfirmAsync(string title, string message)
+    private async Task<bool> ConfirmAsync(string title, string message, string? action = null)
     {
         var answered = false;
 
-        var yes = new Button { Content = Localizer.Get(StringKeys.RevertDiscard), Classes = { "primary" }, IsDefault = true };
+        var yes = new Button { Content = action ?? Localizer.Get(StringKeys.RevertDiscard), Classes = { "primary" }, IsDefault = true };
         var no = new Button { Content = Localizer.Get(StringKeys.ButtonCancel), IsCancel = true };
 
         var dialog = new Window
@@ -3951,9 +4017,6 @@ public partial class MainWindow : Window
                 _discovery.Cancel();
                 _testService.StopAll();
 
-                // The runnable projects are not known until a solution is open,
-                // so the toolbar is built again with them.
-                BuildToolbar();
                 RestoreStartupProject();
 
                 await DiscoverTestsAsync();
@@ -4931,6 +4994,8 @@ public partial class MainWindow : Window
             MenuEntry.Separator,
             new(Localizer.Get(StringKeys.MenuFileSave), vm.SaveCommand,
                 Gesture: Shortcut(IdeCommands.FileSave)) { Icon = IconKind.Save },
+            new(Localizer.Get(StringKeys.MenuFileSaveCopy), SaveDocumentCopyCommand) { Icon = IconKind.Save },
+            new(Localizer.Get(StringKeys.MenuFileCompareWithDisk), CompareDocumentWithDiskCommand) { Icon = IconKind.Diff },
             MenuEntry.Separator,
             new(Localizer.Get(StringKeys.MenuFileMakeExecutable),
                 Action: RunMakeExecutable) { Icon = IconKind.Publish },
@@ -5082,6 +5147,10 @@ public partial class MainWindow : Window
             new(Localizer.Get(StringKeys.MenuBuildCleanSolution),
                 Action: () => Guarded.Run(vm.CleanAsync, vm.WriteOutput, "build"),
                 Gesture: Shortcut(IdeCommands.BuildClean)),
+            new(Localizer.Get(StringKeys.MenuBuildRestorePackages),
+                Action: () => Guarded.Run(() => RunCommandAsync(IdeCommands.BuildRestorePackages), vm.WriteOutput, "build"),
+                Gesture: Shortcut(IdeCommands.BuildRestorePackages))
+                { IsEnabled = vm.SolutionPath is not null },
             MenuEntry.Separator,
 
             // The entries above act on the solution file; these on the startup project alone, which they name.
@@ -5296,6 +5365,9 @@ public partial class MainWindow : Window
     /// <summary>Rebuilds the default panel arrangement.</summary>
     private void ResetLayout()
     {
+        var activeDocument = ViewModel.ActiveDocument;
+        var selectedTab = _factory.DocumentArea?.ActiveDockable;
+
         // The contents of the fixed panels are reused; terminals and documents
         // are recreated along with the new layout.
         foreach (var (dockable, content) in _contents.ToList())
@@ -5304,25 +5376,16 @@ public partial class MainWindow : Window
             {
                 (content as IDisposable)?.Dispose();
                 _contents.Remove(dockable);
+                _headed.Remove(dockable);
             }
         }
-        _documents.Clear();
+        ReleaseDocumentTabs();
 
         var layout = _factory.CreateLayout();
         _factory.InitLayout(layout);
         Docking.Layout = layout;
 
-        // Documents that are already open go back to the central area.
-        foreach (var document in ViewModel.OpenDocuments)
-        {
-            ViewModel.ActiveDocument = document;
-            ShowActiveDocument();
-        }
-
-        // Table Data and Query tabs too, as they were: they hold results and unsaved edits that
-        // exist nowhere else, so they are moved into the new layout rather than rebuilt.
-        RestoreDatabaseDocumentsAfterReset();
-        RestoreGitDocumentsAfterReset();
+        RestoreDocumentTabsAfterReset(activeDocument, selectedTab);
     }
 
     /// <summary>
@@ -5344,6 +5407,7 @@ public partial class MainWindow : Window
 
         foreach (var content in _contents.Values) (content as IDisposable)?.Dispose();
         _contents.Clear();
+        ReleaseDocumentTabs();
 
         (DataContext as IDisposable)?.Dispose();
 

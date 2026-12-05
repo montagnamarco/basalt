@@ -103,11 +103,35 @@ public sealed class TagHelperCatalog
     public IReadOnlyList<TagHelperDescriptor> Matching(
         string elementName, IReadOnlyCollection<string> attributeNames, string? parentName = null)
     {
+        return Matching(rule => rule.Matches(elementName, attributeNames, parentName), out _);
+    }
+
+    internal IReadOnlyList<TagHelperDescriptor> Matching(
+        string elementName, IReadOnlyList<TagHelperAttributeSyntax> attributes, string? parentName,
+        out bool withoutEndTag)
+    {
+        var names = attributes.Select(attribute => attribute.Name).ToArray();
+        return Matching(rule => rule.Matches(elementName, names, parentName, attributes), out withoutEndTag);
+    }
+
+    private IReadOnlyList<TagHelperDescriptor> Matching(Func<TagHelperRule, bool> matches, out bool withoutEndTag)
+    {
         var found = new List<TagHelperDescriptor>();
+        withoutEndTag = false;
 
         foreach (var descriptor in Descriptors)
         {
-            if (descriptor.Rules.Any(rule => rule.Matches(elementName, attributeNames, parentName)))
+            var descriptorMatches = false;
+            foreach (var rule in descriptor.Rules)
+            {
+                if (!matches(rule))
+                    continue;
+
+                descriptorMatches = true;
+                withoutEndTag |= rule.WithoutEndTag;
+            }
+
+            if (descriptorMatches)
                 found.Add(descriptor);
         }
 
@@ -156,7 +180,15 @@ public sealed record TagHelperRule(
     string? ParentTag = null,
     bool WithoutEndTag = false)
 {
-    public bool Matches(string elementName, IReadOnlyCollection<string> attributeNames, string? parentName)
+    /// <summary>The literal attribute value constraints on this rule.</summary>
+    public IReadOnlyList<TagHelperAttributeValueRequirement> RequiredAttributeValues { get; init; } = [];
+
+    /// <summary>Checks an element whose attribute names are known but whose values are unavailable.</summary>
+    public bool Matches(string elementName, IReadOnlyCollection<string> attributeNames, string? parentName) =>
+        Matches(elementName, attributeNames, parentName, []);
+
+    internal bool Matches(string elementName, IReadOnlyCollection<string> attributeNames, string? parentName,
+        IReadOnlyList<TagHelperAttributeSyntax> attributes)
     {
         if (TagName != "*" && !string.Equals(TagName, elementName, StringComparison.OrdinalIgnoreCase))
             return false;
@@ -167,16 +199,48 @@ public sealed record TagHelperRule(
 
         foreach (var required in RequiredAttributes)
         {
-            var present = required.EndsWith("*", StringComparison.Ordinal)
-                ? attributeNames.Any(a => a.StartsWith(
-                    required.Substring(0, required.Length - 1), StringComparison.OrdinalIgnoreCase))
-                : attributeNames.Any(a => string.Equals(a, required, StringComparison.OrdinalIgnoreCase));
+            if (!attributeNames.Any(name => AttributeNameMatches(required, name))) return false;
+        }
 
-            if (!present) return false;
+        foreach (var required in RequiredAttributeValues)
+        {
+            if (!attributes.Any(attribute => AttributeNameMatches(required.Name, attribute.Name)
+                && attribute.IsLiteral && attribute.Style != TagHelperQuoteStyle.Minimized
+                && required.Matches(attribute.Text)))
+                return false;
         }
 
         return true;
     }
+
+    private static bool AttributeNameMatches(string required, string actual) =>
+        required.EndsWith("*", StringComparison.Ordinal)
+            ? actual.StartsWith(required.Substring(0, required.Length - 1), StringComparison.OrdinalIgnoreCase)
+            : string.Equals(actual, required, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>A value test in an HtmlTargetElement attribute selector.</summary>
+public sealed record TagHelperAttributeValueRequirement(
+    string Name, string Value, TagHelperAttributeValueComparison Comparison)
+{
+    internal bool Matches(string actual) => Comparison switch
+    {
+        TagHelperAttributeValueComparison.Exact => string.Equals(actual, Value, StringComparison.Ordinal),
+        TagHelperAttributeValueComparison.Prefix => actual.StartsWith(Value, StringComparison.Ordinal),
+        TagHelperAttributeValueComparison.Suffix => actual.EndsWith(Value, StringComparison.Ordinal),
+        _ => false
+    };
+}
+
+/// <summary>How a selector compares an attribute's literal value.</summary>
+public enum TagHelperAttributeValueComparison
+{
+    /// <summary>The entire value must match.</summary>
+    Exact,
+    /// <summary>The value must start with the supplied text.</summary>
+    Prefix,
+    /// <summary>The value must end with the supplied text.</summary>
+    Suffix
 }
 
 /// <summary>

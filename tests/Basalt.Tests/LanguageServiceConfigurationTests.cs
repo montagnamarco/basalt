@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using Basalt.Core.Settings;
@@ -43,6 +44,159 @@ public sealed class LanguageServiceConfigurationTests : IDisposable
         Assert.Contains(items, item => item.DisplayText == expectedMember);
         Assert.DoesNotContain(items, item => item.DisplayText == excludedMember);
         Assert.Contains(items, item => item.DisplayText == "SavedMember");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("net10.0", false)]
+    [InlineData("net10.0;net11.0", false)]
+    [InlineData("net10.0;net11.0", true)]
+    [InlineData("net11.0", false)]
+    [InlineData("net8.0", false)]
+    [InlineData("net8.0;net11.0", false)]
+    [InlineData("net9.0;net8.0", false)]
+    [InlineData("net8.0;net9.0", false)]
+    [InlineData("net8.0;net9.0", false, "net8.0")]
+    [InlineData("net8.0;net9.0", false, "net8.0", true)]
+    [InlineData("net9.0", false, "net8.0", true)]
+    public async Task EditorCompletionFollowsTheProjectsMappedConfiguration(
+        string releaseFrameworks, bool customOutput, string debugFramework = "net10.0", bool pinnedReference = false)
+    {
+        var library = WriteProject();
+        var libraryText = await File.ReadAllTextAsync(library);
+        libraryText = libraryText.Replace("""<Compile Include="Consumer.vb" />""", "", StringComparison.Ordinal);
+        if (releaseFrameworks != "net10.0")
+        {
+            libraryText = libraryText.Replace("<TargetFramework>net10.0</TargetFramework>", $$"""
+                <TargetFrameworks Condition="'$(Configuration)' != 'Release'">{{debugFramework}}</TargetFrameworks>
+                <TargetFrameworks Condition="'$(Configuration)' == 'Release'">{{releaseFrameworks}}</TargetFrameworks>
+                """, StringComparison.Ordinal);
+            if (releaseFrameworks.Contains(';'))
+            {
+                var compatibleFramework = releaseFrameworks.Contains("net9.0", StringComparison.Ordinal)
+                    ? "net9.0"
+                    : releaseFrameworks.Split(';')[0];
+                libraryText = libraryText.Replace("""
+                Include="Release.vb" Condition="'$(Configuration)' == 'Release'"
+                """, $$"""
+                Include="Release.vb" Condition="'$(Configuration)' == 'Release' And '$(TargetFramework)' == '{{compatibleFramework}}'"
+                """, StringComparison.Ordinal);
+            }
+        }
+        if (customOutput)
+            libraryText = libraryText.Replace("</PropertyGroup>", """
+                <OutputPath Condition="'$(Configuration)' != 'Release'">bin/probe-output/</OutputPath>
+                <AppendTargetFrameworkToOutputPath Condition="'$(Configuration)' != 'Release'">false</AppendTargetFrameworkToOutputPath>
+                </PropertyGroup>
+                """, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(library, libraryText);
+        var appDirectory = Directory.CreateDirectory(Path.Combine(_root, "App")).FullName;
+        var sourcePath = Path.Combine(appDirectory, "Consumer.vb");
+        await File.WriteAllTextAsync(sourcePath, ConsumerSource);
+        var targetOverride = pinnedReference ? """ SetTargetFramework="TargetFramework=net8.0" """ : "";
+        await File.WriteAllTextAsync(Path.Combine(appDirectory, "App.vbproj"), $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Probe.vbproj"{{targetOverride}} /></ItemGroup>
+            </Project>
+            """);
+        var solution = Path.Combine(_root, "Mapped.slnx");
+        await File.WriteAllTextAsync(solution, """
+            <Solution>
+              <Project Path="Probe.vbproj">
+                <BuildType Solution="Debug|Any CPU" Project="Release" />
+              </Project>
+              <Project Path="App/App.vbproj" />
+            </Solution>
+            """);
+        using var shell = new MainWindowViewModel();
+        await shell.OpenSolutionAsync(solution);
+
+        var items = await shell.GetCompletionsAsync(sourcePath, Caret(), ConsumerSource);
+        Assert.Equal("Debug", shell.Configuration);
+        if (releaseFrameworks == "net11.0" || pinnedReference)
+            Assert.DoesNotContain(items, item => item.DisplayText == "ReleaseMember");
+        else
+            Assert.Contains(items, item => item.DisplayText == "ReleaseMember");
+        if (pinnedReference && releaseFrameworks.Contains("net8.0", StringComparison.Ordinal))
+            Assert.Contains(items, item => item.DisplayText == "SavedMember");
+        Assert.DoesNotContain(items, item => item.DisplayText == "DebugMember");
+    }
+
+    [AvaloniaFact]
+    public async Task EditorCompletionFollowsTheSelectedSolutionPlatform()
+    {
+        var project = WriteProject();
+        var projectText = await File.ReadAllTextAsync(project);
+        await File.WriteAllTextAsync(project, projectText.Replace(
+            "'$(Configuration)' == 'Release'", "'$(Platform)' == 'x64'", StringComparison.Ordinal));
+        var solution = Path.Combine(_root, "Platforms.slnx");
+        await File.WriteAllTextAsync(solution, """
+            <Solution>
+              <Configurations><Platform Name="Any CPU" /><Platform Name="x64" /></Configurations>
+              <Project Path="Probe.vbproj"><Platform Solution="*|x64" Project="x64" /></Project>
+            </Solution>
+            """);
+        using var shell = new MainWindowViewModel();
+        await shell.OpenSolutionAsync(solution);
+        var sourcePath = Path.Combine(_root, "Consumer.vb");
+        var initial = await shell.GetCompletionsAsync(sourcePath, Caret(), ConsumerSource);
+        Assert.DoesNotContain(initial, item => item.DisplayText == "ReleaseMember");
+
+        await shell.SelectBuildPlatformAsync("x64");
+        var switched = await shell.GetCompletionsAsync(sourcePath, Caret(), ConsumerSource);
+        Assert.Contains(switched, item => item.DisplayText == "ReleaseMember");
+
+        await shell.SelectBuildPlatformAsync("Any CPU");
+        var restored = await shell.GetCompletionsAsync(sourcePath, Caret(), ConsumerSource);
+        Assert.DoesNotContain(restored, item => item.DisplayText == "ReleaseMember");
+    }
+
+    [AvaloniaFact]
+    public async Task SwitchingSlnxFilesSelectsAConfigurationDeclaredByTheCurrentSolution()
+    {
+        WriteProject();
+        var custom = Path.Combine(_root, "Custom.slnx");
+        var standard = Path.Combine(_root, "Standard.slnx");
+        await File.WriteAllTextAsync(custom, """
+            <Solution>
+              <Configurations>
+                <BuildType Name="Verification" />
+                <BuildType Name="Release" />
+              </Configurations>
+              <Project Path="Probe.vbproj" />
+            </Solution>
+            """);
+        await File.WriteAllTextAsync(standard, """<Solution><Project Path="Probe.vbproj" /></Solution>""");
+        using var shell = new MainWindowViewModel();
+
+        await shell.OpenSolutionAsync(custom);
+        Assert.Equal("Verification", shell.Configuration);
+        Assert.Equal(new[] { "Verification", "Release" }, shell.BuildConfigurations);
+
+        await shell.OpenSolutionAsync(standard);
+        Assert.Equal("Debug", shell.Configuration);
+        Assert.Equal(new[] { "Debug", "Release" }, shell.BuildConfigurations);
+        var sourcePath = Path.Combine(_root, "Consumer.vb");
+        var items = await shell.GetCompletionsAsync(sourcePath, Caret(), ConsumerSource);
+        Assert.Contains(items, item => item.DisplayText == "DebugMember");
+
+        await shell.OpenSolutionAsync(custom);
+        await shell.ChangeConfigurationAsync("Release");
+        await shell.OpenSolutionAsync(standard);
+        Assert.Equal("Debug", shell.Configuration);
+
+        await shell.OpenSolutionAsync(custom);
+        Assert.Equal("Release", shell.Configuration);
+        shell.RememberSession();
+
+        using var restartedShell = new MainWindowViewModel();
+        await restartedShell.OpenSolutionAsync(custom);
+        Assert.Equal("Release", restartedShell.Configuration);
+
+        var source = await File.ReadAllTextAsync(custom);
+        await File.WriteAllTextAsync(custom, source.Replace("""<BuildType Name="Release" />""", "", StringComparison.Ordinal));
+        await restartedShell.OpenSolutionAsync(custom);
+        Assert.Equal("Verification", restartedShell.Configuration);
     }
 
     [AvaloniaFact]
@@ -100,6 +254,46 @@ public sealed class LanguageServiceConfigurationTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ReopeningTheSameSolutionRefreshesTheConfigurationChooser()
+    {
+        var previousSettings = Environment.GetEnvironmentVariable("BASALT_SETTINGS");
+        var previousTheme = Application.Current?.RequestedThemeVariant;
+        try
+        {
+            Environment.SetEnvironmentVariable("BASALT_SETTINGS", Path.Combine(_root, "settings.json"));
+            WriteProject();
+            var solution = Path.Combine(_root, "Probe.slnx");
+            await File.WriteAllTextAsync(solution, """<Solution><Project Path="Probe.vbproj" /></Solution>""");
+
+            using var host = new TestWindow();
+            var shell = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+            await shell.OpenSolutionAsync(solution);
+            Assert.Equal(new[] { "Debug", "Release" }, ConfigurationChooser().ItemsSource!.Cast<string>());
+
+            await File.WriteAllTextAsync(solution, """
+                <Solution>
+                  <Configurations><BuildType Name="Verification" /><BuildType Name="Release" /></Configurations>
+                  <Project Path="Probe.vbproj" />
+                </Solution>
+                """);
+            await shell.OpenSolutionAsync(solution);
+
+            var chooser = ConfigurationChooser();
+            Assert.Equal(new[] { "Verification", "Release" }, chooser.ItemsSource!.Cast<string>());
+            Assert.Equal("Verification", chooser.SelectedItem);
+
+            ComboBox ConfigurationChooser() => Assert.Single(
+                Assert.Single(host.Window.GetVisualDescendants().OfType<IdeToolbar>()).GetVisualDescendants().OfType<ComboBox>());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BASALT_SETTINGS", previousSettings);
+            if (Application.Current is { } app)
+                app.RequestedThemeVariant = previousTheme;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task HiddenToolbarChoosersStillRestoreTheSavedReleaseConfiguration()
     {
         var previousSettings = Environment.GetEnvironmentVariable("BASALT_SETTINGS");
@@ -141,6 +335,7 @@ public sealed class LanguageServiceConfigurationTests : IDisposable
     {
         var projectPath = WriteProject();
         var sourcePath = WriteReleaseConsumer();
+        await RestoreReferencesAsync(projectPath);
         using var shell = new MainWindowViewModel { Configuration = "Debug" };
         await shell.OpenSolutionAsync(projectPath);
         var document = new EditorDocumentViewModel(sourcePath, await File.ReadAllTextAsync(sourcePath));
@@ -158,6 +353,7 @@ public sealed class LanguageServiceConfigurationTests : IDisposable
     {
         var projectPath = WriteProject();
         var sourcePath = WriteReleaseConsumer();
+        await RestoreReferencesAsync(projectPath);
         using var shell = new MainWindowViewModel { Configuration = "Debug" };
         await shell.OpenSolutionAsync(projectPath);
         var document = new EditorDocumentViewModel(sourcePath, await File.ReadAllTextAsync(sourcePath));
@@ -208,6 +404,12 @@ public sealed class LanguageServiceConfigurationTests : IDisposable
             End Class
             """);
         return sourcePath;
+    }
+
+    private static async Task RestoreReferencesAsync(string projectPath)
+    {
+        var restore = await new Basalt.Workspace.MsBuildBuildService().RestoreAsync(projectPath);
+        Assert.True(restore.Succeeded, string.Join(Environment.NewLine, restore.Diagnostics));
     }
 
     private string WriteProject()

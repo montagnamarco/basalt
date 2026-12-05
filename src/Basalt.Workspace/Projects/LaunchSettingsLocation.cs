@@ -40,34 +40,6 @@ public static class LaunchSettingsLocation
     }
 
     /// <summary>
-    /// Moves a Visual Basic project's launch settings from the folder the older
-    /// IDE wrote them to (Properties/) to where dotnet run reads them. Done when
-    /// a solution opens and when a project is run, so the settings take effect
-    /// without the user opening the properties window. Nothing is overwritten:
-    /// when the new file already exists, the older one is left where it is.
-    /// </summary>
-    public static void MigrateLegacy(string projectPath)
-    {
-        var legacy = LegacyPathOf(projectPath);
-        var current = PathOf(projectPath);
-        if (legacy is null || !File.Exists(legacy) || File.Exists(current)) return;
-
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(current)!);
-            File.Move(legacy, current);
-
-            var legacyFolder = Path.GetDirectoryName(legacy)!;
-            if (Directory.Exists(legacyFolder) && !Directory.EnumerateFileSystemEntries(legacyFolder).Any())
-                Directory.Delete(legacyFolder);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Left in place: the settings are still read from there until the user saves them.
-        }
-    }
-
-    /// <summary>
     /// The project's AppDesignerFolder: what the project sets, or the SDK's
     /// default for its language. A project file that cannot be read gets the
     /// default, so the settings still have a place.

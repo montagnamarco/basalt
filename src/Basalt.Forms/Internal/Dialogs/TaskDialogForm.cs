@@ -68,7 +68,7 @@ internal sealed partial class TaskDialogForm : Form
     }
 
     /// <summary>A button (standard, custom or command link) was clicked: raises Click, then closes unless told not to.</summary>
-    private void ButtonClicked(TaskDialogButton button)
+    internal void ButtonClicked(TaskDialogButton button)
     {
         var pageBeforeClick = _page;
 
@@ -82,7 +82,7 @@ internal sealed partial class TaskDialogForm : Form
         if (!button.AllowCloseDialog) return;
 
         ClickedButton = button;
-        Close();
+        if (IsHandleCreated) Close();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

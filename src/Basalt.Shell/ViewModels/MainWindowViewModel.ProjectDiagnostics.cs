@@ -6,6 +6,12 @@ public sealed partial class MainWindowViewModel
 {
     private int _projectEvaluationGeneration;
 
+    private void ClearBuildContextDiagnostics()
+    {
+        Diagnostics.Clear();
+        _restoreDiagnostics.Clear();
+    }
+
     private void InvalidateProjectDiagnostics()
     {
         Interlocked.Increment(ref _projectEvaluationGeneration);

@@ -11,6 +11,29 @@ namespace Basalt.Forms.Tests.Controls;
 /// <summary>ScrollBar, ProgressBar, TrackBar and PictureBox: ranges, classic drawing, and headless input.</summary>
 public class RangeControlsTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClassicScrollBarUsesTheWindowsPaletteForArrowsAndTrack(bool enabled)
+    {
+        using var scrollBar = new HScrollBar
+        {
+            Size = new Size(100, 17),
+            Value = 50,
+            Enabled = enabled,
+            VisualStylesOverride = false
+        };
+        using var bitmap = Draw(scrollBar);
+
+        Assert.Equal(ClassicRasterColors.Light, bitmap.GetPixel(0, 0).ToArgb());
+        Assert.Equal(ClassicRasterColors.DarkDark, bitmap.GetPixel(16, 0).ToArgb());
+        Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(2, 2).ToArgb());
+        Assert.Equal(enabled ? SystemColors.ControlText.ToArgb() : ClassicRasterColors.Dark,
+            bitmap.GetPixel(5, 8).ToArgb());
+        Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(20, 6).ToArgb());
+        Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(21, 6).ToArgb());
+    }
+
     private static Form ShowWith(Control control)
     {
         var form = new Form { ClientSize = new Size(300, 200) };
@@ -222,14 +245,14 @@ public class RangeControlsTests
 
         for (var x = 0; x < progressBar.Width - 1; x++)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(x, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(x, 0).ToArgb());
         }
 
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(progressBar.Width - 1, 0).ToArgb());
 
         for (var y = 0; y < progressBar.Height - 1; y++)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, y).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, y).ToArgb());
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(progressBar.Width - 1, y).ToArgb());
         }
 
@@ -238,8 +261,8 @@ public class RangeControlsTests
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(x, progressBar.Height - 1).ToArgb());
         }
 
-        Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
-        Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(progressBar.Width - 2, progressBar.Height - 2).ToArgb());
+        Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(1, 1).ToArgb());
+        Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(progressBar.Width - 2, progressBar.Height - 2).ToArgb());
     }
 
     [Fact]

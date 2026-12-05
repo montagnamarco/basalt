@@ -1,20 +1,34 @@
 <Project>
-  <!-- Passed as CustomAfterMicrosoftCommonTargets.
-       The Basalt projects are built the way they always are: with none of the
-       properties that retarget the user's project. Only these references drop them;
-       a reference to another Windows desktop project of the user must keep them. -->
-  <ItemGroup Condition="'$(_BasaltWindowsDesktop)' == 'true' and '$(_BasaltSourceRootSlash)' != ''">
-    <ProjectReference Include="$(_BasaltSourceRootSlash)Basalt.Forms/Basalt.Forms.csproj;$(_BasaltSourceRootSlash)Basalt.Forms.VisualBasic/Basalt.Forms.VisualBasic.csproj;$(_BasaltSourceRootSlash)Basalt.Drawing/Basalt.Drawing.csproj;$(_BasaltSourceRootSlash)Basalt.Forms.Primitives/Basalt.Forms.Primitives.csproj;$(_BasaltSourceRootSlash)Basalt.Windows.Extensions/Basalt.Windows.Extensions.csproj;$(_BasaltSourceRootSlash)Basalt.Accessibility/Basalt.Accessibility.vbproj"
-                      GlobalPropertiesToRemove="UseWindowsForms;BaseIntermediateOutputPath;BaseOutputPath;BasaltSourceRoot;DirectoryBuildPropsPath;BeforeMicrosoftNETSdkTargets;CustomAfterMicrosoftCommonTargets" />
-  </ItemGroup>
+  <Target Name="_BasaltCheckPortableDesktopSupport" BeforeTargets="ProcessFrameworkReferences;CollectPackageReferences;PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true' and ('$(_BasaltRequiresWpf)' == 'true'
+                     or (('$(_BasaltOutsideSourceRoot)' == 'true' or '$(_BasaltStandaloneNativeDiagnostics)' == 'true')
+                         and '$(UseWPF)' == 'true'))">
+    <Error Code="BASALT1001" File="$(MSBuildProjectFullPath)"
+           Text="This project requires WPF. Build it on Windows with the native Windows Desktop SDK." />
+  </Target>
 
-  <!-- No source root: the Basalt.WinForms package (and Basalt.Drawing, which it depends on) from the
-       package source the IDE passed as RestoreAdditionalProjectSources. A project that already
-       references the package keeps working: the version the IDE ships replaces its own. -->
-  <ItemGroup Condition="'$(_BasaltWindowsDesktop)' == 'true' and '$(_BasaltSourceRootSlash)' == '' and '$(BasaltWinFormsVersion)' != ''">
-    <PackageReference Remove="Basalt.WinForms" />
-    <PackageReference Include="Basalt.WinForms" Version="$(BasaltWinFormsVersion)" />
-  </ItemGroup>
+  <Target Name="_BasaltCheckPortableComReferences" BeforeTargets="PrepareForBuild;ResolveComReferences"
+          Condition="('$(_BasaltOutsideSourceRoot)' == 'true' or '$(_BasaltStandaloneNativeDiagnostics)' == 'true')
+                     and '$(DesignTimeBuild)' != 'true'
+                     and ('@(COMReference)' != '' or '@(COMFileReference)' != '')">
+    <Error Code="BASALT1003" File="$(MSBuildProjectFullPath)"
+           Text="This project requires Windows COM interop. Build it on Windows with Visual Studio MSBuild." />
+  </Target>
+
+  <Import Project="Basalt.WindowsDesktop.References.targets" Condition="'$(_BasaltWindowsDesktop)' == 'true'" />
+
+  <Target Name="_BasaltReportPortableRuntimeFallback" AfterTargets="ResolvePackageAssets"
+          Condition="'$(_BasaltWindowsDesktop)' == 'true' and '$(TargetFramework)' == 'net11.0'
+                     and '$(BasaltWinFormsVersion)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_BasaltFallbackRuntime Include="@(RuntimeCopyLocalItems)"
+          Condition="(('%(RuntimeCopyLocalItems.NuGetPackageId)' == 'Basalt.WinForms' and '%(RuntimeCopyLocalItems.Filename)' == 'System.Windows.Forms')
+                      or ('%(RuntimeCopyLocalItems.NuGetPackageId)' == 'Basalt.Drawing' and '%(RuntimeCopyLocalItems.Filename)' == 'System.Drawing.Common'))
+                     and $([System.String]::Copy('%(RuntimeCopyLocalItems.PathInPackage)').StartsWith('lib/net10.0/'))" />
+    </ItemGroup>
+    <Warning Code="BASALT1004" File="$(MSBuildProjectFullPath)" Condition="'@(_BasaltFallbackRuntime)' != ''"
+             Text="The .NET 11 build resolved .NET 10 runtime assets from Basalt package version $(BasaltWinFormsVersion). To use native .NET 11 assets, select a dual-target bundle and restore with a fresh package cache or a distinct package version." />
+  </Target>
 
   <!-- Basalt.Drawing provides System.Drawing; the Windows-only System.Drawing.Common
        that packages such as Microsoft.Windows.Compatibility bring would make every

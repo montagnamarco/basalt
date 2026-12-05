@@ -100,12 +100,17 @@ public sealed partial class WinFormsDesignSurface
         };
         AddHandler(KeyDownEvent, (_, args) =>
         {
-            if (!args.Handled && args.Key == Key.F4 && SelectedControl is not null)
-            {
-                PropertiesRequested?.Invoke();
-                args.Handled = true;
-            }
-        }, RoutingStrategies.Tunnel);
+            if (IsInlineMenuInput(args.Source)) return;
+
+            DesignerSurfaceAccessibility.RequestPropertiesIfTabCannotLeave(this, args, PropertiesRequested);
+
+            if (args.Handled || args.Key != Key.F4 || args.KeyModifiers != KeyModifiers.None
+                || _rootForm is null || PropertiesRequested is not { } showProperties)
+                return;
+
+            showProperties();
+            args.Handled = true;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(ContextRequestedEvent, (_, args) =>
         {
             if (_rootForm is null || !args.TryGetPosition(_host, out var point))

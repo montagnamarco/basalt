@@ -1,3 +1,4 @@
+using System.Text;
 using Basalt.Workspace;
 
 namespace Basalt.Tests;
@@ -10,6 +11,19 @@ namespace Basalt.Tests;
 /// </summary>
 public sealed class WinFormsProjectResourcesTests : IDisposable
 {
+    [Fact]
+    public void MissingImportSourceLeavesTheProjectAndResourcesUntouched()
+    {
+        var project = WriteProject("App/App.vbproj", Vbproj());
+        var originalProject = File.ReadAllBytes(project);
+        var source = Path.Combine(Path.GetDirectoryName(project)!, "Missing.png");
+
+        Assert.Throws<FileNotFoundException>(() => WinFormsProjectResources.Import(project, source, isIcon: false));
+
+        Assert.Equal(originalProject, File.ReadAllBytes(project));
+        Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(project)!));
+    }
+
     private readonly string _root = Directory.CreateTempSubdirectory("basalt-project-resources-").FullName;
 
     public void Dispose()
@@ -19,7 +33,7 @@ public sealed class WinFormsProjectResourcesTests : IDisposable
 
     private string WriteProject(string relativePath, string content)
     {
-        var path = Path.Combine(_root, relativePath);
+        var path = Path.GetFullPath(relativePath, _root);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
         return path;
@@ -141,6 +155,716 @@ public sealed class WinFormsProjectResourcesTests : IDisposable
     }
 
     // ---- Import -----------------------------------------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedPublicationRemovesOnlyEmptyDirectoriesCreatedForTheImport(bool externalFile)
+    {
+        var existingDirectory = Directory.CreateDirectory(Path.Combine(_root, "Existing")).FullName;
+        var newDirectory = Path.Combine(existingDirectory, "Generated");
+        var changedProject = WriteProject("App.vbproj", "current project");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(Path.Combine(newDirectory, "Nested", "Resources.resx"), null, "generated resource"u8.ToArray()),
+            new(changedProject, File.ReadAllBytes(changedProject), "generated project"u8.ToArray())
+        ];
+
+        var userFile = Path.Combine(newDirectory, "notes.txt");
+        Assert.Throws<IOException>(() => WinFormsResourcePublication.Publish(outputs,
+            beforeReplace: _ => throw new IOException("Project publication failed."),
+            beforeRollback: _ =>
+            {
+                if (externalFile) File.WriteAllText(userFile, "user notes");
+            }));
+
+        Assert.True(Directory.Exists(existingDirectory));
+        Assert.Equal(externalFile, Directory.Exists(newDirectory));
+        if (externalFile) Assert.Equal(userFile, Assert.Single(Directory.GetFileSystemEntries(newDirectory)));
+        Assert.Equal("current project", File.ReadAllText(changedProject));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RollbackLeavesALateExternalEditAtItsOriginalPath(bool existingFile)
+    {
+        var path = Path.Combine(_root, "Resources.resx");
+        var original = existingFile ? "original"u8.ToArray() : null;
+        if (original is not null) File.WriteAllBytes(path, original);
+        var changedDestination = WriteProject("Changed.vbproj", "current project");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(path, original, "generated resource"u8.ToArray()),
+            new(changedDestination, File.ReadAllBytes(changedDestination), "generated project"u8.ToArray())
+        ];
+        var externalEdit = "external edit"u8.ToArray();
+
+        var failure = Assert.ThrowsAny<IOException>(() => WinFormsResourcePublication.Publish(outputs,
+            beforeReplace: destination =>
+            {
+                if (PathIdentity.Same(destination, changedDestination))
+                    throw new IOException("Project publication failed.");
+            },
+            beforeRollback: destination => File.WriteAllBytes(destination, externalEdit)));
+
+        Assert.Equal(externalEdit, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(_root, "*.recovery"));
+        Assert.Contains(PathIdentity.Canonical(path), failure.Message, PathIdentity.Comparison);
+        if (original is not null)
+        {
+            var backup = Assert.Single(Directory.GetFiles(_root, "*.bak"));
+            Assert.Contains(Path.GetFileName(backup), failure.Message, StringComparison.Ordinal);
+            Assert.Equal(original, File.ReadAllBytes(backup));
+        }
+        else
+        {
+            Assert.Empty(Directory.GetFiles(_root, "*.bak"));
+        }
+    }
+
+    [Fact]
+    public void RollbackLeavesAProtectedFileAndReportsItsOriginalBackup()
+    {
+        var resources = WriteProject("Resources.resx", "original resource");
+        var project = WriteProject("App.vbproj", "current project");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(resources, File.ReadAllBytes(resources), "updated resource"u8.ToArray()),
+            new(project, File.ReadAllBytes(project), "updated project"u8.ToArray())
+        ];
+
+        try
+        {
+            var failure = Assert.ThrowsAny<IOException>(() => WinFormsResourcePublication.Publish(outputs,
+                beforeReplace: destination =>
+                {
+                    if (PathIdentity.Same(destination, project))
+                        throw new IOException("Project publication failed.");
+                },
+                beforeRollback: path => File.SetAttributes(path, FileAttributes.ReadOnly)));
+
+            Assert.Equal("updated resource", File.ReadAllText(resources));
+            Assert.True((File.GetAttributes(resources) & FileAttributes.ReadOnly) != 0);
+            var backup = Assert.Single(Directory.GetFiles(_root, ".basalt-resource-*.bak"));
+            Assert.Contains(Path.GetFileName(backup), failure.Message, StringComparison.Ordinal);
+            Assert.Equal("original resource", File.ReadAllText(backup));
+            Assert.Equal("current project", File.ReadAllText(project));
+        }
+        finally
+        {
+            File.SetAttributes(resources, FileAttributes.Normal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DesignerPublicationRequiresARecoveryRecordBeforeReplacingAFile(bool fromEditor)
+    {
+        var resources = WriteProject("Resources.resx", "original resource");
+        var recovery = WriteProject("recovery", "a file blocks the recovery directory");
+        var output = new WinFormsResourcePublication.Output(
+            resources, "original resource"u8.ToArray(), "updated resource"u8.ToArray());
+
+        if (fromEditor)
+        {
+            using var session = new WinFormsResourcePublication.SaveSession(recovery);
+            Assert.ThrowsAny<IOException>(() => session.Publish(output));
+            session.Revert();
+        }
+        else
+        {
+            Assert.ThrowsAny<IOException>(() =>
+                WinFormsResourcePublication.Publish([output], recoveryDirectory: recovery));
+        }
+
+        Assert.Equal("original resource", File.ReadAllText(resources));
+        Assert.Equal("a file blocks the recovery directory", File.ReadAllText(recovery));
+        Assert.Empty(Directory.GetFiles(_root, ".basalt-resource-*"));
+    }
+
+    [Fact]
+    public void DesignerSaveJournalReportsBackupsOnlyAfterTheWriterCloses()
+    {
+        var recovery = Path.Combine(_root, "recovery");
+        var resources = WriteProject("Resources.resx", "original resource");
+        var session = new WinFormsResourcePublication.SaveSession(recovery);
+        using (session)
+        {
+            session.Publish(new(resources, File.ReadAllBytes(resources), "generated resource"u8.ToArray()));
+            Assert.Single(Directory.GetFiles(recovery, "*.designer-save.jsonl"));
+            Assert.Empty(DesignerSaveJournal.FindBackups(recovery));
+
+            File.WriteAllText(resources, "independent edit");
+            Assert.Throws<IOException>(session.Revert);
+        }
+
+        var backup = Assert.Single(DesignerSaveJournal.FindBackups(recovery));
+        Assert.Equal(PathIdentity.Canonical(resources), backup.Destination);
+        Assert.Equal("original resource", File.ReadAllText(backup.BackupPath!));
+        Assert.Equal("independent edit", File.ReadAllText(resources));
+    }
+
+    [Fact]
+    public void CompletedDesignerSaveRemovesItsJournal()
+    {
+        var recovery = Path.Combine(_root, "recovery");
+        var resources = WriteProject("Resources.resx", "original resource");
+        using (var session = new WinFormsResourcePublication.SaveSession(recovery))
+            session.Publish(new(resources, File.ReadAllBytes(resources), "generated resource"u8.ToArray()));
+
+        Assert.Empty(Directory.GetFiles(recovery));
+        Assert.Empty(Directory.GetFiles(_root, ".basalt-resource-*"));
+        Assert.Equal("generated resource", File.ReadAllText(resources));
+    }
+
+    [Fact]
+    public void FailingResourceBatchRetainsTheOriginalProjectAndResourceBackups()
+    {
+        var recovery = Path.Combine(_root, "recovery");
+        var resources = WriteProject("Resources.resx", "original resource");
+        var designer = WriteProject("Resources.Designer.vb", "original designer");
+        var project = WriteProject("App.vbproj", "original project");
+        var image = Path.Combine(_root, "logo.png");
+        var originals = new[] { resources, designer, project }
+            .ToDictionary(PathIdentity.Canonical, File.ReadAllText, PathIdentity.Comparer);
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(resources, File.ReadAllBytes(resources), "generated resource"u8.ToArray()),
+            new(designer, File.ReadAllBytes(designer), "generated designer"u8.ToArray()),
+            new(project, File.ReadAllBytes(project), "generated project"u8.ToArray()),
+            new(image, null, TinyPng)
+        ];
+
+        var backupsVisibleDuringRollback = false;
+        Assert.Throws<IOException>(() => WinFormsResourcePublication.Publish(outputs,
+            beforeReplace: destination =>
+            {
+                if (PathIdentity.Same(destination, project))
+                    File.WriteAllText(image, "independent image");
+            },
+            beforeRollback: destination =>
+            {
+                backupsVisibleDuringRollback |= DesignerSaveJournal.FindBackups(recovery).Count != 0;
+                File.WriteAllText(destination, "independent edit");
+            },
+            recoveryDirectory: recovery));
+
+        Assert.False(backupsVisibleDuringRollback);
+        var backups = DesignerSaveJournal.FindBackups(recovery);
+        Assert.Equal(3, backups.Count);
+        foreach (var backup in backups)
+        {
+            Assert.Equal(originals[backup.Destination], File.ReadAllText(backup.BackupPath!));
+            Assert.Equal("independent edit", File.ReadAllText(backup.Destination));
+        }
+        Assert.Equal("independent image", File.ReadAllText(image));
+    }
+
+    [Fact]
+    public void DesignerBackupRestorePublishesAllOriginalsAndKeepsTheCopies()
+    {
+        var (group, backups) = PrepareDesignerBackupGroup();
+
+        Assert.True(DesignerSaveJournal.Restore(group));
+
+        foreach (var backup in backups)
+        {
+            Assert.Equal("original", File.ReadAllText(backup.Destination));
+            Assert.Equal("original", File.ReadAllText(backup.BackupPath!));
+        }
+        Assert.False(File.Exists(group.JournalPath));
+    }
+
+    [Fact]
+    public async Task DesignerBackupRestoreChecksAlreadyRestoredFilesUnderTheGroupLock()
+    {
+        var (group, backups) = PrepareDesignerBackupGroup();
+        var restored = backups[0].Destination;
+        File.WriteAllText(restored, "original");
+
+        using var restoreStarted = new ManualResetEventSlim();
+        Task<bool>? restore = null;
+        FilePublicationLock.Run(restored, () =>
+        {
+            restore = Task.Run(() =>
+            {
+                restoreStarted.Set();
+                return DesignerSaveJournal.Restore(group);
+            });
+            Assert.True(restoreStarted.Wait(TimeSpan.FromSeconds(5)));
+            // Give the restore a chance to read and publish the other files without this lock.
+            ((IAsyncResult)restore).AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(300));
+            File.WriteAllText(restored, "independent edit");
+        });
+
+        Assert.NotNull(restore);
+        Assert.False(await restore.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("independent edit", File.ReadAllText(restored));
+        Assert.All(backups.Skip(1), backup => Assert.Equal("published", File.ReadAllText(backup.Destination)));
+        Assert.True(File.Exists(group.JournalPath));
+    }
+
+    [Fact]
+    public void PublishedDesignerSaveDoesNotOfferToUndoCompletedWrites()
+    {
+        var (group, backups) = PrepareDesignerBackupGroup(includeCreatedFile: true);
+        File.AppendAllText(group.JournalPath, "\"published\"\n");
+
+        Assert.Empty(DesignerSaveJournal.FindGroups(Path.GetDirectoryName(group.JournalPath)!));
+        Assert.False(DesignerSaveJournal.Restore(group));
+
+        Assert.All(backups[..^1], backup => Assert.Equal("published", File.ReadAllText(backup.Destination)));
+        Assert.Equal("new image", File.ReadAllText(backups[^1].Destination));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("already removed")]
+    [InlineData("retired")]
+    [InlineData("destination")]
+    [InlineData("backup")]
+    [InlineData("interrupted")]
+    [InlineData("trailing record")]
+    [InlineData("incomplete marker")]
+    public void StartupRetiresOnlyVerifiedBackupsOfCompletedSaves(string? scenario)
+    {
+        var (group, backups) = PrepareDesignerBackupGroup(includeCreatedFile: true);
+        var firstBackup = backups[0].BackupPath!;
+        if (scenario != "interrupted")
+            File.AppendAllText(group.JournalPath, scenario == "incomplete marker" ? "\"published\"" : "\"published\"\n");
+        if (scenario == "trailing record") File.AppendAllText(group.JournalPath, "truncated record\n");
+        if (scenario == "already removed") File.Delete(firstBackup);
+        if (scenario == "retired") File.Move(firstBackup, firstBackup + ".retired");
+        if (scenario == "destination") File.WriteAllText(backups[0].Destination, "external");
+        if (scenario == "backup") File.WriteAllText(firstBackup, "external");
+
+        DesignerSaveJournal.CleanPublishedBackups(Path.GetDirectoryName(group.JournalPath)!);
+
+        var keepBackups = scenario is "destination" or "backup" or "interrupted" or "trailing record" or "incomplete marker";
+        Assert.Equal(keepBackups, File.Exists(group.JournalPath));
+        Assert.All(backups[..^1], backup => Assert.Equal(keepBackups, File.Exists(backup.BackupPath)));
+        Assert.False(File.Exists(firstBackup + ".retired"));
+        Assert.Equal(scenario == "destination" ? "external" : "published", File.ReadAllText(backups[0].Destination));
+        Assert.Equal("new image", File.ReadAllText(backups[^1].Destination));
+        if (scenario == "incomplete marker")
+        {
+            var interrupted = Assert.Single(DesignerSaveJournal.FindGroups(Path.GetDirectoryName(group.JournalPath)!));
+            Assert.False(interrupted.CanRestore);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    public void DesignerBackupRestoreChecksNewFilesBeforeChangingTheGroup(bool changed, bool alreadyRemoved, bool stageExists)
+    {
+        var (group, backups) = PrepareDesignerBackupGroup(includeCreatedFile: true);
+        var created = backups[^1].Destination;
+        if (alreadyRemoved)
+            File.Delete(created);
+        else if (changed)
+            File.WriteAllText(created, "independent edit");
+        if (stageExists)
+            File.WriteAllText(backups[^1].CreationStagePath!, "new image");
+
+        var conflict = changed || stageExists;
+        Assert.Equal(!conflict, DesignerSaveJournal.Restore(group));
+
+        foreach (var backup in backups[..^1])
+            Assert.Equal(conflict ? "published" : "original", File.ReadAllText(backup.Destination));
+        if (conflict)
+            Assert.Equal(changed ? "independent edit" : "new image", File.ReadAllText(created));
+        else
+            Assert.False(File.Exists(created));
+    }
+
+    [Fact]
+    public void InterruptedImageImportRegistersTheStageBeforeReplacingOtherFiles()
+    {
+        var (group, backups) = PrepareDesignerBackupGroup(includeCreatedFile: true);
+        var image = backups[^1];
+        File.Move(image.Destination, image.CreationStagePath!);
+        var recovery = Path.GetDirectoryName(group.JournalPath)!;
+        var project = WriteProject("Second.vbproj", "baseline");
+        var destination = PathIdentity.Canonical(Path.Combine(_root, "second.png"));
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(project, "baseline"u8.ToArray(), "updated"u8.ToArray()),
+            new(destination, null, "staged image"u8.ToArray())
+        ];
+
+        WinFormsResourcePublication.Publish(outputs, beforeReplace: _ =>
+        {
+            var registered = Directory.GetFiles(recovery, "*.designer-save.jsonl");
+            Assert.Equal(2, registered.Length);
+        }, recoveryDirectory: recovery);
+
+        Assert.True(DesignerSaveJournal.Restore(group));
+        Assert.False(File.Exists(image.CreationStagePath));
+        Assert.All(backups[..^1], backup => Assert.Equal("original", File.ReadAllText(backup.Destination)));
+    }
+
+    [Fact]
+    public void InterruptedImageRestorePreservesAnAlteredStageAndThePublishedFiles()
+    {
+        var (group, backups) = PrepareDesignerBackupGroup(includeCreatedFile: true);
+        var image = backups[^1];
+        File.Delete(image.Destination);
+        File.WriteAllText(image.CreationStagePath!, "independent edit");
+
+        Assert.False(DesignerSaveJournal.Restore(group));
+
+        Assert.Equal("independent edit", File.ReadAllText(image.CreationStagePath!));
+        Assert.All(backups[..^1], backup => Assert.Equal("published", File.ReadAllText(backup.Destination)));
+        Assert.True(File.Exists(group.JournalPath));
+    }
+
+    [Fact]
+    public void ExistingResourceStageIsRegisteredBeforeTheFirstReplacement()
+    {
+        var recovery = Path.Combine(_root, "recovery");
+        var destination = WriteProject("Only.resx", "original");
+        var output = new WinFormsResourcePublication.Output(destination, "original"u8.ToArray(), "prepared"u8.ToArray());
+
+        WinFormsResourcePublication.Publish([output], beforeReplace: _ =>
+        {
+            Assert.Single(Directory.GetFiles(recovery, "*.designer-save.jsonl"));
+            Assert.Single(Directory.GetFiles(_root, ".basalt-resource-*.stage"));
+        }, recoveryDirectory: recovery);
+
+        Assert.Equal("prepared", File.ReadAllText(destination));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecoveryRemovesOnlyAnUnchangedUnpublishedReplacementStage(bool altered)
+    {
+        var recovery = Path.Combine(_root, "recovery");
+        var path = PathIdentity.Canonical(WriteProject("Only.resx", "original"));
+        var artifactPrefix = Path.Combine(Path.GetDirectoryName(path)!, $".basalt-resource-{Guid.NewGuid():N}");
+        var stage = artifactPrefix + ".stage";
+        File.WriteAllText(stage, altered ? "external edit" : "prepared");
+        var journal = new DesignerSaveJournal(recovery);
+        journal.Record(new DesignerSaveJournal.Backup(path, artifactPrefix + ".bak",
+            DesignerSaveJournal.Digest("original"u8.ToArray()), DesignerSaveJournal.Digest("prepared"u8.ToArray()),
+            ReplacementStagePath: stage));
+        journal.Close(keep: true);
+
+        var group = Assert.Single(DesignerSaveJournal.FindGroups(recovery));
+        Assert.Equal(!altered, DesignerSaveJournal.Restore(group));
+
+        Assert.Equal("original", File.ReadAllText(path));
+        Assert.Equal(altered, File.Exists(stage));
+        Assert.Equal(altered, File.Exists(group.JournalPath));
+    }
+
+    [Fact]
+    public void RecoveryRejectsAnArtifactThatIsAlsoARecordedDestination()
+    {
+        var recovery = Path.Combine(_root, "recovery");
+        var original = PathIdentity.Canonical(WriteProject("Only.resx", "original"));
+        var artifactPrefix = Path.Combine(Path.GetDirectoryName(original)!, $".basalt-resource-{Guid.NewGuid():N}");
+        var stage = artifactPrefix + ".stage";
+        File.WriteAllText(stage, "prepared");
+        var originalDigest = DesignerSaveJournal.Digest("original"u8.ToArray());
+        var preparedDigest = DesignerSaveJournal.Digest("prepared"u8.ToArray());
+        var journal = new DesignerSaveJournal(recovery);
+        journal.Record(new DesignerSaveJournal.Backup(original, artifactPrefix + ".bak", originalDigest,
+            preparedDigest, ReplacementStagePath: stage));
+        journal.Record(new DesignerSaveJournal.Backup(stage,
+            Path.Combine(Path.GetDirectoryName(stage)!, $".basalt-resource-{Guid.NewGuid():N}.bak"),
+            preparedDigest, originalDigest));
+        journal.Close(keep: true);
+
+        var group = Assert.Single(DesignerSaveJournal.FindGroups(recovery));
+        Assert.False(DesignerSaveJournal.Restore(group));
+        Assert.Equal("prepared", File.ReadAllText(stage));
+    }
+
+    [Fact]
+    public void FailedRecoveryReinstatesAFileThatItAlreadyRemoved()
+    {
+        var image = WriteProject("logo.png", "new image");
+        var project = WriteProject("App.vbproj", "published project");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(image, File.ReadAllBytes(image), null),
+            new(project, File.ReadAllBytes(project), "original project"u8.ToArray())
+        ];
+
+        Assert.Throws<IOException>(() => WinFormsResourcePublication.Publish(outputs, beforeReplace: path =>
+        {
+            if (PathIdentity.Same(path, project))
+                File.WriteAllText(project, "independent edit");
+        }));
+
+        Assert.Equal("new image", File.ReadAllText(image));
+        Assert.Equal("independent edit", File.ReadAllText(project));
+        Assert.Empty(Directory.GetFiles(_root, ".basalt-resource-*"));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DesignerBackupRestoreRefusesTheWholeGroupWhenOneFileCannotBeVerified(bool changeBackup, bool removeBackup)
+    {
+        var (group, backups) = PrepareDesignerBackupGroup();
+        var last = backups[^1];
+        var conflictPath = changeBackup ? last.BackupPath! : last.Destination;
+        if (removeBackup)
+            File.Delete(conflictPath);
+        else
+            File.WriteAllText(conflictPath, "independent edit");
+
+        var current = Assert.Single(DesignerSaveJournal.FindGroups(Path.GetDirectoryName(group.JournalPath)!));
+        Assert.False(DesignerSaveJournal.Restore(current));
+
+        foreach (var backup in backups[..^1])
+            Assert.Equal("published", File.ReadAllText(backup.Destination));
+        if (!removeBackup) Assert.Equal("independent edit", File.ReadAllText(conflictPath));
+        Assert.True(File.Exists(group.JournalPath));
+    }
+
+    private (DesignerSaveJournal.Group Group, DesignerSaveJournal.Backup[] Backups) PrepareDesignerBackupGroup(
+        bool includeCreatedFile = false)
+    {
+        var recovery = Path.Combine(_root, "recovery");
+        var journal = new DesignerSaveJournal(recovery);
+        var names = new[] { "Resources.resx", "Resources.Designer.vb", "App.vbproj" };
+        var backups = new List<DesignerSaveJournal.Backup>();
+        foreach (var name in names)
+        {
+            var destination = WriteProject(name, "published");
+            var copy = WriteProject($".basalt-resource-{Guid.NewGuid():N}.bak", "original");
+            var backup = new DesignerSaveJournal.Backup(PathIdentity.Canonical(destination), PathIdentity.Canonical(copy),
+                DesignerSaveJournal.Digest("original"u8.ToArray()), DesignerSaveJournal.Digest("published"u8.ToArray()));
+            backups.Add(backup);
+            journal.Record(backup);
+        }
+        if (includeCreatedFile)
+        {
+            var image = PathIdentity.Canonical(WriteProject("logo.png", "new image"));
+            var stage = Path.Combine(Path.GetDirectoryName(image)!, $".basalt-resource-{Guid.NewGuid():N}.stage");
+            var created = new DesignerSaveJournal.Backup(image, null,
+                PublishedDigest: DesignerSaveJournal.Digest("new image"u8.ToArray()), CreationStagePath: stage);
+            backups.Add(created);
+            journal.Record(created);
+        }
+        journal.Close(keep: true);
+        return (Assert.Single(DesignerSaveJournal.FindGroups(recovery)), backups.ToArray());
+    }
+
+    [Fact]
+    public void PublicationRollsBackWhenALaterDestinationBecomesReadOnly()
+    {
+        var resources = WriteProject("Resources.resx", "original resource");
+        var designer = WriteProject("Resources.Designer.vb", "original designer");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(resources, File.ReadAllBytes(resources), "updated resource"u8.ToArray()),
+            new(designer, File.ReadAllBytes(designer), "updated designer"u8.ToArray())
+        ];
+
+        try
+        {
+            Assert.ThrowsAny<UnauthorizedAccessException>(() => WinFormsResourcePublication.Publish(outputs,
+                beforeReplace: destination =>
+                {
+                    if (PathIdentity.Same(destination, designer))
+                        File.SetAttributes(designer, FileAttributes.ReadOnly);
+                }));
+
+            Assert.Equal("original resource", File.ReadAllText(resources));
+            Assert.Equal("original designer", File.ReadAllText(designer));
+            Assert.True((File.GetAttributes(designer) & FileAttributes.ReadOnly) != 0);
+            Assert.Empty(Directory.GetFiles(_root, ".basalt-resource-*"));
+        }
+        finally
+        {
+            File.SetAttributes(designer, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public void StaleProjectStopsPublicationBeforeReplacingAnyOutput()
+    {
+        var resources = WriteProject("Resources.resx", "original resource");
+        var designer = WriteProject("Resources.Designer.vb", "original designer");
+        var project = WriteProject("App.vbproj", "independent project edit");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(resources, File.ReadAllBytes(resources), "updated resource"u8.ToArray()),
+            new(designer, File.ReadAllBytes(designer), "updated designer"u8.ToArray()),
+            new(project, "original project"u8.ToArray(), "updated project"u8.ToArray())
+        ];
+
+        var attempted = new List<string>();
+        Assert.Throws<IOException>(() => WinFormsResourcePublication.Publish(outputs, beforeReplace: attempted.Add));
+
+        Assert.Empty(attempted);
+        Assert.Equal("original resource", File.ReadAllText(resources));
+        Assert.Equal("original designer", File.ReadAllText(designer));
+        Assert.Equal("independent project edit", File.ReadAllText(project));
+        Assert.Empty(Directory.GetFiles(_root, ".basalt-resource-*"));
+    }
+
+    [Fact]
+    public async Task PublicationKeepsEarlierDestinationsLockedUntilProjectRollback()
+    {
+        var resources = WriteProject("Resources.resx", "original resource");
+        var designer = WriteProject("Resources.Designer.vb", "original designer");
+        var project = WriteProject("App.vbproj", "original project");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(resources, File.ReadAllBytes(resources), "updated resource"u8.ToArray()),
+            new(designer, File.ReadAllBytes(designer), "updated designer"u8.ToArray()),
+            new(project, File.ReadAllBytes(project), "updated project"u8.ToArray())
+        ];
+
+        using var writerStarted = new ManualResetEventSlim();
+        using var writerAcquiredLock = new ManualResetEventSlim();
+        Task? writer = null;
+        string? textSeenByWriter = null;
+        var started = false;
+        var enteredDuringPublication = false;
+        Assert.Throws<IOException>(() => WinFormsResourcePublication.Publish(outputs, beforeReplace: destination =>
+        {
+            if (!PathIdentity.Same(destination, project)) return;
+
+            writer = Task.Run(() =>
+            {
+                writerStarted.Set();
+                FilePublicationLock.Run(PathIdentity.Canonical(resources), () =>
+                {
+                    writerAcquiredLock.Set();
+                    textSeenByWriter = File.ReadAllText(resources);
+                    File.WriteAllText(resources, "independent edit");
+                });
+            });
+            started = writerStarted.Wait(TimeSpan.FromSeconds(5));
+            enteredDuringPublication = started && writerAcquiredLock.Wait(TimeSpan.FromMilliseconds(300));
+            throw new IOException("Project publication failed.");
+        }));
+
+        Assert.NotNull(writer);
+        await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(started);
+        Assert.False(enteredDuringPublication);
+        Assert.Equal("original resource", textSeenByWriter);
+        Assert.Equal("independent edit", File.ReadAllText(resources));
+        Assert.Equal("original designer", File.ReadAllText(designer));
+        Assert.Equal("original project", File.ReadAllText(project));
+        Assert.Empty(Directory.GetFiles(_root, ".basalt-resource-*"));
+    }
+
+    [Fact]
+    public void ReplacementStagesPrivatelyAndRetainsPermissionsChangedBeforePublication()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file modes require Unix.");
+            return;
+        }
+
+        var path = WriteProject("Resources.resx", "original resource");
+        const UnixFileMode privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        const UnixFileMode sharedMode = privateMode | UnixFileMode.GroupRead;
+        File.SetUnixFileMode(path, sharedMode);
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(path, File.ReadAllBytes(path), "updated resource"u8.ToArray())
+        ];
+
+        WinFormsResourcePublication.Publish(outputs, beforeReplace: _ =>
+        {
+            if (OperatingSystem.IsWindows()) return;
+
+            var stagedPath = Assert.Single(Directory.GetFiles(_root, ".basalt-resource-*.stage"));
+            Assert.Equal(privateMode, File.GetUnixFileMode(stagedPath));
+            File.SetUnixFileMode(path, privateMode);
+        });
+
+        Assert.Equal(privateMode, File.GetUnixFileMode(path));
+        Assert.Equal("updated resource", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void PublicationLeavesAnExternallyEditedResourceInPlace()
+    {
+        var resx = WriteProject("App/My Project/Resources.resx", "original resource");
+        var designer = Path.Combine(Path.GetDirectoryName(resx)!, "Resources.Designer.vb");
+        WinFormsResourcePublication.Output[] outputs =
+        [
+            new(designer, null, "generated designer"u8.ToArray()),
+            new(resx, File.ReadAllBytes(resx), "generated resource"u8.ToArray())
+        ];
+        var externalEdit = "external edit"u8.ToArray();
+        var rollbackPaths = new List<string>();
+
+        Assert.Throws<IOException>(() => WinFormsResourcePublication.Publish(outputs,
+            beforeReplace: destination => File.WriteAllBytes(destination, externalEdit),
+            beforeRollback: rollbackPaths.Add));
+
+        Assert.True(PathIdentity.Same(designer, Assert.Single(rollbackPaths)));
+        Assert.Equal(externalEdit, File.ReadAllBytes(resx));
+        Assert.False(File.Exists(designer));
+        Assert.Equal(resx, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(resx)!)));
+    }
+
+    [Fact]
+    public void DestinationFailureRestoresExistingFilesAndRemovesNewMetadata()
+    {
+        var project = WriteProject("App/App.vbproj", Vbproj());
+        var originalProject = File.ReadAllBytes(project);
+        var resx = WriteProject("App/My Project/Resources.resx", WinFormsResourceDocumentTemplate.Empty);
+        var originalResx = File.ReadAllBytes(resx);
+        var designer = WinFormsProjectResources.ResourcesDesignerVbPath(project);
+        var occupiedTarget = Path.Combine(Path.GetDirectoryName(project)!, "Resources", "logo.png");
+        Directory.CreateDirectory(occupiedTarget);
+
+        var error = Record.Exception(() => WinFormsProjectResources.Import(project, WritePng("logo.png"), isIcon: false));
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+
+        Assert.Equal(originalProject, File.ReadAllBytes(project));
+        Assert.Equal(originalResx, File.ReadAllBytes(resx));
+        Assert.False(File.Exists(designer));
+        Assert.Empty(Directory.GetFileSystemEntries(occupiedTarget));
+        Assert.Equal(resx, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(resx)!)));
+    }
+
+    [Fact]
+    public void ImportPreservesEncodingAndLineEndingsOfExistingVisualStudioFiles()
+    {
+        var originalProject = Vbproj("Contoso.App");
+        var project = WriteProject("App/App.vbproj", originalProject);
+        WinFormsProjectResources.Import(project, WritePng("first.png"), isIcon: false);
+        var resx = WinFormsProjectResources.ResourcesResxPath(project);
+        var designer = WinFormsProjectResources.ResourcesDesignerVbPath(project);
+        var files = new (string Path, string Text, Encoding Encoding)[]
+        {
+            (project, originalProject, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)),
+            (resx, File.ReadAllText(resx), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)),
+            (designer, File.ReadAllText(designer), Encoding.Unicode)
+        };
+        foreach (var file in files)
+            File.WriteAllText(file.Path, file.Text.ReplaceLineEndings("\r\n"), file.Encoding);
+
+        WinFormsProjectResources.Import(project, WritePng("second.png"), isIcon: false);
+
+        foreach (var file in files)
+        {
+            Assert.True(File.ReadAllBytes(file.Path).AsSpan().StartsWith(file.Encoding.Preamble), file.Path);
+            var text = File.ReadAllText(file.Path);
+            Assert.Equal(text.ReplaceLineEndings("\r\n"), text);
+        }
+        Assert.Contains("name=\"second\"", File.ReadAllText(resx), StringComparison.Ordinal);
+    }
 
     [Fact]
     public void ImportCreatesResourcesResxDesignerVbAndTheProjectItemsWhenNoneExistYet()

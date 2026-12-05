@@ -1379,8 +1379,10 @@ public sealed class VbComponentWriter
     {
         if (modifier is null)
         {
+            var eventArgs = (catalog_ as IComponentEventCatalog)?.FindEventArgumentType(eventName)
+                ?? EventArgsFor(eventName);
             var before = $"{Builder}.AddAttribute({sequence++}, \"{eventName}\", " +
-                $"Global.Microsoft.AspNetCore.Components.EventCallback.Factory.Create(Of {EventArgsFor(eventName)})(Me, ";
+                $"Global.Microsoft.AspNetCore.Components.EventCallback.Factory.Create(Of {eventArgs})(Me, ";
 
             WriteValueCall(builder, pad, before, ValueOf(tag, attribute, isCode: true), "))", mappings, filePath);
             return;

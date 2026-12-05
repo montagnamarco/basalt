@@ -113,6 +113,12 @@ public sealed class PropertyPanel : UserControl
     /// <summary>Whether the Events view is the one currently shown, for tests.</summary>
     internal bool ShowingEvents => _showingEvents;
 
+    internal void FocusPropertySearch()
+    {
+        ShowEvents(false);
+        _grid.FocusSearch();
+    }
+
     /// <summary>
     /// Switches between the properties grid and the events list. Sticky
     /// across selection changes, the way Visual Studio's own toggle is: the

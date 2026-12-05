@@ -167,6 +167,29 @@ public sealed class MakeExecutableTests : IDisposable
         Assert.DoesNotContain(Assert.Single(service.StartedArguments), a => a.Contains("DirectoryBuildPropsPath", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task PublishingUsesThePhysicalDirectoryOfALinkedProject()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a directory symlink can require additional privileges.");
+        var project = Write("Actual/Cli.vbproj", Project("<OutputType>Exe</OutputType>"));
+        var alias = Path.Combine(_root, "Linked");
+        Directory.CreateSymbolicLink(alias, Path.GetDirectoryName(project)!);
+        var linkedProject = Path.Combine(alias, Path.GetFileName(project));
+        var physicalProject = PathIdentity.Canonical(project);
+        var service = new PublishService
+        {
+            CreateStartInfo = (workingDirectory, _) =>
+            {
+                Assert.Equal(Path.GetDirectoryName(physicalProject), workingDirectory);
+                return Harmless();
+            }
+        };
+
+        await service.PublishAsync(new PublishRequest(linkedProject, [PublishTarget.Current()], Path.Combine(_root, "dist")));
+
+        Assert.Equal(physicalProject, Assert.Single(service.StartedArguments)[1]);
+    }
+
     // ---- cancelling --------------------------------------------------------
 
     [Fact]

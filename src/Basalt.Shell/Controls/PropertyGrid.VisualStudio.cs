@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -112,7 +113,8 @@ public sealed partial class PropertyGrid
 
     private static ToggleButton CreateVisualStudioToolbarButton(string name, string geometry, string tooltipKey)
     {
-        return new ToggleButton
+        var label = Localizer.Get(tooltipKey);
+        var button = new ToggleButton
         {
             Name = name,
             Content = VisualStudioIcon(geometry),
@@ -121,8 +123,10 @@ public sealed partial class PropertyGrid
             CornerRadius = new CornerRadius(0),
             BorderThickness = new Thickness(0),
             Padding = new Thickness(Spacing.Tight),
-            [ToolTip.TipProperty] = Localizer.Get(tooltipKey),
+            [ToolTip.TipProperty] = label,
         };
+        AutomationProperties.SetName(button, label);
+        return button;
     }
 
     private void InitializeVisualStudioGrid(Control standardLayout)

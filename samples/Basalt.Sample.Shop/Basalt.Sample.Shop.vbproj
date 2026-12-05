@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Basalt.Sample.Shop</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <OptionStrict>On</OptionStrict>
+    <BasaltProjectDir>$(MSBuildProjectDirectory)</BasaltProjectDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Basalt.Razor.Vb.AspNetCore/Basalt.Razor.Vb.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/Basalt.Razor.Vb.Generator/Basalt.Razor.Vb.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <CompilerVisibleProperty Include="BasaltProjectDir" />
+    <AdditionalFiles Include="Views/**/*.vbhtml" BasaltRelativePath="%(Identity)" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="BasaltRelativePath" />
+  </ItemGroup>
+</Project>

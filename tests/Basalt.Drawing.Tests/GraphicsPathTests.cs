@@ -282,6 +282,82 @@ public class GraphicsPathTests
             Assert.InRange(MathF.Sqrt((point.X - 50) * (point.X - 50) + (point.Y - 50) * (point.Y - 50)), 49.75f, 50.25f));
     }
 
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.125f)]
+    public void Flatten_subdivides_equally_for_positive_and_negative_tolerance(float flatness)
+    {
+        using var forward = new GraphicsPath();
+        forward.AddBezier(0.116f, 0.763f, 9.17f, 27.1f, 19.3f, -6.14f, 31.7f, 11.13f);
+        using var backward = (GraphicsPath)forward.Clone();
+
+        forward.Flatten(null, flatness);
+        backward.Flatten(null, -flatness);
+
+        // Windows keeps the subdivision count while the sign affects coordinate rounding.
+        Assert.Equal(forward.PointCount, backward.PointCount);
+        Assert.Equal(forward.PathTypes, backward.PathTypes);
+    }
+
+    [Theory]
+    [InlineData(0.25f, -2.25f, 0.1875f, 10.1875f, 4.8125f)]
+    [InlineData(-0.25f, -2.3125f, 0.125f, 10.125f, 4.75f)]
+    public void Flatten_quantizes_mixed_curves_and_lines_in_the_direction_of_the_tolerance(
+        float flatness, float firstX, float firstY, float lastX, float lastY)
+    {
+        using var path = new GraphicsPath();
+        var first = new PointF(-2.27f, 0.14f);
+        var join = new PointF(1.13f, -1.7f);
+        var end = new PointF(8.13f, 2.71f);
+        var last = new PointF(10.17f, 4.81f);
+        path.AddLine(first, join);
+        using var linesOnly = (GraphicsPath)path.Clone();
+        path.StartFigure();
+        path.AddBezier(join, new PointF(2.81f, -4.25f), new PointF(5.41f, 9.17f), end);
+        path.AddLine(end, last);
+
+        path.Flatten(null, flatness);
+        linesOnly.Flatten(null, flatness);
+
+        Assert.Equal([first, join], linesOnly.PathPoints);
+        Assert.Equal(new PointF(firstX, firstY), path.PathPoints[0]);
+        Assert.Equal(new PointF(lastX, lastY), path.PathPoints[^1]);
+        Assert.All(path.PathPoints, point =>
+        {
+            Assert.Equal(MathF.Truncate(point.X * 16), point.X * 16);
+            Assert.Equal(MathF.Truncate(point.Y * 16), point.Y * 16);
+        });
+    }
+
+    [Fact]
+    public void Flatten_keeps_an_endpoint_on_a_nonbinary_grid_line()
+    {
+        using var path = new GraphicsPath();
+        path.AddBezier(-2, 0, 0, 5, 4, 5, 8, 2);
+
+        path.Flatten(null, 0.2f);
+
+        Assert.Equal(-2f, path.PathPoints[0].X, precision: 5);
+        Assert.Equal(new PointF(8, 2), path.PathPoints[^1]);
+    }
+
+    [Fact]
+    public void Flatten_preserves_a_collinear_curve_that_reverses_direction()
+    {
+        using var path = new GraphicsPath();
+        path.AddBezier(0, 0, 10, 0, -10, 0, 2, 0);
+
+        path.Flatten(null, 0.25f);
+
+        var points = path.PathPoints;
+        Assert.Equal(new PointF(0, 0), points[0]);
+        Assert.Equal(new PointF(2, 0), points[^1]);
+        // Windows keeps both excursions outside the chord at this flatness.
+        Assert.InRange(points.Min(point => point.X), -2.1875f, -1.6875f);
+        Assert.InRange(points.Max(point => point.X), 2.625f, 3.125f);
+        Assert.All(points, point => Assert.Equal(0f, point.Y));
+    }
+
     [Fact]
     public void Widen_turns_a_line_into_the_area_the_pen_covers()
     {

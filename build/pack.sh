@@ -15,29 +15,22 @@
 #
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-out="$root/artifacts"
-projects=(
-  src/Basalt.Razor.Vb.Generator
-  src/Basalt.Razor.Vb.AspNetCore
-  src/Basalt.Razor.Vb.Hosting
-  templates
-  src/Basalt.Drawing
-  src/Basalt.WinForms
-)
+# NuGet needs the same physical path for the entry project and its project references.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+out="${BASALT_PACKAGE_ROOT:-$root/artifacts}"
+target=NuGet
 mode="${1:-}"
 if [[ "$mode" == "--winforms-only" ]]; then
-  projects=(src/Basalt.Drawing src/Basalt.WinForms)
+  target=WinForms
 fi
 
 echo "==> Packing into $out"
 # Preserve IDE archives and staging folders prepared by build/Packages.proj.
 mkdir -p "$out"
+out="$(cd "$out" && pwd -P)"
 rm -f "$out/SHA256SUMS"
 rm -f "$out"/*.nupkg "$out"/*.snupkg
-for project in "${projects[@]}"; do
-  dotnet pack "$root/$project" -c Release -o "$out" --nologo -v q
-done
+dotnet msbuild "$root/build/Packages.proj" "-t:$target" "-p:PackageRoot=$out" -nologo -v:q
 
 ls "$out"/*.nupkg | sed 's|.*/|    |'
 
@@ -50,6 +43,9 @@ fi
 # by version, with no reference to this repository's sources.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# An earlier package at the same version must not satisfy the consumer restore.
+export NUGET_PACKAGES="$work/packages"
+template_hive="$work/template-hive"
 
 # A project that has only Basalt.WinForms, as a user's would: a net10.0 VB
 # WinExe restored from the local feed. Built and not run, because starting a
@@ -120,14 +116,12 @@ cat > "$work/WinApp/nuget.config" <<EOF
     <add key="local" value="$out" />
     <add key="nuget" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="local"><package pattern="Basalt.*" /></packageSource>
+    <packageSource key="nuget"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
 </configuration>
 EOF
-
-# Cached copies of an earlier pack at the same version would be restored
-# instead of the ones just built.
-for id in basalt.winforms basalt.drawing; do
-  rm -rf "${NUGET_PACKAGES:-$HOME/.nuget/packages}/$id"
-done
 
 dotnet build "$work/WinApp" -c Release --nologo -v q
 echo "==> A WinForms project builds against Basalt.WinForms."
@@ -166,11 +160,10 @@ if [[ "$templates_found" -lt 5 ]]; then
 fi
 
 # Then really installed, because a correct layout can still fail to register.
-dotnet new uninstall Basalt.Templates >/dev/null 2>&1 || true
-dotnet new install "$template_package" >/dev/null
+dotnet new install "$template_package" --debug:custom-hive "$template_hive" >/dev/null
 
 echo "==> Verifying against a project that only has the packages"
-dotnet new mvc -lang VB -o "$work/Site" >/dev/null
+dotnet new mvc -lang VB -o "$work/Site" --no-update-check --debug:custom-hive "$template_hive" >/dev/null
 
 # Written before anything is built: MSBuild expands the props globs when the
 # project is evaluated, so a file created after the first build is invisible
@@ -188,14 +181,12 @@ cat > "$work/Site/nuget.config" <<EOF
     <add key="local" value="$out" />
     <add key="nuget" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="local"><package pattern="Basalt.*" /></packageSource>
+    <packageSource key="nuget"><package pattern="*" /></packageSource>
+  </packageSourceMapping>
 </configuration>
 EOF
-
-# Cached copies of a previous pack at the same version would be restored
-# instead of the ones just built, and the run would prove nothing.
-for id in basalt.razor.vb basalt.razor.vb.aspnetcore basalt.razor.vb.hosting; do
-  rm -rf "${NUGET_PACKAGES:-$HOME/.nuget/packages}/$id"
-done
 
 dotnet build "$work/Site" -c Release --nologo -v q
 

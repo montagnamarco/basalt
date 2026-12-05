@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using Basalt.Core.Localization;
 using Basalt.Designer;
 using FormsControl = System.Windows.Forms.Control;
 using Rectangle = System.Drawing.Rectangle;
@@ -55,6 +56,8 @@ public sealed partial class WinFormsDesignSurface : ContentControl
     public WinFormsDesignSurface()
     {
         Focusable = true;
+        DesignerSurfaceAccessibility.Initialize(this, StringKeys.DesignerWinFormsSurface);
+        SelectionChanged += UpdateAutomationSelection;
         Background = Brushes.Transparent;
         HorizontalContentAlignment = HorizontalAlignment.Left;
         VerticalContentAlignment = VerticalAlignment.Top;
@@ -236,12 +239,19 @@ public sealed partial class WinFormsDesignSurface : ContentControl
 
     public void RefreshForm()
     {
+        UpdateAutomationSelection(SelectedControl);
         UpdateSize();
         PositionInlineMenuEditor();
         PositionSmartTag();
         _canvas?.RequestFrame();
         _grid.InvalidateVisual();
         DrawSelection();
+    }
+
+    private void UpdateAutomationSelection(FormsControl? control)
+    {
+        var name = string.IsNullOrEmpty(control?.Name) ? control?.GetType().Name : control.Name;
+        DesignerSurfaceAccessibility.UpdateSelection(this, _selection.Count, name);
     }
 
     public void ApplyLayoutCommand(WinFormsLayoutCommand command)

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Basalt.Core.Platform;
@@ -18,7 +19,7 @@ namespace Basalt.Workspace;
 /// <item>the props file isolates <c>obj</c> and <c>bin</c> to <c>obj/basalt</c>
 /// and <c>bin/basalt</c> for every project outside the Basalt source tree;</item>
 /// <item>the retarget file maps any project that uses Windows Forms or targets a
-/// <c>-windows</c> framework to <c>net10.0</c>;</item>
+/// <c>-windows</c> framework to the supported portable .NET 10 or .NET 11 targets;</item>
 /// <item>the targets file references Basalt.Forms and drops the Windows-only
 /// System.Drawing.Common package, which would make System.Drawing ambiguous.</item>
 /// </list>
@@ -49,8 +50,13 @@ public static partial class WindowsDesktopProjectCompatibility
     /// disk: call it off the interface thread (see
     /// <see cref="WindowsDesktopCompatibilitySession"/>, which does).
     /// </summary>
-    public static WindowsDesktopRetargeting Resolve(string path) =>
-        Resolve(path, OperatingSystem.IsWindows(), BasaltSourceRoot.TryFind(), BasaltWinFormsPackages.TryFind());
+    public static WindowsDesktopRetargeting Resolve(string path)
+    {
+        var result = Resolve(path, OperatingSystem.IsWindows(), BasaltSourceRoot.TryFind(), BasaltWinFormsPackages.TryFind());
+        return result.SourcesMissing
+            ? result with { MissingPackageArchive = BasaltWinFormsPackages.MissingArchiveInPartialFeed() }
+            : result;
+    }
 
     internal static IReadOnlyDictionary<string, string> GetGlobalProperties(
         string path, bool isWindows, string? sourceRoot) =>
@@ -60,7 +66,8 @@ public static partial class WindowsDesktopProjectCompatibility
         Resolve(path, isWindows, sourceRoot, packages: null);
 
     internal static WindowsDesktopRetargeting Resolve(
-        string path, bool isWindows, string? sourceRoot, BasaltWinFormsPackages? packages)
+        string path, bool isWindows, string? sourceRoot, BasaltWinFormsPackages? packages,
+        string? compatibilityFilesDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(path)) return WindowsDesktopRetargeting.None;
 
@@ -74,26 +81,30 @@ public static partial class WindowsDesktopProjectCompatibility
 
         if (isWindows) return new WindowsDesktopRetargeting(properties, SourcesMissing: false);
 
-        var legacyProjects = FindLegacyWindowsFormsProjects(path);
-
-        var props = Path.Combine(FilesDirectory, "Basalt.WindowsDesktop.props");
-        var retarget = Path.Combine(FilesDirectory, "Basalt.WindowsDesktop.Retarget.targets");
-        var targets = Path.Combine(FilesDirectory, "Basalt.WindowsDesktop.targets");
-        if (!File.Exists(props) || !File.Exists(retarget) || !File.Exists(targets))
-            return new WindowsDesktopRetargeting(properties, SourcesMissing: false) { LegacyWindowsFormsProjects = legacyProjects };
-
-        // The sources win (development); the shipped packages are the way out
-        // for an installed IDE.
-        var reference = BasaltWinFormsReference.Resolve(sourceRoot, packages);
-        if (!reference.IsAvailable)
+        var declarations = FindWindowsProjectDeclarations(path);
+        var available = new WindowsDesktopRetargeting(properties, SourcesMissing: false)
         {
-            // Nothing to retarget onto, but the user still has to be told why
-            // the build will fail.
-            return new WindowsDesktopRetargeting(properties, NeedsRetargeting(path, sourceRoot: null)) { LegacyWindowsFormsProjects = legacyProjects };
-        }
-
+            LegacyWindowsFormsProjects = declarations.LegacyProjects,
+            ProjectsDeclaringComReferences = declarations.ComProjects,
+            ProjectsDeclaringWpf = declarations.WpfProjects,
+        };
+        var reference = BasaltWinFormsReference.Resolve(sourceRoot, packages);
+        var filesDirectory = compatibilityFilesDirectory ?? FilesDirectory;
+        var targets = Path.Combine(filesDirectory, "Basalt.WindowsDesktop.targets");
         if (!NeedsRetargeting(path, reference.SourceRoot))
-            return new WindowsDesktopRetargeting(properties, SourcesMissing: false) { LegacyWindowsFormsProjects = legacyProjects };
+            return WithNativeDiagnostics(available);
+
+        var props = Path.Combine(filesDirectory, "Basalt.WindowsDesktop.props");
+        var retarget = Path.Combine(filesDirectory, "Basalt.WindowsDesktop.Retarget.targets");
+        // The build imports these companion targets after the initial retargeting imports.
+        var requiredFiles = new[] { props, retarget, targets,
+            Path.Combine(filesDirectory, "Basalt.WindowsDesktop.Late.targets"),
+            Path.Combine(filesDirectory, "Basalt.WindowsDesktop.References.targets") };
+        var missingFile = requiredFiles.FirstOrDefault(file => !File.Exists(file));
+        if (missingFile is not null) return available with { MissingCompatibilityFile = missingFile };
+
+        if (!reference.IsAvailable)
+            return WithNativeDiagnostics(available with { SourcesMissing = true });
 
         properties["DirectoryBuildPropsPath"] = props;
         properties["BeforeMicrosoftNETSdkTargets"] = retarget;
@@ -106,34 +117,64 @@ public static partial class WindowsDesktopProjectCompatibility
         {
             // The targets file emits a PackageReference of this version.
             properties["BasaltWinFormsVersion"] = reference.Packages!.Version;
+            properties["BasaltWinFormsCacheKey"] = reference.Packages.CacheKey();
             properties["RestoreAdditionalProjectSources"] = reference.Packages.Source;
         }
-        return new WindowsDesktopRetargeting(properties, SourcesMissing: false) { LegacyWindowsFormsProjects = legacyProjects };
+        return available;
+
+        WindowsDesktopRetargeting WithNativeDiagnostics(WindowsDesktopRetargeting result)
+        {
+            if (!declarations.HasPotentialNativeRequirements) return result;
+            if (!File.Exists(targets)) return result with { MissingCompatibilityFile = targets };
+
+            properties["CustomAfterMicrosoftCommonTargets"] = targets;
+            properties["_BasaltStandaloneNativeDiagnostics"] = "true";
+            return result;
+        }
     }
 
     /// <summary>
-    /// Whether a project of the solution (or the project itself) references the
-    /// Basalt.WinForms package, judged on the project XML.
+    /// Whether a project in the build graph references the Basalt.WinForms
+    /// package, judged on the project XML.
     /// </summary>
     private static bool UsesWinFormsPackage(string path)
     {
-        foreach (var projectPath in ProjectsOf(path))
+        var visited = new HashSet<string>(PathComparison.Comparer);
+        return ProjectsOf(path).Any(project => UsesWinFormsPackage(project, visited));
+    }
+
+    private static bool UsesWinFormsPackage(string projectPath, HashSet<string> visited)
+    {
+        if (!projectPath.EndsWith("proj", StringComparison.OrdinalIgnoreCase)
+            || !visited.Add(projectPath) || !File.Exists(projectPath))
+            return false;
+
+        XDocument project;
+        try { project = XDocument.Load(projectPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
-            if (!projectPath.EndsWith("proj", StringComparison.OrdinalIgnoreCase) || !File.Exists(projectPath)) continue;
-            try
-            {
-                var references = XDocument.Load(projectPath).Descendants().Where(e => e.Name.LocalName == "PackageReference");
-                if (references.Any(e => string.Equals(
-                        (string?)e.Attribute("Include") ?? (string?)e.Attribute("Update"),
-                        BasaltWinFormsPackages.PackageId, StringComparison.OrdinalIgnoreCase)))
-                    return true;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
-            {
-                // Unreadable here, unreadable to the build, which says so itself.
-            }
+            return false;
         }
-        return false;
+
+        var root = project.Root;
+        if (root is null) return false;
+
+        return UsesPackageInProject(root)
+            || HasMatchingImports(projectPath, root, UsesPackageInProject, UsesPackageInProject);
+
+        // MSBuild resolves an item Include relative to its project even when an import declares it.
+        bool UsesPackageInProject(XElement projectContent) =>
+            HasWinFormsPackageReference(projectContent)
+            || ReferencedProjects(projectPath, projectContent).Any(reference => UsesWinFormsPackage(reference, visited));
+    }
+
+    private static bool HasWinFormsPackageReference(XElement root)
+    {
+        var references = root.Descendants()
+            .Where(element => element.Name.LocalName == "PackageReference");
+        return references.Any(reference => string.Equals(
+                (string?)reference.Attribute("Include") ?? (string?)reference.Attribute("Update"),
+                BasaltWinFormsPackages.PackageId, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -143,6 +184,44 @@ public static partial class WindowsDesktopProjectCompatibility
     /// </summary>
     public static IReadOnlyList<string> ToArguments(IReadOnlyDictionary<string, string> properties) =>
         [.. properties.Select(p => $"-p:{p.Key}={Escape(p.Value)}")];
+
+    /// <summary>Selects the portable framework of the build output for dotnet run.</summary>
+    public static async Task<IReadOnlyList<string>> WithBuiltFrameworkAsync(
+        IReadOnlyList<string> compatibilityArguments, string assemblyPath)
+    {
+        if (!compatibilityArguments.Any(argument =>
+            argument.StartsWith("-p:BeforeMicrosoftNETSdkTargets=", StringComparison.Ordinal)))
+            return compatibilityArguments;
+
+        var framework = await ReadBuiltFrameworkAsync(assemblyPath).ConfigureAwait(false)
+            ?? Path.GetFileName(Path.GetDirectoryName(assemblyPath));
+        if (framework is not ("net10.0" or "net11.0"))
+            return compatibilityArguments;
+
+        return [.. compatibilityArguments, "--framework", framework];
+    }
+
+    internal static async Task<string?> ReadBuiltFrameworkAsync(string assemblyPath)
+    {
+        try
+        {
+            var runtimeConfig = Path.ChangeExtension(assemblyPath, ".runtimeconfig.json");
+            var json = await File.ReadAllTextAsync(runtimeConfig).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("runtimeOptions", out var options)
+                && options.ValueKind == JsonValueKind.Object
+                && options.TryGetProperty("tfm", out var framework)
+                && framework.ValueKind == JsonValueKind.String)
+                return framework.GetString();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Older or incomplete build outputs may still name the TFM in their directory.
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// True when the solution or project at <paramref name="path"/> has a project
@@ -224,18 +303,43 @@ public static partial class WindowsDesktopProjectCompatibility
         var root = project.Root;
         if (root is null) return false;
 
-        if (HasWindowsDesktopSettings(root) || HasWindowsDesktopImports(projectPath, root)) return true;
+        return RequiresRetargeting(root)
+            || HasMatchingImports(projectPath, root, RequiresRetargeting, RequiresDesktopDiagnostics);
 
-        // A console project that uses a -windows library needs the retargeting
-        // too: the library is built as net10.0 and the references must agree.
+        // Even a portable startup project needs the hooks when a referenced project targets Windows.
+        bool RequiresRetargeting(XElement projectContent) =>
+            HasWindowsDesktopSettings(projectContent) || ReferencesWindowsDesktop(projectContent);
+
+        // Late WPF settings can be diagnosed at execution time, after framework evaluation.
+        bool RequiresDesktopDiagnostics(XElement projectContent) =>
+            projectContent.Descendants().Any(element =>
+                IsEnabledProperty(element, "UseWPF") || IsEnabledProperty(element, "UseWindowsForms"))
+            || ReferencesWindowsDesktop(projectContent);
+
+        bool ReferencesWindowsDesktop(XElement projectContent) =>
+            ReferencedProjects(projectPath, projectContent)
+                .Any(reference => IsWindowsDesktop(reference, sourceRoot, visited));
+    }
+
+    private static IEnumerable<string> ReferencedProjects(string projectPath, XElement root)
+    {
         var directory = Path.GetDirectoryName(projectPath)!;
         foreach (var reference in root.Descendants().Where(e => e.Name.LocalName == "ProjectReference"))
         {
             var include = (string?)reference.Attribute("Include");
-            if (string.IsNullOrEmpty(include) || include.Contains("$(", StringComparison.Ordinal)) continue;
-            if (IsWindowsDesktop(Resolve(directory, include), sourceRoot, visited)) return true;
+            if (string.IsNullOrWhiteSpace(include)) continue;
+
+            foreach (var item in include.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (item.Contains("$(", StringComparison.Ordinal)
+                    || item.Contains("@(", StringComparison.Ordinal)
+                    || item.Contains("%(", StringComparison.Ordinal)
+                    || item.IndexOfAny(['*', '?']) >= 0)
+                    continue;
+
+                yield return Resolve(directory, item);
+            }
         }
-        return false;
     }
 
     private static bool IsUnder(string path, string? root)
@@ -279,6 +383,18 @@ public sealed record WindowsDesktopRetargeting(
 
     /// <summary>Legacy Windows Forms projects requiring migration to SDK-style .NET.</summary>
     public IReadOnlyList<string> LegacyWindowsFormsProjects { get; init; } = [];
+
+    /// <summary>Projects with direct, unconditional COM declarations on a portable host.</summary>
+    public IReadOnlyList<string> ProjectsDeclaringComReferences { get; init; } = [];
+
+    /// <summary>Projects with direct, unconditional UseWPF settings on a portable host.</summary>
+    public IReadOnlyList<string> ProjectsDeclaringWpf { get; init; } = [];
+
+    /// <summary>The first missing retargeting file for a project that requires it.</summary>
+    public string? MissingCompatibilityFile { get; init; }
+
+    /// <summary>The missing archive when the WinForms package feed contains only one of the paired packages.</summary>
+    public string? MissingPackageArchive { get; init; }
 
     /// <summary>The properties as dotnet CLI arguments.</summary>
     public IReadOnlyList<string> Arguments => WindowsDesktopProjectCompatibility.ToArguments(Properties);

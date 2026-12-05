@@ -75,6 +75,10 @@ internal static class ComponentCatalogBuilder
 
         // Found again in the new compilation: symbols are per compilation.
         component = withDeclarations.GetTypeByMetadataName("Microsoft.AspNetCore.Components.IComponent")!;
+        var eventHandlerAttribute = withDeclarations.GetTypeByMetadataName("Microsoft.AspNetCore.Components.EventHandlerAttribute");
+        var webEventHandlers = withDeclarations.GetTypeByMetadataName("Microsoft.AspNetCore.Components.Web.EventHandlers");
+        var builtInEventArguments = ReadEventArgumentTypes(
+            webEventHandlers is null ? [] : [webEventHandlers], eventHandlerAttribute);
 
         foreach (var (declaration, tree, lookupAt, probes) in declared)
         {
@@ -86,10 +90,38 @@ internal static class ComponentCatalogBuilder
                 if (Answer(model, tree, probe) is { } arguments) inferred[probe.Key] = arguments;
             }
 
-            catalogs[declaration.Path] = new SemanticCatalog(model, lookupAt, component, inferred);
+            catalogs[declaration.Path] = new SemanticCatalog(
+                model, lookupAt, component, inferred, eventHandlerAttribute, builtInEventArguments);
         }
 
         return catalogs;
+    }
+
+    private static Dictionary<string, string?> ReadEventArgumentTypes(
+        IEnumerable<INamedTypeSymbol> declarations, INamedTypeSymbol? attributeType)
+    {
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (attributeType is null) return result;
+
+        foreach (var declaration in declarations)
+        {
+            foreach (var attribute in declaration.GetAttributes())
+            {
+                if (!SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType)
+                    || attribute.ConstructorArguments.Length < 2
+                    || attribute.ConstructorArguments[0].Value is not string eventName
+                    || attribute.ConstructorArguments[1].Value is not ITypeSymbol argumentType)
+                    continue;
+
+                var qualifiedName = argumentType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                if (!result.TryGetValue(eventName, out var previous))
+                    result[eventName] = qualifiedName;
+                else if (previous != qualifiedName)
+                    result[eventName] = null;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>A probe written into a declaration: where its call is, and what it answers.</summary>
@@ -189,11 +221,41 @@ internal static class ComponentCatalogBuilder
 
     /// <summary>Answers from one component's class, as its code would see names.</summary>
     private sealed class SemanticCatalog(
-        SemanticModel model, int position, INamedTypeSymbol component, IReadOnlyDictionary<string, IReadOnlyList<string>> inferred)
-        : IComponentCatalog, IComponentListing
+        SemanticModel model, int position, INamedTypeSymbol component,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> inferred, INamedTypeSymbol? eventHandlerAttribute,
+        IReadOnlyDictionary<string, string?> builtInEventArguments)
+        : IComponentCatalog, IComponentListing, IComponentEventCatalog
     {
         public IReadOnlyList<string>? InferTypeArguments(TypeInference request) =>
             inferred.TryGetValue(request.Key, out var arguments) ? arguments : null;
+
+        private IReadOnlyDictionary<string, string?>? _eventArgumentTypes;
+
+        public string? FindEventArgumentType(string eventName)
+        {
+            // A local VB name can shadow the framework declaration, but the
+            // browser still sends the payload for the registered native event.
+            if (builtInEventArguments.TryGetValue(eventName, out var nativeType)) return nativeType;
+
+            _eventArgumentTypes ??= ReadEventArgumentTypes(EventHandlerDeclarations(), eventHandlerAttribute);
+            return _eventArgumentTypes.TryGetValue(eventName, out var argumentType) ? argumentType : null;
+        }
+
+        private IEnumerable<INamedTypeSymbol> EventHandlerDeclarations()
+        {
+            var visible = model.LookupNamespacesAndTypes(position, name: "EventHandlers").OfType<INamedTypeSymbol>();
+
+            // Event registrations are combined by event name. A local
+            // EventHandlers class must not hide a different imported event.
+            var imported = model.GetImportScopes(position)
+                .SelectMany(scope => scope.Imports)
+                .Select(import => import.NamespaceOrType)
+                .OfType<INamespaceSymbol>()
+                .SelectMany(importedNamespace => importedNamespace.GetTypeMembers("EventHandlers"))
+                .Where(declaration => model.IsAccessible(position, declaration));
+
+            return visible.Concat(imported).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        }
 
         /// <summary>Every concrete component a tag here could name, without namespaces.</summary>
         public IReadOnlyList<string> ComponentNames() =>

@@ -20,6 +20,8 @@ public class TaskDialog : IWin32Window
     /// <summary>Closes the dialog as if its default cancellation had been triggered.</summary>
     public void Close() => _form.CloseDialog();
 
+    internal void ClickButton(TaskDialogButton button) => _form.ButtonClicked(button);
+
     public static TaskDialogButton ShowDialog(TaskDialogPage page, TaskDialogStartupLocation startupLocation = TaskDialogStartupLocation.CenterOwner) =>
         ShowDialogCore(null, page, startupLocation);
 
@@ -54,7 +56,7 @@ public class TaskDialog : IWin32Window
         try
         {
             page.RaiseCreated();
-            form.ShowDialog(owner);
+            if (form.ClickedButton is null) form.ShowDialog(owner);
         }
         finally
         {

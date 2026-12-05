@@ -7,9 +7,12 @@
       no business carrying a web framework to do it.
     -->
     <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(BasaltWebTestFramework)' != ''">$(BasaltWebTestFramework)</TargetFramework>
     <RootNamespace>Basalt.Web.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
     <OutputType>Library</OutputType>
+    <!-- The test library does not host dotnet watch browser tooling. -->
+    <EnableHotReloadInRuntimeConfigDevFile>false</EnableHotReloadInRuntimeConfigDevFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,6 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="SampleProjectDirectory" Value="$(MSBuildProjectDirectory)/../../samples/Basalt.Sample.Mvc" />
     <ProjectReference Include="..\..\samples\Basalt.Sample.Mvc\Basalt.Sample.Mvc.vbproj" />
   </ItemGroup>
 

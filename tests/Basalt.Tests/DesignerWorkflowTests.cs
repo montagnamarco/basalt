@@ -38,6 +38,25 @@ public sealed class DesignerWorkflowTests : IDisposable
         new("Pulsante", "Button", "Comuni", """<Button Content="Pulsante" />""");
 
     [AvaloniaFact]
+    public async Task SavingAnUnchangedDesignerTabPreservesTheOriginalMarkup()
+    {
+        var path = Path.Combine(_root, "Unchanged.axaml");
+        var markup = EmptyWindow.Replace("<StackPanel />", "<StackPanel/>");
+        await File.WriteAllTextAsync(path, markup);
+
+        var vm = new MainWindowViewModel();
+        await vm.OpenFileAsync(path, inDesigner: true);
+        var document = vm.OpenDocuments.Single();
+        Assert.NotNull(vm.DesignerSessionFor(document));
+
+        await vm.SaveDocumentWithStatusAsync(document);
+
+        Assert.Equal(markup, await File.ReadAllTextAsync(path));
+        Assert.Equal(markup, document.Text);
+        Assert.False(document.IsModified);
+    }
+
+    [AvaloniaFact]
     public async Task WritesWhatWasDrawnToDiskBeforeItIsBuilt()
     {
         // The compiler reads the disk, not the editors. A control drawn and
@@ -115,5 +134,31 @@ public sealed class DesignerWorkflowTests : IDisposable
         session.InsertFromToolbox(Button, session.Selection);
 
         Assert.Equal(2, XamlDocument.ControlChildren(stack).Count());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOutdatedDesignerCannotOverwriteMarkupEditedByHand(bool refreshDesigner)
+    {
+        var path = Path.Combine(_root, "Outdated.axaml");
+        await File.WriteAllTextAsync(path, EmptyWindow);
+
+        var vm = new MainWindowViewModel();
+        await vm.OpenFileAsync(path, inDesigner: true);
+        var document = vm.OpenDocuments.Single();
+        var outdatedSession = Assert.IsType<DesignerSession>(vm.DesignerSessionFor(document));
+        var editedMarkup = EmptyWindow.Replace("<StackPanel />", "<StackPanel><TextBox /></StackPanel>");
+        document.Text = editedMarkup;
+
+        if (refreshDesigner)
+            Assert.NotSame(outdatedSession, vm.DesignerSessionFor(document));
+
+        var outdatedPanel = XamlDocument.ControlChildren(outdatedSession.Document.Root).Single();
+        outdatedSession.InsertFromToolbox(Button, outdatedPanel);
+        await vm.SaveDocumentWithStatusAsync(document);
+
+        Assert.Equal(editedMarkup, document.Text);
+        Assert.Equal(editedMarkup, await File.ReadAllTextAsync(path));
     }
 }

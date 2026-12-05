@@ -326,7 +326,8 @@ public sealed class SolutionExplorerCommandTests
         var formPath = Path.Combine(root, "Form1.vb");
         var designerPath = Path.Combine(root, "Form1.Designer.vb");
         File.WriteAllText(formPath, "Public Class Form1\nEnd Class\n");
-        File.WriteAllText(designerPath, "Partial Class Form1\nEnd Class\n");
+        var designerEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+        File.WriteAllText(designerPath, "Partial Class Form1\nEnd Class\n", designerEncoding);
 
         using var host = new TestWindow(project);
         await host.SettleAsync(10);
@@ -347,6 +348,88 @@ public sealed class SolutionExplorerCommandTests
 
         Assert.Contains("Class Renamed", await File.ReadAllTextAsync(newPath));
         Assert.Contains("Class Renamed", await File.ReadAllTextAsync(newDesignerPath));
+        var designerBytes = await File.ReadAllBytesAsync(newDesignerPath);
+        Assert.True(designerBytes.AsSpan().StartsWith(designerEncoding.GetPreamble()));
+    }
+
+    [AvaloniaFact]
+    public async Task ExplorerClassRenameDoesNotWriteAnySourceIfACompanionIsReadOnly()
+    {
+        var root = Directory.CreateTempSubdirectory("basalt-explorer-readonly-rename-").FullName;
+        var project = WriteProject(root);
+        var form = Path.Combine(root, "Form1.vb");
+        var designer = Path.Combine(root, "Form1.Designer.vb");
+        const string formText = "Public Class Form1\nEnd Class\n";
+        const string designerText = "Partial Class Form1\nEnd Class\n";
+        File.WriteAllText(form, formText);
+        File.WriteAllText(designer, designerText);
+
+        using var host = new TestWindow(project);
+        await host.SettleAsync(10);
+        var model = (MainWindowViewModel)host.Window.DataContext!;
+        var node = model.Explorer.Roots.SelectMany(Descendants).Single(entry => entry.Path == form);
+        var task = InvokePrivateAsync(host.Window, "RenameInExplorerAsync", node);
+        var renamedForm = Path.Combine(root, "Renamed.vb");
+        var renamedDesigner = Path.Combine(root, "Renamed.Designer.vb");
+        string? readOnlyPath = null;
+        try
+        {
+            await DriveDialogAsync(host, task, dialog =>
+            {
+                SetTextBox(dialog, "Renamed.vb");
+                if (dialog is not RefactoringPreviewDialog || readOnlyPath is not null) return;
+
+                var preview = Assert.Single(dialog.GetVisualDescendants().OfType<ItemsControl>()
+                    .Select(control => control.ItemsSource)
+                    .OfType<IReadOnlyList<Basalt.Workspace.Refactoring.FileChangePreview>>());
+                Assert.Equal(2, preview.Count);
+                readOnlyPath = preview[^1].FilePath;
+                File.SetAttributes(readOnlyPath, FileAttributes.ReadOnly);
+            }, button => button.IsDefault);
+
+            Assert.NotNull(readOnlyPath);
+            Assert.Equal(formText, await File.ReadAllTextAsync(renamedForm));
+            Assert.Equal(designerText, await File.ReadAllTextAsync(renamedDesigner));
+        }
+        finally
+        {
+            if (readOnlyPath is not null)
+                File.SetAttributes(readOnlyPath, FileAttributes.Normal);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ExplorerClassRenameLeavesBothFilesAloneWhenThePreviewIsStale()
+    {
+        var root = Directory.CreateTempSubdirectory("basalt-explorer-stale-rename-").FullName;
+        var project = WriteProject(root);
+        var formPath = Path.Combine(root, "Form1.vb");
+        var designerPath = Path.Combine(root, "Form1.Designer.vb");
+        const string formText = "Public Class Form1\nEnd Class\n";
+        const string designerText = "Partial Class Form1\nEnd Class\n";
+        File.WriteAllText(formPath, formText);
+        File.WriteAllText(designerPath, designerText);
+
+        using var host = new TestWindow(project);
+        await host.SettleAsync(10);
+        var viewModel = (MainWindowViewModel)host.Window.DataContext!;
+        var node = viewModel.Explorer.Roots.SelectMany(Descendants).Single(entry => entry.Path == formPath);
+        var task = InvokePrivateAsync(host.Window, "RenameInExplorerAsync", node);
+
+        var renamedDesigner = Path.Combine(root, "Renamed.Designer.vb");
+        const string externalEdit = "' External change\n" + designerText;
+        var editedDuringPreview = false;
+        await DriveDialogAsync(host, task, dialog =>
+        {
+            SetTextBox(dialog, "Renamed.vb");
+            if (dialog is not RefactoringPreviewDialog || editedDuringPreview) return;
+            File.WriteAllText(renamedDesigner, externalEdit);
+            editedDuringPreview = true;
+        }, button => button.IsDefault);
+
+        Assert.True(editedDuringPreview);
+        Assert.Equal(formText, await File.ReadAllTextAsync(Path.Combine(root, "Renamed.vb")));
+        Assert.Equal(externalEdit, await File.ReadAllTextAsync(renamedDesigner));
     }
 
     /// <summary>
@@ -806,6 +889,36 @@ public sealed class SolutionExplorerCommandTests
             Assert.Equal(realDiskContent, await File.ReadAllTextAsync(newPath));
         }
 
+        [AvaloniaFact]
+        public async Task ChangingAFormExtensionKeepsItsUnmovedDesignerTab()
+        {
+            var root = Directory.CreateTempSubdirectory("basalt-explorer-rename-extension-").FullName;
+            var project = WriteProject(root);
+            var formPath = Path.Combine(root, "Program.vb");
+            var designerPath = Path.Combine(root, "Program.Designer.vb");
+            const string designerContent = "' Designer companion";
+            File.WriteAllText(designerPath, designerContent);
+
+            using var host = new TestWindow(project);
+            await host.SettleAsync(10);
+            var window = host.Window;
+            var vm = (MainWindowViewModel)window.DataContext!;
+            await vm.OpenFileAsync(formPath, inDesigner: false);
+            await vm.OpenFileAsync(designerPath, inDesigner: false);
+            var designerDocument = vm.OpenDocuments.Single(document => document.FilePath == designerPath);
+            var node = vm.Explorer.Roots.SelectMany(Descendants).Single(entry => entry.Path == formPath);
+
+            var task = InvokePrivateAsync(window, "RenameInExplorerAsync", node);
+            await DriveDialogAsync(host, task, dialog => SetTextBox(dialog, "Program.txt"), button => button.IsDefault);
+
+            var renamedPath = Path.Combine(root, "Program.txt");
+            Assert.False(File.Exists(formPath));
+            Assert.True(File.Exists(renamedPath));
+            Assert.Contains(vm.OpenDocuments, document => document.FilePath == renamedPath);
+            Assert.Equal(designerPath, designerDocument.FilePath);
+            Assert.Equal(designerContent, await File.ReadAllTextAsync(designerPath));
+        }
+
         /// <summary>
         /// Renaming on an SDK-style project, whose compile items an implicit
         /// glob finds with nothing written explicitly, must not touch the
@@ -908,6 +1021,14 @@ public sealed class SolutionExplorerCommandTests
             var innerPath = Path.Combine(subfolder, "Inner.vb");
             const string innerContent = "Module Inner\n    ' never opened in a tab\nEnd Module\n";
             File.WriteAllText(innerPath, innerContent);
+            var originalProject = File.ReadAllText(project).Replace("</Project>", """
+                  <ItemGroup>
+                    <Compile Remove="Sub/Inner.vb;Renamed/Inner.vb" />
+                    <Compile Include="Sub/Inner.vb" />
+                  </ItemGroup>
+                </Project>
+                """, StringComparison.Ordinal);
+            File.WriteAllText(project, originalProject);
 
             using var host = new TestWindow(project);
             await host.SettleAsync(10);
@@ -926,6 +1047,148 @@ public sealed class SolutionExplorerCommandTests
 
             var newInnerPath = Path.Combine(root, "Renamed", "Inner.vb");
             Assert.Equal(innerContent, await File.ReadAllTextAsync(newInnerPath));
+            Assert.Contains("<Compile Include=\"Renamed/Inner.vb\" />", await File.ReadAllTextAsync(project));
+            await WaitUntilAsync(host, () => Tracks(language, newInnerPath));
+        }
+
+        [AvaloniaTheory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task RenamingSharedSourcesRetargetsBothProjectsInTheSolution(bool renameFolder)
+        {
+            var root = Directory.CreateTempSubdirectory("basalt-explorer-shared-folder-").FullName;
+            var ownerDirectory = Directory.CreateDirectory(Path.Combine(root, "App")).FullName;
+            var consumerDirectory = Directory.CreateDirectory(Path.Combine(root, "Other")).FullName;
+            var folder = Directory.CreateDirectory(Path.Combine(ownerDirectory, "Forms")).FullName;
+            var source = Path.Combine(folder, "Shared.vb");
+            var owner = Path.Combine(ownerDirectory, "App.vbproj");
+            var consumer = Path.Combine(consumerDirectory, "Other.vbproj");
+            var solution = Path.Combine(root, "Shared.slnx");
+            File.WriteAllText(solution, """
+                <Solution><Project Path="App/App.vbproj"/><Project Path="Other/Other.vbproj"/></Solution>
+                """);
+            File.WriteAllText(owner, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+                  <ItemGroup><Compile Include="Forms/Shared.vb"/></ItemGroup>
+                </Project>
+                """);
+            File.WriteAllText(consumer, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                  <ItemGroup><Compile Include="../App/Forms/Shared.vb" Link="Linked/Shared.vb"/></ItemGroup>
+                </Project>
+                """);
+            File.WriteAllText(source, "Public Class SharedForm\nEnd Class\n");
+
+            using var host = new TestWindow(solution);
+            await host.SettleAsync(10);
+            var window = host.Window;
+            var vm = (MainWindowViewModel)window.DataContext!;
+            var language = LanguageServiceOf(vm);
+            await WaitUntilAsync(host, () => ProjectCount(source) == 2);
+            var sourceNode = vm.Explorer.Roots.SelectMany(Descendants)
+                .First(node => node.Path == (renameFolder ? folder : source) && node.CanRenameOrDelete);
+
+            var name = renameFolder ? "Screens" : "MainForm.vb";
+            var task = InvokePrivateAsync(window, "RenameInExplorerAsync", sourceNode);
+            await DriveDialogAsync(host, task, dialog => SetTextBox(dialog, name), button => button.IsDefault);
+
+            var relativePath = renameFolder ? "Screens/Shared.vb" : "Forms/MainForm.vb";
+            var destination = Path.GetFullPath(relativePath, ownerDirectory);
+            Assert.False(File.Exists(source));
+            Assert.True(File.Exists(destination));
+            Assert.Contains($"Include=\"{relativePath}\"", File.ReadAllText(owner));
+            Assert.Contains($"Include=\"../App/{relativePath}\" Link=\"Linked/Shared.vb\"", File.ReadAllText(consumer));
+            await WaitUntilAsync(host, () => ProjectCount(destination) == 2);
+            Assert.Equal(0, ProjectCount(source));
+
+            int ProjectCount(string path) => language.CurrentSolution?.Projects.Count(project =>
+                project.Documents.Any(document => document.FilePath == path)) ?? 0;
+        }
+
+        [AvaloniaFact]
+        public async Task RenamingAProjectContainerReloadsTheMovedProject()
+        {
+            var root = Directory.CreateTempSubdirectory("basalt-explorer-project-container-").FullName;
+            var container = Path.Combine(root, "Old");
+            var projectDirectory = Directory.CreateDirectory(Path.Combine(container, "App")).FullName;
+            var project = WriteProject(projectDirectory);
+            var source = Path.Combine(projectDirectory, "Program.vb");
+            var solution = Path.Combine(root, "App.slnx");
+            File.WriteAllText(solution, """<Solution><Project Path="Old/App/Audit.vbproj"/></Solution>""");
+            var projectBytes = File.ReadAllBytes(project);
+
+            using var host = new TestWindow(solution);
+            await host.SettleAsync(10);
+            var window = host.Window;
+            var vm = (MainWindowViewModel)window.DataContext!;
+            var language = LanguageServiceOf(vm);
+            await WaitUntilAsync(host, () => Tracks(language, source));
+            await vm.OpenFileAsync(source, inDesigner: false);
+            var document = vm.OpenDocuments.Single(entry => entry.FilePath == source);
+            var folderNode = vm.Explorer.Roots.SelectMany(Descendants)
+                .Single(node => node.Kind == NodeKind.Folder && node.Path == container);
+
+            var task = InvokePrivateAsync(window, "RenameInExplorerAsync", folderNode);
+            await DriveDialogAsync(host, task, dialog => SetTextBox(dialog, "New"), button => button.IsDefault);
+
+            var destination = Path.Combine(root, "New", "App");
+            var movedSource = Path.Combine(destination, "Program.vb");
+            var movedProject = Path.Combine(destination, "Audit.vbproj");
+            Assert.Equal(movedSource, document.FilePath);
+            Assert.Equal(projectBytes, File.ReadAllBytes(movedProject));
+            Assert.Equal("""<Solution><Project Path="New/App/Audit.vbproj"/></Solution>""", File.ReadAllText(solution));
+            Assert.Contains(vm.Explorer.Roots.SelectMany(Descendants), node => node.Path == movedProject);
+            await WaitUntilAsync(host, () => Tracks(language, movedSource));
+            Assert.False(Tracks(language, source));
+        }
+
+        [AvaloniaTheory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task RenamingAnExplicitSourceSynchronizesOnlyASavedProject(bool modifyProject)
+        {
+            var root = Directory.CreateTempSubdirectory("basalt-explorer-rename-dirty-project-").FullName;
+            var project = WriteProject(root);
+            var source = Path.Combine(root, "Program.vb");
+            var originalProject = File.ReadAllText(project).Replace("</Project>", """
+                  <ItemGroup><Compile Update="Program.vb" /></ItemGroup>
+                </Project>
+                """, StringComparison.Ordinal);
+            File.WriteAllText(project, originalProject);
+            var originalProjectBytes = File.ReadAllBytes(project);
+
+            using var host = new TestWindow(project);
+            await host.SettleAsync(10);
+            var window = host.Window;
+            var vm = (MainWindowViewModel)window.DataContext!;
+            await vm.OpenFileAsync(project, inDesigner: false);
+            var projectDocument = vm.OpenDocuments.Single(document => document.FilePath == project);
+            if (modifyProject)
+                projectDocument.Text += "\n<!-- Unsaved project edit -->";
+            var unsaved = projectDocument.Text;
+            Assert.Equal(modifyProject, projectDocument.IsModified);
+
+            var sourceNode = vm.Explorer.Roots.SelectMany(Descendants).Single(node => node.Path == source);
+            var task = InvokePrivateAsync(window, "RenameInExplorerAsync", sourceNode);
+            await DriveDialogAsync(host, task, dialog => SetTextBox(dialog, "Renamed.vb"), button => button.IsDefault);
+
+            if (!modifyProject)
+            {
+                Assert.False(File.Exists(source));
+                var savedProject = File.ReadAllText(project);
+                Assert.Contains("Update=\"Renamed.vb\"", savedProject);
+                Assert.Equal(savedProject, projectDocument.Text);
+                Assert.False(projectDocument.IsModified);
+                return;
+            }
+
+            Assert.True(File.Exists(source));
+            Assert.False(File.Exists(Path.Combine(root, "Renamed.vb")));
+            Assert.Equal(originalProjectBytes, File.ReadAllBytes(project));
+            Assert.True(projectDocument.IsModified);
+            Assert.Equal(unsaved, projectDocument.Text);
         }
 
         /// <summary>
@@ -1234,7 +1497,7 @@ public sealed class SolutionExplorerCommandTests
     {
         var w = host.Window;
 
-        for (var i = 0; i < 40 && !task.IsCompleted; i++)
+        for (var i = 0; i < 400 && !task.IsCompleted; i++)
         {
             await host.SettleAsync(1);
 
@@ -1247,7 +1510,7 @@ public sealed class SolutionExplorerCommandTests
             button?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
 
-        await task;
+        await task.WaitAsync(TimeSpan.FromSeconds(10));
         await host.SettleAsync(10);
     }
 

@@ -212,51 +212,34 @@ public partial class MainWindow
             return false;
         }
 
-        // A form's own .vb file carries its Designer.vb and .resx with it,
-        // the way Visual Studio renames all three together rather than
-        // leaving two of them behind under the old name — present only
-        // when the file actually has them on disk. A folder rename needs
-        // none of this: every file under it, companions included, already
-        // follows through IsAtOrUnder/Retarget below.
-        var companionOldPaths = isDirectory ? [] : ExplorerFileOperations.FormCompanions(oldPath);
-        var allOldPaths = companionOldPaths.Prepend(oldPath).ToArray();
-
-        // Read before the move: the tabs' own paths are only the real ones
-        // up to this point.
-        var openDocuments = ViewModel.OpenDocuments
-            .Where(d => isDirectory
-                ? IsAtOrUnder(d.FilePath, oldPath)
-                : allOldPaths.Contains(d.FilePath, PathComparer))
-            .ToList();
-
-        // Same read, for breakpoints: a breakpoint in a file that was never
-        // opened in this session is still on disk under the renamed path,
-        // and still belongs there after the move. Collected here, before the
-        // paths change, from every file under the renamed one rather than
-        // only the open tabs.
+        // Snapshot both sets before the move so breakpoints in closed files
+        // can follow the same filesystem result as open documents.
+        var openDocuments = ViewModel.OpenDocuments.ToList();
         var breakpointPaths = _debug.AllBreakpoints
             .Select(b => b.FilePath)
             .Distinct()
-            .Where(p => isDirectory
-                ? IsAtOrUnder(p, oldPath)
-                : allOldPaths.Contains(p, PathComparer))
             .ToList();
 
         string newPath;
-        var companionRetargets = new Dictionary<string, string>(PathComparer);
+        var fileRetargets = new Dictionary<string, string>(PathComparer);
+        var projectBuffers = new List<EditorDocumentViewModel>();
 
         try
         {
             if (isDirectory)
             {
-                newPath = ExplorerFileOperations.Relocate(oldPath, targetDirectory, name, isDirectory: true);
+                newPath = ExplorerFileOperations.RelocateProjectDirectory(
+                    oldPath, targetDirectory, name, ViewModel.Explorer.SolutionProjectPaths, CheckProjectBuffer,
+                    solutionPath: ViewModel.Explorer.LoadedPath);
             }
             else
             {
-                var moves = ExplorerFileOperations.RelocateFile(oldPath, targetDirectory, name);
+                var moves = ExplorerFileOperations.RelocateFile(oldPath, targetDirectory, name,
+                    updateProjectItems: true, projects: ViewModel.Explorer.SolutionProjectPaths,
+                    beforeProjectWrite: CheckProjectBuffer);
                 newPath = moves[0].NewPath;
-                ExplorerFileOperations.RewriteProjectItems(moves);
-                foreach (var (old, @new) in moves.Skip(1)) companionRetargets[old] = @new;
+                foreach (var (source, destination) in moves)
+                    fileRetargets[source] = destination;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -265,14 +248,31 @@ public partial class MainWindow
             return false;
         }
 
-        string Retarget(string oldItemPath) => isDirectory
-            ? ExplorerFileOperations.Retarget(oldItemPath, oldPath, newPath)
-            : string.Equals(oldItemPath, oldPath, PathComparison) ? newPath : companionRetargets[oldItemPath];
+        void CheckProjectBuffer(string projectPath)
+        {
+            foreach (var document in openDocuments)
+            {
+                if (!PathIdentity.Same(document.FilePath, projectPath)) continue;
+                if (document.IsModified)
+                    throw new IOException(Localizer.Get(StringKeys.ExplorerSaveProjectBeforeMoving, Path.GetFileName(projectPath)));
+
+                projectBuffers.Add(document);
+            }
+        }
+
+        string? Retarget(string oldItemPath)
+        {
+            if (!isDirectory) return fileRetargets.GetValueOrDefault(oldItemPath);
+            return IsAtOrUnder(oldItemPath, oldPath)
+                ? ExplorerFileOperations.Retarget(oldItemPath, oldPath, newPath)
+                : null;
+        }
 
         foreach (var document in openDocuments)
         {
             var documentOldPath = document.FilePath;
             var documentNewPath = Retarget(documentOldPath);
+            if (documentNewPath is null) continue;
 
             document.Retarget(documentNewPath);
             RetargetMarginFor(documentOldPath, documentNewPath);
@@ -280,7 +280,20 @@ public partial class MainWindow
 
         foreach (var breakpointPath in breakpointPaths)
         {
-            _debug.RetargetBreakpoints(breakpointPath, Retarget(breakpointPath));
+            if (Retarget(breakpointPath) is { } destination)
+                _debug.RetargetBreakpoints(breakpointPath, destination);
+        }
+
+        foreach (var document in projectBuffers)
+        {
+            try
+            {
+                document.RefreshCleanBuffer(File.ReadAllText(document.FilePath));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                ViewModel.WriteOutput(Localizer.Get(StringKeys.ExplorerOperationFailed, exception.Message));
+            }
         }
 
         // Reopens the Roslyn workspace from disk rather than asking
@@ -296,7 +309,7 @@ public partial class MainWindow
         // to be named like it (a "Program.vb" with "Module Program", say)
         // would ask far more often than Visual Studio's own WinForms rename
         // does.
-        if (isRename && !isDirectory && companionOldPaths.Count > 0) await OfferClassRenameAsync(currentName, newPath, name);
+        if (isRename && fileRetargets.Count > 1) await OfferClassRenameAsync(currentName, newPath, name);
 
         return true;
     }
@@ -421,7 +434,7 @@ public partial class MainWindow
     /// </summary>
     private async Task ChangeProjectMembershipAsync(string filePath, bool include)
     {
-        if (ExplorerFileOperations.ProjectContaining(filePath) is not { } project)
+        if (ViewModel.Explorer.FindProjectForFile(filePath) is not { } project)
         {
             ViewModel.WriteOutput(Localizer.Get(StringKeys.ExplorerNotInProject, Path.GetFileName(filePath)));
             return;
@@ -507,13 +520,58 @@ public partial class MainWindow
         await dialog.ShowDialog(this);
         if (!dialog.Accepted) return;
 
-        if (!await MainWindowViewModel.ApplyRefactoringAsync(preview))
+        await ApplyExplorerClassRenameAsync(preview);
+    }
+
+    private async Task ApplyExplorerClassRenameAsync(Basalt.Workspace.Refactoring.RefactoringPreview preview)
+    {
+        if (!preview.CanApply)
         {
-            ViewModel.WriteOutput(Localizer.Get(StringKeys.ExplorerOperationFailed, newClassName));
+            ViewModel.WriteOutput(Localizer.Get(StringKeys.ExplorerOperationFailed, preview.Problem ?? preview.Title));
             return;
         }
 
-        await ReloadOpenDocumentsAsync(preview.Changes.Select(c => c.FilePath));
+        try
+        {
+            var outputs = new List<WinFormsResourcePublication.Output>();
+            foreach (var change in preview.Changes)
+            {
+                var prepared = await VisualBasicSettingsOutput.PrepareTransformedAsync(
+                    change.FilePath, _ => change.NewText);
+                if (!string.Equals(prepared.OriginalText, change.OriginalText, StringComparison.Ordinal))
+                {
+                    ViewModel.WriteOutput(Localizer.Get(StringKeys.RenameChanged));
+                    return;
+                }
+
+                outputs.Add(new WinFormsResourcePublication.Output(
+                    prepared.CanonicalPath, prepared.Original, prepared.Updated));
+            }
+
+            var openDocuments = ViewModel.OpenDocuments
+                .SelectMany(document => preview.Changes
+                    .Where(change => PathIdentity.Same(document.FilePath, change.FilePath))
+                    .Select(change => (Document: document, Change: change)))
+                .ToArray();
+            if (openDocuments.Any(entry => entry.Document.IsModified))
+            {
+                ViewModel.WriteOutput(Localizer.Get(StringKeys.RenameChanged));
+                return;
+            }
+
+            await Task.Run(() => WinFormsResourcePublication.Publish(outputs));
+
+            foreach (var (document, change) in openDocuments)
+            {
+                if (ViewModel.OpenDocuments.Contains(document) && document.Text == change.OriginalText)
+                    document.RefreshCleanBuffer(change.NewText);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or System.Text.DecoderFallbackException or System.Text.EncoderFallbackException)
+        {
+            ViewModel.WriteOutput(Localizer.Get(StringKeys.ExplorerOperationFailed, exception.Message));
+        }
     }
 
     /// <summary>
@@ -668,7 +726,7 @@ public partial class MainWindow
     /// than the generic confirmation's "Discard" — wrong verb for a file or
     /// folder that was never a pending change.
     /// </summary>
-    private async Task<bool> ConfirmDeleteAsync(string title, string message)
+    private async Task<bool> ConfirmDeleteAsync(string title, string message, Window? owner = null)
     {
         var answered = false;
 
@@ -676,11 +734,12 @@ public partial class MainWindow
         {
             Content = Localizer.Get(StringKeys.ExplorerDeleteConfirm),
             Classes = { "primary" },
-            IsDefault = true
+            IsDefault = owner is null
         };
         var no = new Button
         {
             Content = Localizer.Get(StringKeys.ButtonCancel),
+            IsDefault = owner is not null,
             IsCancel = true
         };
 
@@ -708,7 +767,7 @@ public partial class MainWindow
             }
         };
 
-        await dialog.ShowDialog(this);
+        await dialog.ShowDialog(owner ?? this);
 
         return answered;
     }
@@ -721,6 +780,8 @@ public partial class MainWindow
     /// </summary>
     private string? DirectoryFor(SolutionTreeNode? node)
     {
+        if (node?.IsLinked == true) return null;
+
         if (node is null)
             return ViewModel.SolutionPath is { Length: > 0 } solution
                 ? Path.GetDirectoryName(Path.GetFullPath(solution))

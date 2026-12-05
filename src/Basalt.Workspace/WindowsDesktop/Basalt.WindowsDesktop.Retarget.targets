@@ -8,16 +8,24 @@
     of a multi-targeted project, which then restores net48 against Basalt.Forms.
   -->
   <PropertyGroup Condition="'$(_BasaltOutsideSourceRoot)' == 'true'">
-    <_BasaltWindowsDesktop Condition="'$(UseWindowsForms)' == 'true'">true</_BasaltWindowsDesktop>
+    <CustomAfterDirectoryBuildTargets>$(CustomAfterDirectoryBuildTargets);$([MSBuild]::Escape('$(MSBuildThisFileDirectory)Basalt.WindowsDesktop.Late.targets'))</CustomAfterDirectoryBuildTargets>
+    <_BasaltWindowsDesktop Condition="'$(UseWindowsForms)' == 'true' or '$(UseWPF)' == 'true'">true</_BasaltWindowsDesktop>
     <_BasaltWindowsDesktop Condition="'$(_BasaltWindowsDesktop)' == '' and $(TargetFramework.IndexOf('-windows', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0">true</_BasaltWindowsDesktop>
     <_BasaltWindowsDesktop Condition="'$(_BasaltWindowsDesktop)' == '' and $(TargetFrameworks.IndexOf('-windows', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0">true</_BasaltWindowsDesktop>
   </PropertyGroup>
 
-  <!-- Any netN.M-windows[version] framework becomes plain net10.0, which Basalt.Forms targets. -->
+  <!-- Preserve both supported targets when declared so project references can
+       resolve to the compatible runtime. Legacy targets use the .NET 10 baseline. -->
   <PropertyGroup Condition="'$(_BasaltWindowsDesktop)' == 'true'">
-    <TargetFramework>net10.0</TargetFramework>
+    <_BasaltPortableTargetFramework>net10.0</_BasaltPortableTargetFramework>
+    <_BasaltPortableTargetFramework Condition="'$(TargetFrameworks)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(TargetFramework)', '(?i)^net11[.]0(-windows[0-9.]*)?$'))">net11.0</_BasaltPortableTargetFramework>
+    <_BasaltPortableTargetFramework Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(TargetFrameworks)', '(?i)(^|;)\s*net11[.]0(-windows[0-9.]*)?\s*(;|$)'))">net11.0</_BasaltPortableTargetFramework>
+    <_BasaltPortableMultiTarget Condition="'$(TargetFramework)' == '' and '$(_BasaltPortableTargetFramework)' == 'net11.0' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(TargetFrameworks)', '(?i)(^|;)\s*net10[.]0(-windows[0-9.]*)?\s*(;|$)'))">true</_BasaltPortableMultiTarget>
+    <TargetFramework Condition="'$(_BasaltPortableMultiTarget)' != 'true'">$(_BasaltPortableTargetFramework)</TargetFramework>
     <TargetFrameworks></TargetFrameworks>
+    <TargetFrameworks Condition="'$(_BasaltPortableMultiTarget)' == 'true'">net10.0;net11.0</TargetFrameworks>
     <UseWindowsForms>false</UseWindowsForms>
+    <_BasaltRequiresWpf Condition="'$(UseWPF)' == 'true'">true</_BasaltRequiresWpf>
     <UseWPF>false</UseWPF>
     <!-- Basalt.Forms brings Avalonia's build targets along. A project with an
          ApplicationIcon then has an "Avalonia resource" and Avalonia post-processes

@@ -67,6 +67,9 @@ public sealed partial class SolutionTreeNode : ObservableObject
     /// default globs do not reach). Shown only under Show All Files, greyed.
     /// </summary>
     public bool IsOutOfProject { get; internal set; }
+    public bool IsLinked { get; internal set; }
+    internal string? OwningProjectPath { get; init; }
+    internal string? LinkedProjectFilePath { get; init; }
 
     public SourceLanguage Language => SourceLanguageExtensions.FromPath(Path);
 
@@ -92,7 +95,7 @@ public sealed partial class SolutionTreeNode : ObservableObject
     /// deleting that file out from under the open session leaves
     /// <c>ReloadAsync</c> reopening a path that no longer exists.
     /// </summary>
-    public bool CanRenameOrDelete => Kind is not (NodeKind.Solution or NodeKind.Project);
+    public bool CanRenameOrDelete => !IsLinked && Kind is not (NodeKind.Solution or NodeKind.Project);
 
     public string Icon => Kind switch
     {

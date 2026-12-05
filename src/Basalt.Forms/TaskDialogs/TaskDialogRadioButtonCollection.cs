@@ -5,7 +5,20 @@ namespace System.Windows.Forms;
 /// <summary>The radio buttons offered by a <see cref="TaskDialogPage"/>; checking one unchecks the others.</summary>
 public class TaskDialogRadioButtonCollection : Collection<TaskDialogRadioButton>
 {
-    internal TaskDialogPage? OwnerPage { get; set; }
+    private TaskDialogPage? _ownerPage;
+
+    internal TaskDialogPage? OwnerPage
+    {
+        get => _ownerPage;
+        set
+        {
+            if (ReferenceEquals(_ownerPage, value)) return;
+
+            _ownerPage = value;
+            foreach (var radioButton in this)
+                radioButton.OwnerPage = value;
+        }
+    }
 
     public TaskDialogRadioButtonCollection()
     {

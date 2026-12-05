@@ -163,6 +163,9 @@ public partial class MainWindow
             }
             await ReleaseDatabasesAsync();
 
+            await Task.WhenAll(dirty.Select(document =>
+                document.RecoveryCheckpoint?.CloseAsync() ?? Task.CompletedTask));
+
             _quitConfirmed = true;
             Close();
         }
@@ -259,7 +262,7 @@ public partial class MainWindow
                     // away silently or crashing the window's own Closing
                     // handler (that one has nowhere to propagate an
                     // exception to: it is async void).
-                    await ReportSaveFailureAsync(document, ex).ConfigureAwait(true);
+                    await ReportSaveFailureAsync(document, ex, offerCopy: true).ConfigureAwait(true);
                     return false;
                 }
             }
@@ -295,7 +298,7 @@ public partial class MainWindow
     /// full message, and — unlike the close or quit that asked for the
     /// save — nothing here proceeds.
     /// </summary>
-    private async Task ReportSaveFailureAsync(EditorDocumentViewModel document, Exception ex)
+    private async Task ReportSaveFailureAsync(EditorDocumentViewModel document, Exception ex, bool offerCopy = false)
     {
         var message = Localizer.Get(StringKeys.SaveChangesSaveFailedMessage, document.FileName, ex.Message);
 
@@ -322,16 +325,25 @@ public partial class MainWindow
 
         var body = new StackPanel { Margin = new Thickness(20), Spacing = 16 };
         body.Children.Add(new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        body.Children.Add(new StackPanel
+        var actions = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
             Spacing = 8,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-            Children = { ok }
-        });
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right
+        };
+        if (offerCopy)
+        {
+            var copy = new Button { Content = Localizer.Get(StringKeys.MenuFileSaveCopy) };
+            copy.Click += (_, _) => dialog.Close(true);
+            actions.Children.Add(copy);
+        }
+
+        actions.Children.Add(ok);
+        body.Children.Add(actions);
         dialog.Content = body;
 
-        await dialog.ShowDialog(this).ConfigureAwait(true);
+        if (await dialog.ShowDialog<bool>(this).ConfigureAwait(true))
+            await SaveDocumentCopyAsync(document).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -346,7 +358,7 @@ public partial class MainWindow
         if (!ReferenceEquals(ViewModel.ActiveDocument, document))
             ViewModel.ActivateFromTabSelection(document);
 
-        await ViewModel.SaveCommand.ExecuteAsync(null);
+        await ViewModel.SaveDocumentWithStatusAsync(document);
     }
 
     /// <summary>

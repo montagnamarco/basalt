@@ -169,6 +169,28 @@ public sealed class HotReloadSessionTests : IDisposable
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task AUnixSessionRemovesItsSocketWhenDisposed()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows named pipes are not socket files.");
+        var runtime = HotReloadTestSupport.FindRuntime();
+        Assert.SkipWhen(runtime is null, "No .NET 10 runtime was found.");
+
+        var compilation = CompileBuiltProgram(Program("Return 1"));
+        var dll = HotReloadTestSupport.Build(compilation, Path.Combine(_root, "app"));
+        string socketPath;
+        await using (var session = await HotReloadSession.PrepareAsync(dll, runtime!, CancellationToken.None))
+        {
+            socketPath = session.Environment[HotReloadAgent.PipeVariable];
+            Assert.True(Path.IsPathFullyQualified(socketPath));
+            Assert.Single(Directory.EnumerateFileSystemEntries(
+                Path.GetDirectoryName(socketPath)!, Path.GetFileName(socketPath)));
+        }
+
+        Assert.Empty(Directory.EnumerateFileSystemEntries(
+            Path.GetDirectoryName(socketPath)!, Path.GetFileName(socketPath)));
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task ASessionAskedToApplyBeforeItWasInitializedIsDisabled()
     {
         var runtime = HotReloadTestSupport.FindRuntime();

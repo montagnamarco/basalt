@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Drawing;
+using System.Windows.Forms.Internal.Rendering;
 using System.Windows.Forms.Internal.Skins;
 using SkiaSharp;
 
@@ -140,7 +141,7 @@ public partial class Control
 
         if (backColor.A > 0)
         {
-            using var brush = new SolidBrush(backColor);
+            using var brush = new SolidBrush(ClassicControlPalette.Resolve(backColor));
             pevent.Graphics.FillRectangle(brush, ClientRectangle);
         }
 

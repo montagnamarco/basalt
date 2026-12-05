@@ -281,7 +281,7 @@ and dependencies the application uses; the limits are in
 1. Copy the complete source folder, including the solution/project files,
    `.vb`, `.Designer.vb`, `.resx` and `My Project` files. An existing Windows
    executable alone is not a portable source project.
-2. Install the .NET 10 SDK and open the `.sln`, `.slnx` or `.vbproj` in Basalt.
+2. Install the SDK for the portable target and open the `.sln`, `.slnx` or `.vbproj` in Basalt.
    Choose the startup project and build, then run without debugging. Debugging
    additionally requires netcoredbg.
 3. Keep the original `net*-windows`, `UseWindowsForms`, namespaces and designer
@@ -289,12 +289,18 @@ and dependencies the application uses; the limits are in
    WinForms implementation on macOS/Linux. It writes separate `bin/basalt`
    and `obj/basalt` output, preserving the original Windows target.
 
+Portable mode builds a declared .NET 11 target as `net11.0` and requires the
+.NET 11 SDK. If a project declares both .NET 10 and .NET 11, portable mode
+exposes both so project references can choose a compatible target. Older Windows
+targets use the `net10.0` baseline.
+
 The source checkout supplies the runtime projects; a portable IDE distribution
 must retain its `WindowsDesktop` and `WinFormsPackages` directories. The
-adaptation is supplied by Basalt: a bare `dotnet run` in the original Windows
-project does not receive it. For an independent project outside the IDE, use
-plain `net10.0`, remove `UseWindowsForms`, and reference `Basalt.WinForms` from
-the local package source described in Part II; packages are not on nuget.org.
+Output panel names a missing compatibility file when it is needed to adapt a
+Windows Forms build. For an independent project outside the IDE, use
+`net10.0` or `net11.0`, remove `UseWindowsForms`, and reference
+`Basalt.WinForms` from the local package source described in Part II.
+Use a dual-target feed for the native `net11.0` assemblies.
 
 Old non-SDK .NET Framework projects need migration to an SDK-style modern
 .NET project first. Basalt reports this requirement when opening and building
@@ -763,6 +769,10 @@ cd MySite && dotnet run
 That is the whole thing. `Views/Home/Index.vbhtml` is a real Razor view, it
 compiles at build time, and it is served by stock ASP.NET Core MVC.
 
+For a complete application, see [THREAD, the VB.NET MVC shop](samples/Basalt.Sample.Shop/README.md):
+a T-shirt catalog with sizes and colours, local photos, registration, login,
+a cart and cash-on-delivery checkout backed by SQLite.
+
 > **Not on nuget.org yet.** All four packages build and are verified end to end
 > — `build/pack.sh` installs the templates, creates a project through
 > `dotnet new`, and checks the views really became classes (see
@@ -988,6 +998,9 @@ Forms get their antiforgery token, `asp-for` its `data-val-*` attributes and
 `[Display]` label, `select asp-items`, `asp-route-*`, `<partial>`,
 `<environment>` and the rest all work. `@removeTagHelper`, `@tagHelperPrefix` and
 `<!element>` opt-out work as in C#.
+
+`HtmlTargetElement` supports attribute value selectors such as `[type=text]`,
+`[class^=nav-]`, and `[href$='.pdf']` for literal values.
 
 Without `@addTagHelper` the older compile-time rewriting of `asp-controller`,
 `asp-action`, `asp-page` and `asp-for` still applies, so existing views keep
@@ -1382,6 +1395,10 @@ Installed once per machine, not referenced by a project. Then, from anywhere:
 These are the same short names the C# templates use, so `-lang VB` selects the
 Visual Basic one exactly the way `-lang F#` selects F#.
 
+The templates default to .NET 10. With the .NET 11 SDK, pass
+`--Framework net11.0` to target .NET 11. For example,
+`dotnet new blazor -lang VB --Framework net11.0` creates a .NET 11 Blazor app.
+
 **A caveat about Rider's New Solution dialog.** Rider reads web templates from
 its own bundled .NET SDK rather than from the user template cache, so VB will
 not appear in the web section there no matter what the template declares. This
@@ -1531,9 +1548,7 @@ shows something else.
 
 - **Rider's New Solution dialog** does not offer VB for web projects
   ([above](#project-templates)). Use `dotnet new`.
-- **Tag helpers**: `<vc:name>` view component tags are not generated yet, and
-  attribute values are matched by name only (a `[type=text]` selector in
-  `[HtmlTargetElement]` is treated as "has a type attribute").
+- **Tag helpers**: `<vc:name>` view component tags are not generated yet.
 - **The Visual Studio, VS Code and Rider extensions** have not been run end to
   end inside their editors yet (see `extensions/README.md`).
 - **`.vbpage` pages** are under active development: the newest part of the

@@ -61,6 +61,45 @@ public sealed class DesignerSavingTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task UndoRestoresTheOriginalMarkupAndClearsTheModifiedFlag()
+    {
+        using var window = new TestWindow();
+        var model = (MainWindowViewModel)window.Window.DataContext!;
+        var path = WriteWindow();
+        const string original = "<Window xmlns='https://github.com/avaloniaui'>\r\n\t<Canvas/>\r\n</Window>\r\n";
+        await File.WriteAllTextAsync(path, original);
+        await model.OpenFileAsync(path, inDesigner: true);
+        var document = Assert.Single(model.OpenDocuments);
+        var session = Assert.IsType<Basalt.Designer.DesignerSession>(model.DesignerSessionFor(document));
+
+        session.Undo();
+        session.Redo();
+        Assert.False(document.IsModified);
+
+        session.InsertFromToolbox(Button());
+        Assert.True(document.IsModified);
+
+        session.Undo();
+        Assert.Equal(original, document.Text);
+        Assert.False(document.IsModified);
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+
+        session.Redo();
+        Assert.True(document.IsModified);
+        Assert.Contains("<Button", document.Text, StringComparison.Ordinal);
+
+        await document.SaveAsync();
+        var savedMarkup = document.Text;
+        session.Undo();
+        Assert.Equal(original, document.Text);
+        Assert.True(document.IsModified);
+
+        session.Redo();
+        Assert.Equal(savedMarkup, document.Text);
+        Assert.False(document.IsModified);
+    }
+
+    [AvaloniaFact]
     public async Task WhatWasDrawnIsWhatGetsSaved()
     {
         using var window = new TestWindow();

@@ -5,8 +5,21 @@ namespace System.Windows.Forms;
 /// <summary>The buttons offered by a <see cref="TaskDialogPage"/>, in the order they are shown.</summary>
 public class TaskDialogButtonCollection : Collection<TaskDialogButton>
 {
-    /// <summary>The page this collection belongs to; set once, by that page's constructor or Buttons setter.</summary>
-    internal TaskDialogPage? OwnerPage { get; set; }
+    private TaskDialogPage? _ownerPage;
+
+    /// <summary>The page this collection belongs to, including buttons added before assignment.</summary>
+    internal TaskDialogPage? OwnerPage
+    {
+        get => _ownerPage;
+        set
+        {
+            if (ReferenceEquals(_ownerPage, value)) return;
+
+            _ownerPage = value;
+            foreach (var button in this)
+                button.OwnerPage = value;
+        }
+    }
 
     public TaskDialogButtonCollection()
     {

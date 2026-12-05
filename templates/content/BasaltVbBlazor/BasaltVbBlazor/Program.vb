@@ -26,13 +26,15 @@ Public Module Program
 
         Dim app = builder.Build()
 
-        If app.Environment.IsDevelopment() Then
-'#if (UseWebAssembly)
-            app.UseWebAssemblyDebugging()
-'#endif
-        Else
+        If Not app.Environment.IsDevelopment() Then
             app.UseExceptionHandler("/Error", createScopeForErrors:=True)
             app.UseHsts()
+'#if (UseWebAssembly)
+#If Not NET11_0_OR_GREATER Then
+        Else
+            app.UseWebAssemblyDebugging()
+#End If
+'#endif
         End If
 
         app.UseHttpsRedirection()

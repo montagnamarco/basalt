@@ -8,9 +8,12 @@
       page that renders is not yet a page that answers a click.
     -->
     <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(BasaltWebTestFramework)' != ''">$(BasaltWebTestFramework)</TargetFramework>
     <RootNamespace>Basalt.E2E.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
     <OutputType>Library</OutputType>
+    <!-- The test library does not host dotnet watch browser tooling. -->
+    <EnableHotReloadInRuntimeConfigDevFile>false</EnableHotReloadInRuntimeConfigDevFile>
   </PropertyGroup>
 
   <ItemGroup>

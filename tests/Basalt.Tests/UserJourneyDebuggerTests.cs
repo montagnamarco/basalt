@@ -84,14 +84,14 @@ public sealed class UserJourneyDebuggerTests : IDisposable
 
     private string ProgramPath => Path.Combine(_root, "Program.vb");
 
-    private string WriteProject()
+    private string WriteProject(string framework = "net10.0")
     {
         var projectPath = Path.Combine(_root, "App.vbproj");
-        File.WriteAllText(projectPath, """
+        File.WriteAllText(projectPath, $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <OutputType>Exe</OutputType>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>{framework}</TargetFramework>
                 <RootNamespace></RootNamespace>
                 <DebugType>portable</DebugType>
               </PropertyGroup>
@@ -449,6 +449,7 @@ public sealed class UserJourneyDebuggerTests : IDisposable
             Assert.True(await PumpUntilAsync(host, () => variables.Nodes.Any(n => n.Value.Name == "marker"), TimeSpan.FromSeconds(10)),
                 "Main's locals are not shown: " + string.Join(", ", variables.Nodes.Select(n => n.Value.Name)));
             Assert.Equal("99", variables.Nodes.Single(n => n.Value.Name == "marker").Value.Value);
+
         }
         finally
         {
@@ -479,11 +480,313 @@ public sealed class UserJourneyDebuggerTests : IDisposable
         """;
 
     [AvaloniaFact]
-    public async Task AnAsyncFunctionShowsItsOwnLocalsAndWatchesReadThem()
+    public async Task SelectingAStoppedThreadUpdatesStackSourceVariablesAndWatch()
     {
         Assert.SkipWhen(DebugAdapterLocator.Find() is null, "netcoredbg is not installed.");
 
-        var project = WriteProject();
+        const string program = """
+            Imports System.Threading
+            Module Program
+                Private ReadOnly Ready As New ManualResetEventSlim()
+                Private ReadOnly Release As New ManualResetEventSlim()
+                Sub Main()
+                    Dim marker As Integer = 7
+                    Dim worker As New Thread(AddressOf Work) With {.Name = "BasaltWorker"}
+                    worker.Start()
+                    Ready.Wait()
+                    SpinWait.SpinUntil(Function() (worker.ThreadState And ThreadState.WaitSleepJoin) <> 0)
+                    Console.WriteLine(marker)
+                    Release.Set()
+                    worker.Join()
+                End Sub
+                Sub Work()
+                    Dim marker As Integer = 23
+                    Ready.Set()
+                    Release.Wait()
+                    marker += 1
+                    Console.WriteLine(marker)
+                End Sub
+            End Module
+            """;
+
+        var project = WriteProject($"net{Environment.Version.Major}.0");
+        File.WriteAllText(ProgramPath, program);
+
+        using var host = new TestWindow(project);
+        var window = host.Window;
+        var model = (MainWindowViewModel)window.DataContext!;
+        await host.SettleAsync(10);
+        await model.OpenFileAsync(ProgramPath);
+        await host.SettleAsync(8);
+
+        try
+        {
+            ClickMargin(window, ProgramPath, 11);
+            ClickMargin(window, ProgramPath, 19);
+            PressKey(window, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
+            await PauseAtAsync(host, 11);
+
+            var callStack = PanelOf<CallStackPanel>(window, factory => factory.CallStack);
+            Assert.True(await PumpUntilAsync(host,
+                () => callStack.GetVisualDescendants().OfType<ComboBox>().Any(combo => combo.ItemCount > 1),
+                TimeSpan.FromSeconds(10)));
+
+            var selector = Assert.Single(callStack.GetVisualDescendants().OfType<ComboBox>());
+            var main = Assert.IsType<NetCoreDebugService.StoppedThread>(selector.SelectedItem);
+            var worker = Assert.Single(selector.Items.OfType<NetCoreDebugService.StoppedThread>(),
+                thread => thread.Name == "BasaltWorker");
+            var variables = PanelOf<VariablesPanel>(window, factory => factory.Variables);
+            var watch = PanelOf<WatchPanel>(window, factory => factory.Watch);
+            AddWatch(watch, "marker");
+
+            selector.SelectedItem = worker;
+            await PauseAtAsync(host, 18);
+            Assert.Contains(callStack.Frames, frame => frame.Line == 18 && frame.Method.Contains("Work"));
+            Assert.True(await PumpUntilAsync(host,
+                () => variables.Nodes.Any(node => node.Value.Name == "marker" && node.Value.Value == "23")
+                    && watch.Entries.Single().Value == "23",
+                TimeSpan.FromSeconds(10)));
+
+            selector.SelectedItem = Assert.Single(selector.Items.OfType<NetCoreDebugService.StoppedThread>(),
+                thread => thread.Id == main.Id);
+            await PauseAtAsync(host, 11);
+            Assert.True(await PumpUntilAsync(host,
+                () => variables.Nodes.Any(node => node.Value.Name == "marker" && node.Value.Value == "7")
+                    && watch.Entries.Single().Value == "7",
+                TimeSpan.FromSeconds(10)));
+
+            PressKey(window, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
+            await PauseAtAsync(host, 19);
+            Assert.True(await PumpUntilAsync(host,
+                () => selector.SelectedItem is NetCoreDebugService.StoppedThread selected
+                    && selected.Id == worker.Id && selector.IsEnabled,
+                TimeSpan.FromSeconds(10)));
+
+            selector.SelectedItem = Assert.Single(selector.Items.OfType<NetCoreDebugService.StoppedThread>(),
+                thread => thread.Id == main.Id);
+            Assert.True(await PumpUntilAsync(host,
+                () => selector.IsEnabled && watch.Entries.Single().Value == "7",
+                TimeSpan.FromSeconds(10)));
+
+            selector.SelectedItem = Assert.Single(selector.Items.OfType<NetCoreDebugService.StoppedThread>(),
+                thread => thread.Id == worker.Id);
+            await PauseAtAsync(host, 19);
+            Assert.True(await PumpUntilAsync(host,
+                () => selector.IsEnabled && watch.Entries.Single().Value == "23",
+                TimeSpan.FromSeconds(10)));
+
+            PressKey(window, Key.F10, RawInputModifiers.None, PhysicalKey.F10);
+            await PauseAtAsync(host, 20);
+            Assert.True(await PumpUntilAsync(host,
+                () => watch.Entries.Single().Value == "24"
+                    && selector.SelectedItem is NetCoreDebugService.StoppedThread selected
+                    && selected.Id == worker.Id,
+                TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            await window.StopDebuggingForTests();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, true, true)]
+    public async Task F11InspectsAReferencedLibraryWhenItsSourceIsAvailableOrMissing(
+        bool sourceMissing, bool embedSource, bool useSourceLink, bool downloadSource)
+    {
+        Assert.SkipWhen(DebugAdapterLocator.Find() is null, "netcoredbg is not installed.");
+
+        var framework = $"net{Environment.Version.Major}.0";
+        var project = WriteProject(framework);
+        var libraryDirectory = Path.Combine(_root, "Library");
+        Directory.CreateDirectory(libraryDirectory);
+        var librarySource = Path.Combine(libraryDirectory, "Calculator.vb");
+        File.WriteAllText(Path.Combine(libraryDirectory, "Library.vbproj"), $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>{framework}</TargetFramework>
+                <RootNamespace></RootNamespace>
+                <EmbedAllSources>{embedSource}</EmbedAllSources>
+                <EnableSourceLink>false</EnableSourceLink>
+                <SourceLink Condition="'{useSourceLink}' == 'true'">source.json</SourceLink>
+              </PropertyGroup>
+            </Project>
+            """);
+        const string libraryText = """
+            Public Module Calculator
+                Public Function DoubleValue(value As Integer) As Integer
+                    Return value * 2
+                End Function
+            End Module
+            """;
+        File.WriteAllText(librarySource, libraryText);
+        await using var sourceServer = downloadSource
+            ? await DebuggerHttpsServer.StartAsync(await File.ReadAllBytesAsync(librarySource))
+            : null;
+        using var sourceClient = sourceServer?.CreateClient();
+        if (useSourceLink)
+        {
+            var mappings = new Dictionary<string, string>
+            {
+                [NetCoreDebugService.ResolvePath(librarySource)] =
+                    sourceServer?.Url.AbsoluteUri ?? "https://example.test/Calculator.vb"
+            };
+            File.WriteAllText(Path.Combine(libraryDirectory, "source.json"),
+                System.Text.Json.JsonSerializer.Serialize(new { documents = mappings }));
+        }
+        File.WriteAllText(project, File.ReadAllText(project).Replace("</Project>", """
+            <ItemGroup>
+              <Compile Remove="Library/**/*.vb" />
+              <ProjectReference Include="Library/Library.vbproj" />
+            </ItemGroup>
+            </Project>
+            """, StringComparison.Ordinal));
+        File.WriteAllText(ProgramPath, """
+            Module Program
+                Sub Main()
+                    Console.WriteLine(Calculator.DoubleValue(21))
+                End Sub
+            End Module
+            """);
+
+        using var host = new TestWindow(project);
+        var window = host.Window;
+        window.SourceLinkClientForTests = sourceClient;
+        var model = (MainWindowViewModel)window.DataContext!;
+        await host.SettleAsync(10);
+        await model.OpenFileAsync(ProgramPath);
+        await host.SettleAsync(8);
+
+        try
+        {
+            ClickMargin(window, ProgramPath, 3);
+            PressKey(window, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
+            await PauseAtAsync(host, 3);
+            if (sourceMissing) File.Delete(librarySource);
+
+            PressKey(window, Key.F11, RawInputModifiers.None, PhysicalKey.F11);
+
+            var callStack = PanelOf<CallStackPanel>(window, factory => factory.CallStack);
+            if (useSourceLink)
+            {
+                var title = Localizer.Get(StringKeys.DebugSourceLinkTitle);
+                Assert.True(await PumpUntilAsync(host,
+                    () => window.OwnedWindows.Any(dialog => dialog.Title == title),
+                    TimeSpan.FromSeconds(15)));
+                var prompt = Assert.Single(window.OwnedWindows, dialog => dialog.Title == title);
+                var authority = sourceServer?.Url.Authority ?? "example.test";
+                Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains(authority, StringComparison.Ordinal) == true);
+                if (downloadSource)
+                {
+                    var download = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(),
+                        button => Equals(button.Content, Localizer.Get(StringKeys.DebugSourceLinkDownload)));
+                    download.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                }
+                else
+                {
+                    prompt.Close();
+                }
+            }
+
+            if (sourceMissing && !embedSource && !downloadSource)
+            {
+                var message = Localizer.Get(StringKeys.DebugSourceUnavailable, librarySource, 2);
+                var watch = PanelOf<WatchPanel>(window, factory => factory.Watch);
+                AddWatch(watch, "value");
+                Assert.True(await PumpUntilAsync(host,
+                    () => model.BuildOutput.Contains(message) && watch.Entries.Single().Value == "21",
+                    TimeSpan.FromSeconds(30)), OutputOf(model));
+                Assert.Equal(ProgramPath, model.ActiveDocument?.FilePath);
+                Assert.Equal(librarySource, callStack.Frames[0].FilePath);
+                return;
+            }
+
+            Assert.True(await PumpUntilAsync(host, () =>
+                    model.ActiveDocument?.FilePath == librarySource
+                    && window.CodeEditorForTests(librarySource)?.BreakpointMargin.CurrentLine == 2
+                    && callStack.Frames.FirstOrDefault()?.FilePath == librarySource,
+                TimeSpan.FromSeconds(30)), StateOf(window, librarySource));
+            Assert.Equal(libraryText, model.ActiveDocument!.Text);
+            Assert.Equal(embedSource || downloadSource, model.ActiveDocument.IsReadOnly);
+
+            if (embedSource || downloadSource)
+            {
+                var restoredText = libraryText + "\n' Restored on disk";
+                File.WriteAllText(librarySource, restoredText);
+                await model.OpenFileAsync(librarySource);
+                Assert.False(model.ActiveDocument!.IsReadOnly);
+                Assert.Equal(restoredText, model.ActiveDocument.Text);
+            }
+        }
+        finally
+        {
+            await window.StopDebuggingForTests();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task F5DownloadsConsoleSymbolsBeforeStartingTheTerminal()
+    {
+        Assert.SkipWhen(DebugAdapterLocator.Find() is null || OperatingSystem.IsWindows(),
+            "netcoredbg is not installed, or the test terminal is unavailable.");
+
+        var framework = $"net{Environment.Version.Major}.0";
+        var project = WriteProject(framework);
+        var removeSymbolsFlag = Path.Combine(_root, "RemoveSymbols.flag");
+        File.WriteAllText(project, File.ReadAllText(project).Replace("</Project>", """
+            <Target Name="RemoveFixtureSymbols" AfterTargets="Build"
+                    Condition="Exists('$(MSBuildProjectDirectory)/RemoveSymbols.flag')">
+              <Delete Files="$(TargetDir)$(TargetName).pdb" />
+            </Target>
+            </Project>
+            """, StringComparison.Ordinal));
+        await NetCoreDebugTargets.BuildProjectAsync(project);
+        var assembly = Path.Combine(_root, "bin", "Debug", framework, "App.dll");
+        var symbols = Path.ChangeExtension(assembly, ".pdb");
+        var expectedSymbols = await File.ReadAllBytesAsync(symbols);
+        var identity = Assert.IsType<PortablePdbIdentity>(PortablePdbIdentity.Read(assembly));
+        File.WriteAllText(removeSymbolsFlag, "");
+
+        await using var server = await DebuggerHttpsServer.StartAsync(
+            expectedSymbols, "/symbols/" + identity.SymbolStorePath);
+        using var client = server.CreateClient();
+        using var host = new TestWindow(project);
+        var window = host.Window;
+        window.ConsoleSymbolServerForTests = (new Uri(server.Url, "/symbols/").AbsoluteUri, client);
+        var model = (MainWindowViewModel)window.DataContext!;
+        await host.SettleAsync(10);
+        await model.OpenFileAsync(ProgramPath);
+        await host.SettleAsync(8);
+
+        try
+        {
+            ClickMargin(window, ProgramPath, AfterLoopLine);
+            PressKey(window, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
+            await PauseAtAsync(host, AfterLoopLine);
+            Assert.Equal(expectedSymbols, await File.ReadAllBytesAsync(symbols));
+
+            PressKey(window, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
+            Assert.True(await PumpUntilAsync(host,
+                () => ConsoleTextOf(window).Contains("basalt-loop finished 12", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(30)), OutputOf(model));
+        }
+        finally
+        {
+            await window.StopDebuggingForTests();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task F10StepsAcrossAwaitAndKeepsTheAsyncLocalsAndWatch()
+    {
+        Assert.SkipWhen(DebugAdapterLocator.Find() is null, "netcoredbg is not installed.");
+
+        var project = WriteProject($"net{Environment.Version.Major}.0");
         File.WriteAllText(ProgramPath, AsyncProgram);
 
         using var host = new TestWindow(project);
@@ -495,9 +798,19 @@ public sealed class UserJourneyDebuggerTests : IDisposable
 
         try
         {
-            ClickMargin(w, ProgramPath, 12);
+            const int awaitLine = 10;
+            const int resumeLine = 11;
+            const int returnLine = 12;
+
+            ClickMargin(w, ProgramPath, awaitLine);
             PressKey(w, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
-            await PauseAtAsync(host, 12);
+            await PauseAtAsync(host, awaitLine);
+
+            PressKey(w, Key.F10, RawInputModifiers.None, PhysicalKey.F10);
+            await PauseAtAsync(host, resumeLine);
+
+            PressKey(w, Key.F10, RawInputModifiers.None, PhysicalKey.F10);
+            await PauseAtAsync(host, returnLine);
 
             InvokeMenu(w, L(StringKeys.MenuView), L(StringKeys.ToolVariables));
             var variables = PanelOf<VariablesPanel>(w, f => f.Variables);
@@ -599,6 +912,51 @@ public sealed class UserJourneyDebuggerTests : IDisposable
             End Sub
         End Module
         """;
+
+    [AvaloniaTheory]
+    [InlineData(false, 23)]
+    [InlineData(true, 134)]
+    public async Task F5ReportsTheTerminalProcessExitCode(bool throws, int expectedExitCode)
+    {
+        Assert.SkipWhen(DebugAdapterLocator.Find() is null, "netcoredbg is not installed.");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The terminal journeys run on a Unix pseudo-terminal.");
+
+        var project = WriteProject($"net{Environment.Version.Major}.0");
+        var operation = throws ? """Throw New InvalidOperationException("debug exit probe")""" : "Return 23";
+        File.WriteAllText(ProgramPath, $"""
+            Module Program
+                Function Main() As Integer
+                    {operation}
+                End Function
+            End Module
+            """);
+
+        using var host = new TestWindow(project);
+        await host.SettleAsync(10);
+        var window = host.Window;
+        var viewModel = (MainWindowViewModel)window.DataContext!;
+        await viewModel.OpenFileAsync(ProgramPath);
+        await host.SettleAsync(8);
+
+        try
+        {
+            if (!throws) ClickMargin(window, ProgramPath, 3);
+            PressKey(window, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
+            await PauseAtAsync(host, 3);
+            PressKey(window, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
+
+            Assert.True(await PumpUntilAsync(host,
+                () => viewModel.BuildOutput.Any(line => line.Contains(
+                    $"App.dll exited with code {expectedExitCode}.", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(30)), OutputOf(viewModel));
+            Assert.DoesNotContain(viewModel.BuildOutput, line =>
+                line.Contains("The debugger reported exit code", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await window.StopDebuggingForTests();
+        }
+    }
 
     [AvaloniaFact]
     public async Task F5OnAConsoleProgramThatReadsALineTakesWhatIsTypedInItsTerminalAndStopsAfterIt()
@@ -866,7 +1224,8 @@ public sealed class UserJourneyDebuggerTests : IDisposable
             PressKey(w, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
 
             Assert.True(await PumpUntilAsync(host,
-                () => vm.BuildOutput.Any(line => line.Contains("exited with code", StringComparison.Ordinal)),
+                () => vm.BuildOutput.Any(line => line.Contains(
+                    "App.dll exited with code 0.", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(60)),
                 "The program did not report its exit.\n" + OutputOf(vm));
 
@@ -917,7 +1276,8 @@ public sealed class UserJourneyDebuggerTests : IDisposable
             PressKey(w, Key.F5, RawInputModifiers.None, PhysicalKey.F5);
 
             Assert.True(await PumpUntilAsync(host,
-                () => vm.BuildOutput.Any(line => line.Contains("exited with code", StringComparison.Ordinal)),
+                () => vm.BuildOutput.Any(line => line.Contains(
+                    "App.dll exited with code 0.", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(60)),
                 "The program did not report its exit.\n" + OutputOf(vm));
 

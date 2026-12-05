@@ -268,6 +268,38 @@ public sealed class StartupProjectTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task RemembersTheStartupProjectAndFallsBackIfItIsNoLongerRunnable()
+    {
+        await WriteProjectAsync("Primary", "Exe");
+        await WriteProjectAsync("Tool", "Exe");
+        var solution = Path.Combine(_root, "Primary.slnx");
+        const string solutionXml = """
+            <Solution>
+              <Project Path="Primary/Primary.vbproj" />
+              <Project Path="Tool/Tool.vbproj" />
+            </Solution>
+            """;
+        await File.WriteAllTextAsync(solution, solutionXml);
+        using var first = new Basalt.Shell.ViewModels.MainWindowViewModel();
+        await first.OpenSolutionAsync(solution);
+        var defaultProject = Assert.IsType<string>(first.StartupProject);
+        var tool = Assert.Single(first.RunnableProjects, project => Path.GetFileName(project) == "Tool.vbproj");
+        Assert.NotEqual(defaultProject, tool);
+        first.SetStartupProject(tool);
+        first.RememberSession();
+
+        using var reopened = new Basalt.Shell.ViewModels.MainWindowViewModel();
+        await reopened.OpenSolutionAsync(solution);
+        Assert.Equal(tool, reopened.StartupProject);
+        Assert.Equal(solutionXml, await File.ReadAllTextAsync(solution));
+
+        await WriteProjectAsync("Tool", "");
+        using var afterChange = new Basalt.Shell.ViewModels.MainWindowViewModel();
+        await afterChange.OpenSolutionAsync(solution);
+        Assert.Equal(defaultProject, afterChange.StartupProject);
+    }
+
+    [AvaloniaFact]
     public async Task IgnoresAProjectThatIsNotInThisSolution()
     {
         // A setting left over from another solution should not leave the IDE

@@ -19,6 +19,8 @@ namespace Basalt.Shell;
 /// </remarks>
 public partial class MainWindow
 {
+    internal (string Server, HttpClient Client)? ConsoleSymbolServerForTests { get; set; }
+
     /// <summary>The program being debugged in a Terminal tab, stopped with the session.</summary>
     private ProgramTerminal? _debuggedProgram;
 
@@ -55,6 +57,12 @@ public partial class MainWindow
 
         if (!_debug.IsCurrentRunToHere(lease)) return true;
         if (hook is null) return false;
+
+        if (ConsoleSymbolServerForTests is { } testServer)
+            await PortableSymbolDownload.PrepareAsync(assembly, testServer.Server, testServer.Client, CancellationToken.None);
+        else
+            await PortableSymbolDownload.PrepareFromEnvironmentAsync(assembly);
+        if (!_debug.IsCurrentRunToHere(lease)) return true;
 
         // The profile's variables first, the hook's after them: the hook must be the one that holds the program. Hooks
         // the profile itself names are joined to it as the user's own environment's are.
@@ -100,6 +108,10 @@ public partial class MainWindow
         }
 
         _debuggedProgram = program;
+        // The terminal owns the child process and can report its native exit status.
+        var targetName = Path.GetFileName(assembly);
+        program.Exited += (_, exitCode) =>
+            ViewModel.WriteOutput($"[debug] {Localizer.Get(StringKeys.DebugTerminalExited, targetName, exitCode)}");
 
         await _debug.AttachAsync(program.ProcessId, assembly, detachOnStop: false, lease);
         if (!_debug.IsCurrentRunToHere(lease) && !_debug.RunToHereCompletedOnCurrentService(lease))

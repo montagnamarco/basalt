@@ -34,6 +34,10 @@ public sealed class LinkedProjectRenameTests : IDisposable
         var secondPath = Path.Combine(_root, "Second", "Consumer.vb");
         var unsavedShared = "' Unsaved shared edit\n" + SharedSource;
         var unsavedFirst = "' Unsaved consumer edit\n" + ConsumerSource;
+        var build = new MsBuildBuildService();
+        var restore = await build.RestoreAsync(solutionPath);
+        Assert.True(restore.Succeeded, string.Join(Environment.NewLine, restore.Diagnostics));
+
         using var service = new RoslynLanguageService();
         await service.OpenSolutionAsync(solutionPath);
         await service.UpdateDocumentAsync(sharedPath, unsavedShared);
@@ -41,7 +45,7 @@ public sealed class LinkedProjectRenameTests : IDisposable
         var originalSolution = service.CurrentSolution;
         Assert.NotNull(originalSolution);
         var baselineErrors = await ErrorsAsync(originalSolution);
-        Assert.Empty(baselineErrors);
+        Assert.True(baselineErrors.Count == 0, string.Join(Environment.NewLine, baselineErrors));
 
         var position = unsavedShared.IndexOf("Price()", StringComparison.Ordinal) + 2;
         var preview = await service.PreviewRenameAsync(sharedPath, position, "UpdatedPrice");

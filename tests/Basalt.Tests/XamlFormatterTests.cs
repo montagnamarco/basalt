@@ -164,6 +164,102 @@ public class XamlFormatterTests
         Assert.Contains("x:Name=\"OkButton\"", formatted);
     }
 
+    [Theory]
+    [InlineData("<custom:Panel><Button /></custom:Panel>")]
+    [InlineData("<custom:Panel>Caption</custom:Panel>")]
+    public void PreservesPrefixedElementsWithContent(string content)
+    {
+        var formatted = Format($"""
+            <Window xmlns="https://github.com/avaloniaui" xmlns:custom="using:Example.Controls">
+              {content}
+            </Window>
+            """);
+
+        var customPanel = Assert.Single(XDocument.Parse(formatted).Root!.Elements());
+        Assert.Equal(XName.Get("Panel", "using:Example.Controls"), customPanel.Name);
+    }
+
+    [Fact]
+    public void PreservesNamespaceDeclarationsThatRebindAnInheritedPrefix()
+    {
+        var formatted = Format("""
+            <Window xmlns="https://github.com/avaloniaui" xmlns:custom="using:Example.Controls">
+              <custom:Widget xmlns:custom="using:Example.OtherControls" />
+            </Window>
+            """);
+
+        var widget = Assert.Single(XDocument.Parse(formatted).Root!.Elements());
+        Assert.Equal(XName.Get("Widget", "using:Example.OtherControls"), widget.Name);
+    }
+
+    [Fact]
+    public void PreservesDocumentCommentsAndProcessingInstructionsInOrder()
+    {
+        var formatted = Format("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <!-- License header -->
+            <?example keep?>
+            <Window xmlns="https://github.com/avaloniaui"><Grid /></Window>
+            <!-- End of view -->
+            """);
+
+        var document = XDocument.Parse(formatted);
+        Assert.Equal("utf-8", document.Declaration?.Encoding);
+        Assert.Collection(document.Nodes(),
+            node => Assert.Equal(" License header ", Assert.IsType<XComment>(node).Value),
+            node =>
+            {
+                var instruction = Assert.IsType<XProcessingInstruction>(node);
+                Assert.Equal("example", instruction.Target);
+                Assert.Equal("keep", instruction.Data);
+            },
+            node => Assert.Equal(XamlDocument.AvaloniaNs + "Window", Assert.IsType<XElement>(node).Name),
+            node => Assert.Equal(" End of view ", Assert.IsType<XComment>(node).Value));
+    }
+
+    [Theory]
+    [InlineData("&#x9;", "\t")]
+    [InlineData("&#xA;", "\n")]
+    [InlineData("&#xD;", "\r")]
+    public void PreservesWhitespaceCharacterReferencesInAttributes(string reference, string whitespace)
+    {
+        var formatted = Format($"""
+            <TextBlock xmlns="https://github.com/avaloniaui" Text="First{reference}Second" />
+            """);
+
+        var root = XDocument.Parse(formatted).Root!;
+        Assert.Equal($"First{whitespace}Second", root.Attribute("Text")?.Value);
+    }
+
+    [Theory]
+    [InlineData("  ")]
+    [InlineData("  Caption  ")]
+    public void KeepsTextInAnElementThatPreservesXmlSpace(string value)
+    {
+        var formatted = Format($"""
+            <Window xmlns="https://github.com/avaloniaui">
+              <TextBlock xml:space="preserve">{value}</TextBlock>
+            </Window>
+            """);
+
+        var textBlock = Assert.Single(XDocument.Parse(formatted, LoadOptions.PreserveWhitespace).Root!.Elements());
+        Assert.Equal(value, textBlock.Value);
+    }
+
+    [Fact]
+    public void KeepsWhitespaceAroundInlineControlsInMixedContent()
+    {
+        var formatted = Format("""
+            <TextBlock xmlns="https://github.com/avaloniaui">Before <Run Text="here" /> after</TextBlock>
+            """);
+
+        var root = XDocument.Parse(formatted, LoadOptions.PreserveWhitespace).Root!;
+        Assert.Collection(root.Nodes(),
+            node => Assert.Equal("Before ", Assert.IsType<XText>(node).Value),
+            node => Assert.Equal(XamlDocument.AvaloniaNs + "Run", Assert.IsType<XElement>(node).Name),
+            node => Assert.Equal(" after", Assert.IsType<XText>(node).Value));
+    }
+
     [Fact]
     public void FollowsTheIndentAsked()
     {

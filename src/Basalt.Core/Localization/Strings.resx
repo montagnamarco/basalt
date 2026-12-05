@@ -39,6 +39,11 @@
   <data name="Menu_File_NewSolution" xml:space="preserve"><value>New Solution…</value></data>
   <data name="Menu_File_OpenSolution" xml:space="preserve"><value>Open Solution or Project…</value></data>
   <data name="Menu_File_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Menu_File_SaveCopy" xml:space="preserve"><value>Save a Copy…</value></data>
+  <data name="Menu_File_CompareWithDisk" xml:space="preserve"><value>Compare with Disk…</value></data>
+  <data name="Document_CompareTitle" xml:space="preserve"><value>{0} — Disk → Editor Snapshot</value></data>
+  <data name="Document_CompareReadFailed" xml:space="preserve"><value>Could not read the file on disk. {0}</value></data>
+  <data name="Document_CompareLineEndings" xml:space="preserve"><value>The files differ in line endings.</value></data>
   <data name="Menu_File_Exit" xml:space="preserve"><value>Exit</value></data>
 
   <!-- Menu: Edit -->
@@ -143,6 +148,12 @@
   <data name="Git_NoRepository" xml:space="preserve"><value>This folder is not a git repository</value></data>
   <data name="Git_CannotStart" xml:space="preserve"><value>Git could not be started. Check that it is installed.</value></data>
   <data name="Designer_SurfaceSize" xml:space="preserve"><value>{0} × {1}</value></data>
+  <data name="Designer_AvaloniaSurface" xml:space="preserve"><value>Avalonia design surface</value></data>
+  <data name="Designer_WinFormsSurface" xml:space="preserve"><value>Windows Forms design surface</value></data>
+  <data name="Designer_SurfaceKeyboardHelp" xml:space="preserve"><value>Use Tab or Shift+Tab to select controls and the arrow keys to move them. Press Ctrl+Tab to leave the design surface or F4 to move focus to Properties.</value></data>
+  <data name="Designer_SurfaceNoSelection" xml:space="preserve"><value>No control selected</value></data>
+  <data name="Designer_SurfaceSelection" xml:space="preserve"><value>Selected control: {0}</value></data>
+  <data name="Designer_SurfaceMultipleSelection" xml:space="preserve"><value>{0} controls selected</value></data>
   <data name="Designer_Cut" xml:space="preserve"><value>Cut</value></data>
   <data name="Designer_Copy" xml:space="preserve"><value>Copy</value></data>
   <data name="Designer_Paste" xml:space="preserve"><value>Paste</value></data>
@@ -267,7 +278,13 @@
 
   <!-- New Solution dialog: one line naming what a template targets -->
   <data name="NewSolution_Target_WinFormsApp" xml:space="preserve"><value>.NET 10 • Windows Forms (Basalt, cross-platform)</value></data>
+  <data name="NewSolution_Target_WinFormsAppNet11" xml:space="preserve"><value>.NET 11 • Windows Forms (Basalt, cross-platform)</value></data>
   <data name="NewSolution_Target_AvaloniaApp" xml:space="preserve"><value>.NET 10 • Avalonia, cross-platform desktop</value></data>
+  <data name="NewSolution_Target_AvaloniaAppNet11" xml:space="preserve"><value>.NET 11 • Avalonia, cross-platform desktop</value></data>
+  <data name="NewSolution_DesignerRequiresNet11" xml:space="preserve"><value>Use Basalt (.NET 11) to preview compiled controls that target .NET 11.</value></data>
+  <data name="NewSolution_BundledRuntimeNet10" xml:space="preserve"><value>This bundle provides .NET 10 runtime assets for this template. Use a bundle with .NET 11 assets to build with the native runtime libraries.</value></data>
+  <data name="NewSolution_RazorSupportUnavailable" xml:space="preserve"><value>Visual Basic Razor files are missing. Use a Basalt bundle with RazorPackages or set BASALT_RAZORVB_PATH to the repository's src folder.</value></data>
+  <data name="NewSolution_WinFormsSupportUnavailable" xml:space="preserve"><value>Portable Windows Forms files are missing. Use a Basalt bundle with WinFormsPackages, set BASALT_WINFORMS_PACKAGES to a feed containing Basalt.WinForms and Basalt.Drawing, or set BASALT_FORMS_PATH to the repository's src folder.</value></data>
   <data name="NewSolution_Target_ConsoleApp" xml:space="preserve"><value>.NET 10 • Console</value></data>
   <data name="NewSolution_Target_ClassLibrary" xml:space="preserve"><value>.NET 10 • Class library</value></data>
   <data name="NewSolution_Target_TestProject" xml:space="preserve"><value>.NET 10 • xUnit</value></data>
@@ -279,8 +296,10 @@
 
   <!-- Project templates -->
   <data name="Template_AvaloniaApp" xml:space="preserve"><value>Avalonia Application</value></data>
+  <data name="Template_AvaloniaAppNet11" xml:space="preserve"><value>Avalonia Application (.NET 11)</value></data>
   <data name="Template_AvaloniaApp_Description" xml:space="preserve"><value>Cross-platform desktop window, editable in the visual designer.</value></data>
   <data name="Template_WinFormsApp" xml:space="preserve"><value>Windows Forms Application</value></data>
+  <data name="Template_WinFormsAppNet11" xml:space="preserve"><value>Windows Forms Application (.NET 11)</value></data>
   <data name="Template_WinFormsApp_Description" xml:space="preserve"><value>Classic Windows Forms designer; runs cross-platform through Basalt.WinForms.</value></data>
   <data name="Template_ConsoleApp" xml:space="preserve"><value>Console Application</value></data>
   <data name="Template_ConsoleApp_Description" xml:space="preserve"><value>Command-line program.</value></data>
@@ -293,6 +312,10 @@
   <data name="Template_Mvc" xml:space="preserve"><value>MVC</value></data>
   <data name="Template_Mvc_Description" xml:space="preserve"><value>Web application with controllers and views.</value></data>
   <data name="Template_Blazor" xml:space="preserve"><value>Blazor</value></data>
+  <data name="Template_BlazorNet11" xml:space="preserve"><value>Blazor (.NET 11)</value></data>
+  <data name="Template_MvcNet11" xml:space="preserve"><value>MVC (.NET 11)</value></data>
+  <data name="Template_RazorPagesNet11" xml:space="preserve"><value>Razor Pages (.NET 11)</value></data>
+  <data name="NewSolution_Target_RazorNet11" xml:space="preserve"><value>.NET 11 • ASP.NET Core with Razor VB</value></data>
   <data name="Template_Blazor_Description" xml:space="preserve"><value>Interactive web UI built from Razor components.</value></data>
 
   <!-- New Window dialog -->
@@ -320,9 +343,11 @@
   <data name="Status_Ready" xml:space="preserve"><value>Ready</value></data>
   <data name="Status_Opening" xml:space="preserve"><value>Opening {0}…</value></data>
   <data name="Status_Opened" xml:space="preserve"><value>Opened {0}</value></data>
+  <data name="Status_DesignerContextBlocked" xml:space="preserve"><value>Save or discard the changes to {0} before opening it in another designer context.</value></data>
   <data name="Status_OpenFailed" xml:space="preserve"><value>Could not open: {0}</value></data>
   <data name="Status_NotSolutionOrProject" xml:space="preserve"><value>{0} is not a solution or a project.</value></data>
   <data name="Status_Saved" xml:space="preserve"><value>Saved {0}</value></data>
+  <data name="Status_DocumentCopySaved" xml:space="preserve"><value>Saved a copy to {0}.</value></data>
   <data name="Status_Building" xml:space="preserve"><value>Building…</value></data>
   <data name="Status_BuildSucceeded" xml:space="preserve"><value>Build succeeded in {0:F1}s ({1} warnings)</value></data>
   <data name="Status_BuildFailed" xml:space="preserve"><value>Build failed: {0} errors, {1} warnings</value></data>
@@ -365,6 +390,7 @@
   <data name="Explorer_Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="Diff_NoChanges" xml:space="preserve"><value>No changes.</value></data>
   <data name="Outline_Empty" xml:space="preserve"><value>No symbols.</value></data>
+  <data name="CallStack_Thread" xml:space="preserve"><value>Thread</value></data>
   <data name="CallStack_Empty" xml:space="preserve"><value>Not stopped.</value></data>
   <data name="Variables_Empty" xml:space="preserve"><value>No variables.</value></data>
   <data name="Breakpoints_Empty" xml:space="preserve"><value>No breakpoints.</value></data>
@@ -379,6 +405,11 @@
   <data name="Properties_NoMatch" xml:space="preserve"><value>No property matches the search.</value></data>
   <data name="Properties_Reset" xml:space="preserve"><value>Reset to the default value</value></data>
   <data name="Properties_SortByCategory" xml:space="preserve"><value>Group by category</value></data>
+  <data name="Properties_ThicknessLeft" xml:space="preserve"><value>Left</value></data>
+  <data name="Properties_ThicknessTop" xml:space="preserve"><value>Top</value></data>
+  <data name="Properties_ThicknessRight" xml:space="preserve"><value>Right</value></data>
+  <data name="Properties_ThicknessBottom" xml:space="preserve"><value>Bottom</value></data>
+  <data name="Properties_ThicknessField" xml:space="preserve"><value>{0}, {1}</value></data>
   <data name="Properties_Category_Layout" xml:space="preserve"><value>Layout</value></data>
   <data name="Properties_Category_Appearance" xml:space="preserve"><value>Appearance</value></data>
   <data name="Properties_Category_Behavior" xml:space="preserve"><value>Behavior</value></data>
@@ -406,6 +437,9 @@
   <data name="WinFormsDesigner_UserCodeFailed" xml:space="preserve"><value>Designer: {0} ({1}) failed in the project code: {2}</value></data>
   <data name="WinFormsDesigner_Placeholder" xml:space="preserve"><value>{0} did not load: {1}</value></data>
   <data name="WinFormsDesigner_DesignContextFailed" xml:space="preserve"><value>The project controls could not be loaded into the designer: {0}</value></data>
+  <data name="AvaloniaDesigner_AssemblyLoadFailed" xml:space="preserve"><value>Avalonia preview could not load the build output "{1}" for {0}. {2}</value></data>
+  <data name="Designer_BuildRequiresNewerRuntime" xml:space="preserve"><value>The designer for {0} needs a newer Basalt runtime to load the {1} build output.</value></data>
+  <data name="Designer_BuildRequiresAnotherPlatform" xml:space="preserve"><value>The designer for {0} cannot load the {1} build output on this platform.</value></data>
   <data name="WinFormsDesigner_Error" xml:space="preserve"><value>Designer: {0}</value></data>
   <data name="WinFormsDesigner_Event" xml:space="preserve"><value>Event</value></data>
   <data name="WinFormsDesigner_Handler" xml:space="preserve"><value>Handler</value></data>
@@ -448,12 +482,16 @@
   <data name="WinFormsDesigner_MixedValues" xml:space="preserve"><value>Multiple values</value></data>
   <data name="PropertyGrid_SortAlphabetical" xml:space="preserve"><value>Alphabetical</value></data>
   <data name="PropertyGrid_OpenEditor" xml:space="preserve"><value>Open editor</value></data>
+  <data name="PropertyGrid_OpenEditorFor" xml:space="preserve"><value>Open editor for {0}</value></data>
+  <data name="PropertyGrid_ExpandProperty" xml:space="preserve"><value>Expand {0}</value></data>
+  <data name="PropertyGrid_CollapseProperty" xml:space="preserve"><value>Collapse {0}</value></data>
   <data name="WinFormsDesigner_Objects" xml:space="preserve"><value>Selected object</value></data>
   <data name="WinFormsDesigner_SelectedObjects" xml:space="preserve"><value>Selected objects</value></data>
   <data name="WinFormsColorEditor_Title" xml:space="preserve"><value>Color</value></data>
   <data name="WinFormsColorEditor_Known" xml:space="preserve"><value>Known</value></data>
   <data name="WinFormsColorEditor_System" xml:space="preserve"><value>System</value></data>
   <data name="WinFormsColorEditor_Custom" xml:space="preserve"><value>Custom</value></data>
+  <data name="WinFormsColorEditor_Default" xml:space="preserve"><value>Default</value></data>
   <data name="WinFormsColorEditor_Hex" xml:space="preserve"><value>Hex (AARRGGBB)</value></data>
   <data name="WinFormsColorEditor_Preview" xml:space="preserve"><value>Preview</value></data>
   <data name="WinFormsFontEditor_Title" xml:space="preserve"><value>Font</value></data>
@@ -683,13 +721,22 @@
   <data name="Editor_ChangeNotWritten" xml:space="preserve"><value>The change could not be written.</value></data>
   <data name="Editor_SmartTagsNoDocumentArea" xml:space="preserve"><value>The changed documents were opened in memory but there is no document area to show them in. Save or reopen them to see the edit.</value></data>
   <data name="Status_NoBuildOutput" xml:space="preserve"><value>no build output to run</value></data>
+  <data name="Build_OutputIncomplete" xml:space="preserve"><value>The build process exited before a worker closed its output. The captured output may be incomplete.</value></data>
+  <data name="Build_BinaryLogIncomplete" xml:space="preserve"><value>Some structured build outputs could not be read from the MSBuild binary log.</value></data>
+  <data name="Status_BuildRequiresAnotherPlatform" xml:space="preserve"><value>The build output targets {0} and cannot run on this platform.</value></data>
   <data name="Debug_Starting" xml:space="preserve"><value>Starting {0}.</value></data>
   <data name="Debug_Building" xml:space="preserve"><value>Building before debugging…</value></data>
   <data name="Debug_BannerStarting" xml:space="preserve"><value>Debugging — starting</value></data>
   <data name="Debug_NoProject" xml:space="preserve"><value>No project to debug: open a solution, or choose a startup project in the toolbar.</value></data>
   <data name="Debug_BuildFailed" xml:space="preserve"><value>The build failed with {0} error(s); nothing was produced to debug.</value></data>
   <data name="Debug_NoAssembly" xml:space="preserve"><value>The build succeeded but no assembly was found under bin. Is '{0}' a library with no entry point?</value></data>
-  <data name="Build_WindowsDesktopSourcesMissing" xml:space="preserve"><value>This solution has a Windows Forms project, which the .NET SDK refuses to build on this system. Basalt can build it on Basalt.Forms instead, but the Basalt.Forms sources were not found, so the build will fail with NETSDK1100. Set the {0} environment variable to the folder that contains Basalt.Forms (the "src" folder of the Basalt repository) and open the solution again.</value></data>
+  <data name="Debug_SourceUnavailable" xml:space="preserve"><value>Debugger source file not found at {0} (line {1}).</value></data>
+  <data name="Debug_SourceLinkTitle" xml:space="preserve"><value>Source Link</value></data>
+  <data name="Debug_SourceLinkPrompt" xml:space="preserve"><value>Download the source for this frame from {0}?</value></data>
+  <data name="Debug_SourceLinkDownload" xml:space="preserve"><value>Download Source</value></data>
+  <data name="Build_WindowsDesktopSourcesMissing" xml:space="preserve"><value>Portable Windows Forms support is missing for this solution. Use a Basalt bundle with WinFormsPackages, set {1} to a feed containing Basalt.WinForms and Basalt.Drawing, or set {0} to the repository's src folder. Then reopen the solution.</value></data>
+  <data name="Build_WindowsDesktopPackageMissing" xml:space="preserve"><value>The portable Windows Forms package feed is incomplete. Restore the bundled archive at '{0}' and reopen the solution.</value></data>
+  <data name="Build_WindowsDesktopCompatibilityFileMissing" xml:space="preserve"><value>The Windows Forms project requires {0} to build on this system. Restore the missing WindowsDesktop file from the Basalt distribution or reinstall Basalt, then reopen the solution.</value></data>
   <data name="Problems_Errors" xml:space="preserve"><value>Errors</value></data>
   <data name="Problems_Warnings" xml:space="preserve"><value>Warnings</value></data>
   <data name="Problems_Messages" xml:space="preserve"><value>Messages</value></data>
@@ -976,6 +1023,7 @@
   <data name="Explorer_NameExists" xml:space="preserve"><value>[explorer] '{0}' already exists.</value></data>
   <data name="Explorer_NameInvalid" xml:space="preserve"><value>[explorer] '{0}' is not a valid name.</value></data>
   <data name="Explorer_OperationFailed" xml:space="preserve"><value>[explorer] {0}</value></data>
+  <data name="Explorer_SaveProjectBeforeMoving" xml:space="preserve"><value>Save the open project file '{0}' before moving or renaming its items.</value></data>
   <data name="Explorer_BlockedWhileDebugging" xml:space="preserve"><value>Rename and Delete are disabled while debugging.</value></data>
   <data name="Explorer_AddNewItem" xml:space="preserve"><value>Add New Item…</value></data>
   <data name="Explorer_Cut" xml:space="preserve"><value>Cut</value></data>
@@ -997,8 +1045,15 @@
   <data name="SaveChanges_MessageMany" xml:space="preserve"><value>Save changes to the following items?</value></data>
   <data name="SaveChanges_Save" xml:space="preserve"><value>Save</value></data>
   <data name="SaveChanges_DontSave" xml:space="preserve"><value>Don't Save</value></data>
+  <data name="Designer_SaveMultipleEdits" xml:space="preserve"><value>More than one tab has unsaved changes for {0}. Save the version you want from its own tab first.</value></data>
+  <data name="Designer_SaveDiskConflict" xml:space="preserve"><value>{0} was changed or removed outside this editor.</value></data>
+  <data name="Designer_SaveRecovery" xml:space="preserve"><value>The designer save could not be fully reverted. Check these files and recovery copies: {0}</value></data>
+  <data name="WinForms_SaveReadOnly" xml:space="preserve"><value>The form could not be saved because {0} is read-only.</value></data>
+  <data name="SaveChanges_ReadOnlyFile" xml:space="preserve"><value>{0} is read-only.</value></data>
   <data name="SaveChanges_SaveFailedTitle" xml:space="preserve"><value>Save Failed</value></data>
   <data name="SaveChanges_SaveFailedMessage" xml:space="preserve"><value>{0} could not be saved: {1}</value></data>
+  <data name="DocumentCopy_SuggestedName" xml:space="preserve"><value>{0} - Copy{1}</value></data>
+  <data name="DocumentCopy_DestinationExists" xml:space="preserve"><value>Choose a new file name for the copy. {0} is the original document or already exists.</value></data>
 
   <!-- WinForms designer smart tag: the VS-style glyph and "<Type> Tasks" flyout -->
   <data name="WinFormsSmartTag_TasksHeader" xml:space="preserve"><value>{0} Tasks</value></data>
@@ -1130,7 +1185,8 @@
   <data name="Debug_BannerException" xml:space="preserve"><value>Debugging — stopped on an exception</value></data>
   <data name="Debug_AttachTimedOut" xml:space="preserve"><value>The debugger could not attach to process {0}: it is not a .NET program, or it ended.</value></data>
   <data name="Debug_OutputException" xml:space="preserve"><value>[debug] Stopped on an unhandled exception: {0}</value></data>
-  <data name="Debug_Exited" xml:space="preserve"><value>{0} exited with code {1}.</value></data>
+  <data name="Debug_Exited" xml:space="preserve"><value>Debug session ended for {0}. The debugger reported exit code {1}.</value></data>
+  <data name="Debug_TerminalExited" xml:space="preserve"><value>{0} exited with code {1}.</value></data>
   <data name="Debug_TheProgram" xml:space="preserve"><value>The program</value></data>
   <!-- MainWindow: refactoring prompts -->
   <data name="Refactor_ExtractPartial_Title" xml:space="preserve"><value>Extract to Partial View</value></data>
@@ -1177,8 +1233,12 @@
   <data name="Language_Title" xml:space="preserve"><value>Language</value></data>
   <data name="Language_Prompt" xml:space="preserve"><value>Treat this file as:</value></data>
   <data name="Status_Caret" xml:space="preserve"><value>Ln {0}, Col {1}</value></data>
+  <data name="Status_LinkedEditorProject" xml:space="preserve"><value>Project: {0}</value></data>
+  <data name="Status_LinkedEditorFramework" xml:space="preserve"><value>Target framework</value></data>
+  <data name="Status_LinkedEditorFrameworkPrompt" xml:space="preserve"><value>Choose the target framework for this editor tab.</value></data>
   <data name="Status_CaretSelected" xml:space="preserve"><value>Ln {0}, Col {1} ({2} selected)</value></data>
   <!-- MainWindow: toolbar and dialog labels -->
+  <data name="Toolbar_BuildPlatform" xml:space="preserve"><value>Build platform</value></data>
   <data name="Toolbar_BuildConfiguration" xml:space="preserve"><value>Build configuration</value></data>
   <data name="Toolbar_StartupProject" xml:space="preserve"><value>Startup project</value></data>
   <data name="Open_Filter_Sqlite" xml:space="preserve"><value>SQLite databases</value></data>
@@ -1275,6 +1335,34 @@
   <data name="ChangeSignature_NewParameter" xml:space="preserve"><value>{0} As {1}   (new, passing {2})</value></data>
   <!-- Code editor and Output messages -->
   <data name="Editor_Copied" xml:space="preserve"><value>Copied {0}</value></data>
+  <data name="Editor_RecoveryFound" xml:space="preserve"><value>Unsaved editor changes from a previous Basalt session were found.</value></data>
+  <data name="Editor_RecoveryMatching" xml:space="preserve"><value>{0} — recovery copy: {1}</value></data>
+  <data name="Editor_RecoveryConflict" xml:space="preserve"><value>{0} — the original changed or could not be read. Recovery copy: {1}</value></data>
+  <data name="Editor_RecoveryTitle" xml:space="preserve"><value>Recover unsaved documents</value></data>
+  <data name="Editor_RecoverySourceChanged" xml:space="preserve"><value>{0} (original changed or unavailable)</value></data>
+  <data name="Editor_RecoveryExportFailed" xml:space="preserve"><value>Could not save the recovery copy. {0}</value></data>
+  <data name="Editor_RecoveryRestore" xml:space="preserve"><value>Restore in editor</value></data>
+  <data name="Editor_RecoveryRestored" xml:space="preserve"><value>Recovered changes are open in the editor. Save the document to write them to disk.</value></data>
+  <data name="Editor_RecoveryRestoreConflict" xml:space="preserve"><value>The source or recovery copy changed, is unavailable, or is already in use. You can still save the recovered text as a copy.</value></data>
+  <data name="Editor_RecoveryCompare" xml:space="preserve"><value>Compare changes</value></data>
+  <data name="Editor_RecoveryCompareDiskTitle" xml:space="preserve"><value>{0} — disk to recovered text</value></data>
+  <data name="Editor_RecoveryCompareBaselineTitle" xml:space="preserve"><value>{0} — saved baseline to recovered text (source unavailable)</value></data>
+  <data name="Editor_RecoveryDiscard" xml:space="preserve"><value>Discard copy</value></data>
+  <data name="Editor_RecoveryDiscardConfirm" xml:space="preserve"><value>Delete the recovery copy for {0}? The source file will be kept.</value></data>
+  <data name="Editor_RecoveryDiscardUnavailable" xml:space="preserve"><value>The recovery copy could not be discarded. It may have changed or be in use.</value></data>
+  <data name="Editor_RecoveryWriteFailed" xml:space="preserve"><value>Recovery copy could not be saved for {0}.</value></data>
+  <data name="Editor_RecoveryWriteFailedDetail" xml:space="preserve"><value>{0} {1}</value></data>
+  <data name="Editor_RecoveryWriteResumed" xml:space="preserve"><value>Recovery copy saved for {0}.</value></data>
+  <data name="Editor_RecoveryDesignerBackup" xml:space="preserve"><value>Designer save backup for {0}: {1}</value></data>
+  <data name="Editor_RecoveryDesignerBackups" xml:space="preserve"><value>Designer backups</value></data>
+  <data name="Editor_RecoveryDesignerRestore" xml:space="preserve"><value>Restore original files</value></data>
+  <data name="Editor_RecoveryDesignerPaths" xml:space="preserve"><value>Paths recorded for this save</value></data>
+  <data name="Editor_RecoveryDesignerIncomplete" xml:space="preserve"><value>The save record is incomplete. Use the recorded paths to inspect the available copies.</value></data>
+  <data name="Editor_RecoveryDesignerDescription" xml:space="preserve"><value>Select an interrupted save to restore the original files. Files created by that save will be removed only if their contents have not changed.</value></data>
+  <data name="Editor_RecoveryDesignerOpenFiles" xml:space="preserve"><value>Close the listed files before restoring their backups.</value></data>
+  <data name="Editor_RecoveryDesignerConflict" xml:space="preserve"><value>A file or backup has changed. Check the backup paths in Output.</value></data>
+  <data name="Editor_RecoveryDesignerRestored" xml:space="preserve"><value>Original files restored. The backup copies are still available at the paths in Output.</value></data>
+  <data name="Editor_RecoveryDesignerFailed" xml:space="preserve"><value>Could not restore the designer backups: {0}</value></data>
   <data name="BreakpointCondition_Title" xml:space="preserve"><value>Breakpoint — {0}:{1}</value></data>
   <!-- Theme names shown in Settings -->
   <data name="Theme_Light" xml:space="preserve"><value>Light</value></data>
@@ -1437,6 +1525,13 @@
   <data name="Status_ChordWaiting" xml:space="preserve"><value>({0}) was pressed. Waiting for second key of chord...</value></data>
   <data name="Menu_Build_RebuildSolution" xml:space="preserve"><value>Rebuild Solution</value></data>
   <data name="Menu_Build_CleanSolution" xml:space="preserve"><value>Clean Solution</value></data>
+  <data name="Menu_Build_RestorePackages" xml:space="preserve"><value>Restore NuGet Packages</value></data>
+  <data name="Status_RestoringPackages" xml:space="preserve"><value>Restoring NuGet packages…</value></data>
+  <data name="Status_PackagesRestored" xml:space="preserve"><value>NuGet packages restored.</value></data>
+  <data name="Status_PackageRestoreFailed" xml:space="preserve"><value>NuGet package restore failed. See Build Output.</value></data>
+  <data name="Status_PackageRestoreStopped" xml:space="preserve"><value>NuGet package restore stopped.</value></data>
+  <data name="Status_PackageRestoreSelectionChanged" xml:space="preserve"><value>The project or configuration changed. Run Restore NuGet Packages again.</value></data>
+  <data name="Status_BuildSelectionChanged" xml:space="preserve"><value>The project or configuration changed. Run the build command again.</value></data>
   <data name="Menu_Build_BuildProject" xml:space="preserve"><value>Build {0}</value></data>
   <data name="Menu_Build_RebuildProject" xml:space="preserve"><value>Rebuild {0}</value></data>
   <data name="Menu_Build_CleanProject" xml:space="preserve"><value>Clean {0}</value></data>
@@ -1467,8 +1562,10 @@
   <data name="Debug_LaunchProfileInvalid" xml:space="preserve"><value>{0} could not be used ({1}). The program starts without its launch profile.</value></data>
   <data name="Debug_TestRunInProgress" xml:space="preserve"><value>A test run is in progress. Stop it before starting the debugger.</value></data>
   <data name="Test_DebugHostTimeout" xml:space="preserve"><value>The test host did not report its process id within {0} seconds, so no debugger could attach. The test run was stopped.</value></data>
-  <data name="Test_DebugMultiTarget" xml:space="preserve"><value>{0} targets several frameworks, so there is more than one test host to attach to. Build it for a single TargetFramework to debug a test.</value></data>
-  <data name="Test_DebugTestingPlatform" xml:space="preserve"><value>{0} runs its tests with Microsoft.Testing.Platform, which has no test host to attach to. Debug Test works with VSTest projects; to debug this one, start it from Debug > Attach to Process.</value></data>
+  <data name="Test_DebugMultiTarget" xml:space="preserve"><value>Select a target framework declared by {0} before debugging a test.</value></data>
+  <data name="Test_DebugFrameworkTitle" xml:space="preserve"><value>Test Target Framework</value></data>
+  <data name="Test_DebugFrameworkStart" xml:space="preserve"><value>Debug Test</value></data>
+  <data name="Test_DebugTestingPlatform" xml:space="preserve"><value>{0} must build an executable Microsoft.Testing.Platform test application to use Debug Test.</value></data>
   <data name="DatabaseClient_ForeignKeyMark" xml:space="preserve"><value>FK</value></data>
   <data name="DatabaseClient_FilterWatermark" xml:space="preserve"><value>Filter objects by name</value></data>
   <data name="DatabaseClient_FilterNoMatch" xml:space="preserve"><value>No object matches "{0}".</value></data>
@@ -1730,8 +1827,13 @@
   <data name="References_PackageCentralSettingsUncertain" xml:space="preserve"><value>Central package settings cannot be determined from this project text. Edit the reference and its version in the MSBuild files.</value></data>
   <data name="Editor_SmartTagAddImport" xml:space="preserve"><value>Imports {0}</value></data>
   <data name="Build_LegacyWindowsFormsProject" xml:space="preserve"><value>The Windows Forms project {0} uses the legacy .NET Framework project format. Migrate it to an SDK-style project targeting modern .NET before building or running it on this system.</value></data>
+  <data name="Build_WindowsComReferenceDeclared" xml:space="preserve"><value>The project {0} declares Windows COM references. If the build requires them, use Visual Studio MSBuild on Windows.</value></data>
+  <data name="Build_WindowsWpfDeclared" xml:space="preserve"><value>The project {0} declares WPF support. If the build requires WPF, use the native Windows Desktop SDK on Windows.</value></data>
   <data name="Metadata_SourceHeader" xml:space="preserve"><value>Assembly: {0}. Read-only declarations from metadata; method implementations are not shown.</value></data>
   <data name="Workspace_ConstantsUnavailable" xml:space="preserve"><value>Visual Basic compiler constants could not be recovered for {0}. Conditional compilation in the editor may differ from the build.</value></data>
+  <data name="Workspace_ReferencesUnresolved" xml:space="preserve"><value>Some references for {0} could not be resolved. Editor features for the affected types may be unavailable. Choose {1} in the {2} menu to restore the references and refresh the editor.</value></data>
+  <data name="Workspace_MsBuildNotFound" xml:space="preserve"><value>No .NET SDK that this version of the IDE can load was found. Install the .NET 10 SDK and start the IDE again.</value></data>
+  <data name="Workspace_MsBuildArchitectureMismatch" xml:space="preserve"><value>The available MSBuild installations use a different architecture from this Basalt executable ({0}). Install a {0} .NET SDK or use the Basalt build that matches your installed SDK.</value></data>
   <data name="Rename_InvalidName" xml:space="preserve"><value>'{0}' is not a valid name.</value></data>
   <data name="Rename_FileNotInSolution" xml:space="preserve"><value>That file is not part of the solution.</value></data>
   <data name="Rename_NothingAtPosition" xml:space="preserve"><value>There is nothing to rename here.</value></data>

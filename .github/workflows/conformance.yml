@@ -9,8 +9,19 @@ on:
 jobs:
   record:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net10.0, net11.0]
     steps:
       - uses: actions/checkout@v4
+      - name: Select the .NET 11 SDK
+        if: matrix.framework == 'net11.0'
+        shell: pwsh
+        run: |
+          $sdkConfig = Get-Content global.json -Raw | ConvertFrom-Json
+          $sdkConfig.sdk.version = '11.0.100'
+          $sdkConfig | ConvertTo-Json | Set-Content global.json
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -24,6 +35,7 @@ jobs:
             commit = $env:GITHUB_SHA
             runId = $env:GITHUB_RUN_ID
             runAttempt = $env:GITHUB_RUN_ATTEMPT
+            framework = '${{ matrix.framework }}'
             imageOS = $env:ImageOS
             imageVersion = $env:ImageVersion
             recordedUtc = [DateTime]::UtcNow.ToString('o')
@@ -39,9 +51,9 @@ jobs:
       - name: Build and run Windows recorders
         shell: pwsh
         run: |
-          dotnet publish tests/Basalt.Forms.Goldens -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o "$env:RUNNER_TEMP/forms-recorder"
+          dotnet publish tests/Basalt.Forms.Goldens -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:BasaltConformanceFramework=${{ matrix.framework }} -o "$env:RUNNER_TEMP/forms-recorder"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet publish tests/Basalt.Drawing.Goldens -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o "$env:RUNNER_TEMP/drawing-recorder"
+          dotnet publish tests/Basalt.Drawing.Goldens -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:BasaltConformanceFramework=${{ matrix.framework }} -o "$env:RUNNER_TEMP/drawing-recorder"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/forms-recorder/Basalt.Forms.Goldens.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -51,6 +63,11 @@ jobs:
           $formsOutput = "$env:RUNNER_TEMP/forms-recorder/goldens"
           $formsEnvironment = Get-Content "$formsOutput/environment.json" -Raw | ConvertFrom-Json
           if ($formsEnvironment.DeviceDpi -ne 96) { throw "Forms recorder DPI must be 96; got $($formsEnvironment.DeviceDpi)." }
+          $drawingMeasurements = Get-Content "$env:RUNNER_TEMP/drawing-recorder/goldens/measurements.json" -Raw | ConvertFrom-Json
+          $expectedRuntime = '.NET ' + '${{ matrix.framework }}'.Substring(3) + '.*'
+          if ($formsEnvironment.Runtime -notlike $expectedRuntime -or $drawingMeasurements.environment.framework -notlike $expectedRuntime) {
+            throw "Recorder runtime mismatch. Expected $expectedRuntime; Forms $($formsEnvironment.Runtime), Drawing $($drawingMeasurements.environment.framework)."
+          }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/oracles/forms/Visual", "$env:RUNNER_TEMP/oracles/drawing" | Out-Null
           Copy-Item "$formsOutput/behaviour.json", "$formsOutput/environment.json" "$env:RUNNER_TEMP/oracles/forms/"
           Copy-Item "$formsOutput/visual/*" "$env:RUNNER_TEMP/oracles/forms/Visual/" -Recurse
@@ -60,7 +77,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: windows-conformance-oracles
+          name: windows-conformance-oracles-${{ matrix.framework }}
           path: ${{ runner.temp }}/oracles
           if-no-files-found: error
           retention-days: 30
@@ -71,6 +88,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
+        framework: [net10.0, net11.0]
     runs-on: ${{ matrix.os }}
     env:
       BASALT_REQUIRE_FORMS_GOLDENS: '1'
@@ -81,26 +99,33 @@ jobs:
       BASALT_DRAWING_DIFF_DIRECTORY: ${{ runner.temp }}/conformance-results/drawing-diffs
     steps:
       - uses: actions/checkout@v4
+      - name: Select the .NET 11 SDK
+        if: matrix.framework == 'net11.0'
+        shell: pwsh
+        run: |
+          $sdkConfig = Get-Content global.json -Raw | ConvertFrom-Json
+          $sdkConfig.sdk.version = '11.0.100'
+          $sdkConfig | ConvertTo-Json | Set-Content global.json
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
       - uses: actions/download-artifact@v4
         with:
-          name: windows-conformance-oracles
+          name: windows-conformance-oracles-${{ matrix.framework }}
           path: ${{ runner.temp }}/oracles
 
       - name: Compare Forms behaviour and visuals
-        run: dotnet test tests/Basalt.Forms.Tests --filter "FullyQualifiedName~BehaviourGoldenTests|FullyQualifiedName~VisualGoldenTests" --logger "trx;LogFileName=forms.trx" --results-directory "${{ runner.temp }}/conformance-results"
+        run: dotnet test tests/Basalt.Forms.Tests -p:BasaltConformanceFramework=${{ matrix.framework }} --filter "FullyQualifiedName~BehaviourGoldenTests|FullyQualifiedName~VisualGoldenTests|FullyQualifiedName~The_assembly_answers_to_the_name_binaries_ask_for" --logger "trx;LogFileName=forms.trx" --results-directory "${{ runner.temp }}/conformance-results"
 
       - name: Compare Drawing pixels
         if: success() || failure()
-        run: dotnet test tests/Basalt.Drawing.Tests --filter "FullyQualifiedName~GoldenTests" --logger "trx;LogFileName=drawing.trx" --results-directory "${{ runner.temp }}/conformance-results"
+        run: dotnet test tests/Basalt.Drawing.Tests -p:BasaltConformanceFramework=${{ matrix.framework }} --filter "FullyQualifiedName~GoldenTests|FullyQualifiedName~The_assembly_answers_to_the_name_binaries_ask_for" --logger "trx;LogFileName=drawing.trx" --results-directory "${{ runner.temp }}/conformance-results"
 
       - name: Archive comparison results and images
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: conformance-results-${{ matrix.os }}
+          name: conformance-results-${{ matrix.os }}-${{ matrix.framework }}
           path: ${{ runner.temp }}/conformance-results
           if-no-files-found: warn
           retention-days: 30

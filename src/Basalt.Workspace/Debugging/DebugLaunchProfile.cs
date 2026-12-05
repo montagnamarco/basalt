@@ -21,11 +21,29 @@ public static class DebugLaunchProfile
     /// </summary>
     /// <param name="projectPath">The project file.</param>
     /// <param name="defaultDirectory">The working directory when the profile names none.</param>
-    public static LaunchOptions For(string projectPath, string? defaultDirectory)
+    public static LaunchOptions For(string projectPath, string? defaultDirectory) =>
+        CreateOptions(LaunchSettings.Load(projectPath), projectPath, defaultDirectory);
+
+    internal static LaunchOptions? ForLegacy(string projectPath)
     {
         var settings = LaunchSettings.Load(projectPath);
-        var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        if (!settings.IsLegacy || settings.CommandName != "Project") return null;
 
+        var options = CreateOptions(settings, projectPath, defaultDirectory: null);
+        var environment = new Dictionary<string, string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+        {
+            ["DOTNET_LAUNCH_PROFILE"] = settings.ProfileName
+        };
+        foreach (var (name, value) in options.Environment)
+            environment[name] = value;
+
+        return options with { Environment = environment };
+    }
+
+    private static LaunchOptions CreateOptions(LaunchSettings settings, string projectPath, string? defaultDirectory)
+    {
+        var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
         // A profile that does not run the project (IIS Express, Executable) is none of the debugger's business, as it
         // is none of "dotnet run"'s.
         if (settings.CommandName is { Length: > 0 } command && command != "Project")

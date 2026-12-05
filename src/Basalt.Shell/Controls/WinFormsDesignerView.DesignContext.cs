@@ -12,7 +12,24 @@ namespace Basalt.Shell.Controls;
 /// </summary>
 internal sealed partial class WinFormsDesignerView
 {
-    private readonly Func<Action<string, string, long>, IDisposable>? _subscribeToBuilds;
+    internal Func<string, string?>? FindProjectForFile { get; init; }
+
+    private string? DesignerProjectPath
+    {
+        get
+        {
+            if (_document.OwningProjectPath is { } owner) return owner;
+            if (FindProjectForFile is null) return WinFormsProjectResources.FindProject(_document.FilePath);
+
+            var project = FindProjectForFile(_document.FilePath);
+            return project is not null && project.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
+                ? project
+                : null;
+        }
+    }
+
+    private readonly Func<Action<string, string?, long>, IDisposable>? _subscribeToBuilds;
+    private readonly Func<string, long, bool>? _isDesignerBuildInvalidated;
     private readonly Action<string>? _writeOutput;
     private IDisposable? _buildSubscription;
     private WinFormsDesignAssemblyContext? _designContext;
@@ -28,7 +45,7 @@ internal sealed partial class WinFormsDesignerView
     /// A context loaded while the view was busy, with the id of its build. It waits here and is applied once the view
     /// is idle again (see <see cref="ApplyPendingDesignContext"/>).
     /// </summary>
-    private (WinFormsDesignAssemblyContext Context, long BuildId)? _pendingDesignContext;
+    private (WinFormsDesignAssemblyContext? Context, long BuildId)? _pendingDesignContext;
 
     /// <summary>The Forms toolbox entries, which do not change with the project; built once.</summary>
     private static readonly WinFormsToolboxItem[] BuiltInToolboxItems = BuildBuiltInToolboxItems();
@@ -46,16 +63,25 @@ internal sealed partial class WinFormsDesignerView
     /// build overwrite its files. A swap that fails keeps the previous context, releases the new one, and does
     /// not record the build as applied, so the same build can be applied again.
     /// </remarks>
-    private async void OnProjectBuilt(string builtProject, string outputAssemblyPath, long buildId)
+    private async void OnProjectBuilt(string builtProject, string? outputAssemblyPath, long buildId)
     {
-        var project = WinFormsProjectResources.FindProject(_document.FilePath);
-        if (_disposed || project is null || !SamePath(builtProject, project)) return;
+        var project = DesignerProjectPath;
+        if (_disposed || project is null || !PathIdentity.Same(builtProject, project)) return;
 
         // Only a build the designer has applied is skipped. The id, not the output's path and write time, identifies
         // a build: a second build can leave the output file unchanged when only a referenced library changed.
         if (buildId == _appliedBuildId) return;
 
         var request = ++_designContextRequest;
+        if (outputAssemblyPath is null)
+        {
+            if (IsBusyForDesignContext)
+                QueuePendingDesignContext(null, buildId);
+            else
+                ApplyDesignContext(null, buildId);
+            return;
+        }
+
         WinFormsDesignAssemblyContext context;
         try
         {
@@ -64,11 +90,12 @@ internal sealed partial class WinFormsDesignerView
         catch (Exception exception)
         {
             // The context already loaded keeps the designer working. The build is not recorded, so it can be asked for again.
-            ReportDesignContextFailure(exception);
+            if (!IsDesignContextBuildInvalidated(buildId))
+                ReportDesignContextFailure(exception);
             return;
         }
 
-        if (_disposed || request != _designContextRequest)
+        if (_disposed || request != _designContextRequest || IsDesignContextBuildInvalidated(buildId))
         {
             context.Unload();
             return;
@@ -94,7 +121,7 @@ internal sealed partial class WinFormsDesignerView
     /// session cannot build its preview on the context, the previous one stays in use and the new one is released,
     /// and the build is not recorded as applied.
     /// </summary>
-    private void ApplyDesignContext(WinFormsDesignAssemblyContext context, long buildId)
+    private void ApplyDesignContext(WinFormsDesignAssemblyContext? context, long buildId)
     {
         var previous = _designContext;
         _designContext = context;
@@ -107,13 +134,14 @@ internal sealed partial class WinFormsDesignerView
         {
             _designContext = previous;
             _surface.DesignContext = previous;
-            context.Unload();
+            context?.Unload();
             ReportDesignContextFailure(exception);
             return;
         }
 
         _appliedBuildId = buildId;
-        LogLibraryFailures(context);
+        if (context is not null)
+            LogLibraryFailures(context);
 
         // The preview has disposed the controls of the previous context by now.
         try
@@ -155,11 +183,11 @@ internal sealed partial class WinFormsDesignerView
     /// Keeps the newest context for the edit that is running. An older one waiting there is released, since
     /// only the latest build matters.
     /// </summary>
-    private void QueuePendingDesignContext(WinFormsDesignAssemblyContext context, long buildId)
+    private void QueuePendingDesignContext(WinFormsDesignAssemblyContext? context, long buildId)
     {
         var replaced = _pendingDesignContext;
         _pendingDesignContext = (context, buildId);
-        replaced?.Context.Unload();
+        replaced?.Context?.Unload();
     }
 
     /// <summary>
@@ -171,9 +199,13 @@ internal sealed partial class WinFormsDesignerView
         if (_pendingDesignContext is not { } pending || IsBusyForDesignContext) return;
         _pendingDesignContext = null;
 
-        if (_disposed) pending.Context.Unload();
+        if (_disposed || pending.Context is not null && IsDesignContextBuildInvalidated(pending.BuildId))
+            pending.Context?.Unload();
         else ApplyDesignContext(pending.Context, pending.BuildId);
     }
+
+    private bool IsDesignContextBuildInvalidated(long buildId) =>
+        DesignerProjectPath is { } project && _isDesignerBuildInvalidated?.Invoke(project, buildId) == true;
 
     private void SubscribeToBuilds() => _buildSubscription ??= _subscribeToBuilds?.Invoke(OnProjectBuilt);
 
@@ -222,7 +254,7 @@ internal sealed partial class WinFormsDesignerView
     /// </remarks>
     private IReadOnlyList<WinFormsToolboxItem> ProjectToolboxItems()
     {
-        if (_designContext is null || WinFormsProjectResources.FindProject(_document.FilePath) is not { } project)
+        if (_designContext is null || DesignerProjectPath is not { } project)
             return [];
 
         var items = new List<WinFormsToolboxItem>();
@@ -261,9 +293,6 @@ internal sealed partial class WinFormsDesignerView
         UnsubscribeFromBuilds();
         SubscribeToBuilds();
     }
-
-    private static bool SamePath(string first, string second) =>
-        string.Equals(Path.GetFullPath(first), Path.GetFullPath(second), StringComparison.OrdinalIgnoreCase);
 
     private static WinFormsToolboxItem[] BuildBuiltInToolboxItems() =>
         [.. WinFormsToolboxCatalog.Describe(typeof(Forms.Control).Assembly, typeof(Forms.Control))

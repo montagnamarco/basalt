@@ -90,7 +90,10 @@ internal sealed class EditorSmartTagTransaction
         {
             foreach (var snapshot in _snapshots)
             {
-                var document = snapshot.Document ?? new EditorDocumentViewModel(snapshot.Change.FilePath, snapshot.Change.OriginalText);
+                var document = snapshot.Document ?? new EditorDocumentViewModel(snapshot.Change.FilePath, snapshot.Change.OriginalText)
+                {
+                    HasDiskBaseline = snapshot.DiskText is not null,
+                };
                 applied.Add((snapshot, document, snapshot.Document is null));
                 if (snapshot.Document is null)
                 {

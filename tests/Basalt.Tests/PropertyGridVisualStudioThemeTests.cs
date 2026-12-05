@@ -1,10 +1,8 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -136,29 +134,6 @@ public class PropertyGridVisualStudioThemeTests
     private static Border Row(PropertyGrid grid, string name) => grid.Rows.OfType<Border>()
         .Single(row => row.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == name));
 
-    private static void AssertPixel(Window window, Point point, Color expected)
-    {
-        using var bitmap = new RenderTargetBitmap(new PixelSize(360, 260));
-        bitmap.Render(window);
-        var filename = window.ActualThemeVariant == ThemeVariant.Dark
-            ? "basalt-vs-property-grid-dark.png"
-            : "basalt-vs-property-grid-light.png";
-        bitmap.Save(Path.Combine(Path.GetTempPath(), filename), new PngBitmapEncoderOptions());
-        var bytes = new byte[360 * 260 * 4];
-        var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-
-        try
-        {
-            bitmap.CopyPixels(new PixelRect(0, 0, 360, 260), pin.AddrOfPinnedObject(), bytes.Length, 360 * 4);
-        }
-        finally
-        {
-            pin.Free();
-        }
-
-        var offset = ((int)point.Y * 360 + (int)point.X) * 4;
-        Assert.Equal(expected.R, bytes[offset]);
-        Assert.Equal(expected.G, bytes[offset + 1]);
-        Assert.Equal(expected.B, bytes[offset + 2]);
-    }
+    private static void AssertPixel(Window window, Point point, Color expected) =>
+        Assert.Equal(expected, Raster.Of(window).At((int)point.X, (int)point.Y));
 }

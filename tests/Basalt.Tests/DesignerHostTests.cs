@@ -1,6 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
+using Basalt.Designer;
+using Basalt.Designer.Model;
+using Basalt.Designer.Toolbox;
 using Basalt.Shell.Controls;
 using Basalt.Shell.ViewModels;
 
@@ -88,6 +91,7 @@ public sealed class DesignerHostTests : IDisposable
         await window.SettleAsync();
 
         var host = HostIn(window);
+        var oldSurface = Assert.IsType<DesignSurface>(host.DesignerView);
 
         host.ShowText();
         await window.SettleAsync();
@@ -99,11 +103,73 @@ public sealed class DesignerHostTests : IDisposable
         host.ShowDesigner();
         await window.SettleAsync();
 
+        var newSurface = Assert.IsType<DesignSurface>(host.DesignerView);
+        Assert.NotSame(oldSurface, newSurface);
+        var newSession = Assert.IsType<DesignerSession>(newSurface.Session);
+        Assert.Contains("Goodbye", newSession.Document.ToXaml(), StringComparison.Ordinal);
+
         host.ShowText();
         await window.SettleAsync();
 
         Assert.Contains("Goodbye", editor.Document.Text, StringComparison.Ordinal);
         Assert.Contains("Goodbye", vm.OpenDocuments[0].Text, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task ReturningFromMarkupKeepsTheSurfaceAfterAGraphicalEdit()
+    {
+        using var window = new TestWindow();
+        var viewModel = (MainWindowViewModel)window.Window.DataContext!;
+        await viewModel.OpenFileAsync(Write(), inDesigner: true);
+        await window.SettleAsync();
+
+        var host = HostIn(window);
+        var surface = Assert.IsType<DesignSurface>(host.DesignerView);
+        var session = Assert.IsType<DesignerSession>(surface.Session);
+        var panel = XamlDocument.ControlChildren(session.Document.Root).Single();
+        var toolboxItem = new ToolboxItem("Button", "Button", "Common", """<Button Content="Added" />""");
+        session.InsertFromToolbox(toolboxItem, panel);
+
+        host.ShowText();
+        await window.SettleAsync();
+        host.ShowDesigner();
+        await window.SettleAsync();
+
+        Assert.Same(surface, host.DesignerView);
+        Assert.Contains("Added", host.Document.Text, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task DesignerCommandsFollowTheVisibleSurfaceAfterInvalidMarkupIsRepaired()
+    {
+        using var window = new TestWindow();
+        var viewModel = (MainWindowViewModel)window.Window.DataContext!;
+        await viewModel.OpenFileAsync(Write(), inDesigner: true);
+        await window.SettleAsync();
+
+        var host = HostIn(window);
+        var originalSession = Assert.IsType<DesignerSession>(viewModel.ActiveDesigner);
+        host.ShowText();
+        await window.SettleAsync();
+        var activeWhileEditingMarkup = viewModel.ActiveDesigner;
+        var editor = host.GetVisualDescendants().OfType<AvaloniaEdit.TextEditor>().Single();
+        var validMarkup = editor.Document.Text;
+        editor.Document.Text = "<Window><StackPanel></Window>";
+
+        host.ShowDesigner();
+        await window.SettleAsync();
+        var activeWhileShowingError = viewModel.ActiveDesigner;
+
+        host.ShowText();
+        editor.Document.Text = validMarkup;
+        host.ShowDesigner();
+        await window.SettleAsync();
+
+        Assert.Null(activeWhileEditingMarkup);
+        Assert.Null(activeWhileShowingError);
+        var restoredSurface = Assert.IsType<DesignSurface>(host.DesignerView);
+        Assert.NotSame(originalSession, restoredSurface.Session);
+        Assert.Same(restoredSurface.Session, viewModel.ActiveDesigner);
     }
 
     [AvaloniaFact]

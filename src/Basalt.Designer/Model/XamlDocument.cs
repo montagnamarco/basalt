@@ -15,11 +15,12 @@ public sealed class XamlDocument
     public static readonly XNamespace AvaloniaNs = "https://github.com/avaloniaui";
     public static readonly XNamespace XamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-    private XamlDocument(XDocument xml, string? filePath)
+    private XamlDocument(XDocument xml, string? filePath, string lineEnding)
     {
         Xml = xml;
         FilePath = filePath;
         Indent = MeasureIndent(xml);
+        LineEnding = lineEnding;
     }
 
     /// <summary>
@@ -59,7 +60,13 @@ public sealed class XamlDocument
     {
         // PreserveWhitespace keeps the author's original indentation.
         var xml = XDocument.Parse(xaml, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
-        return new XamlDocument(xml, filePath);
+        // XML parsing normalizes line endings, so take the layout style from the source.
+        var firstLineBreak = xaml.AsSpan().IndexOfAny('\r', '\n');
+        var lineEnding = "\n";
+        if (firstLineBreak >= 0 && xaml[firstLineBreak] == '\r')
+            lineEnding = xaml.AsSpan(firstLineBreak).StartsWith("\r\n", StringComparison.Ordinal) ? "\r\n" : "\r";
+
+        return new XamlDocument(xml, filePath, lineEnding);
     }
 
     public static XamlDocument Load(string filePath) =>
@@ -87,7 +94,9 @@ public sealed class XamlDocument
     /// <see cref="Indent"/> is the file's own, measured when it was opened,
     /// so a project indented with four spaces stays that way.
     /// </remarks>
-    public string ToXaml() => XamlFormatter.Format(Xml, Indent);
+    public string ToXaml() => XamlFormatter.Format(this, Indent);
+
+    internal string LineEnding { get; }
 
     /// <summary>
     /// Spaces per level, taken from the file as it was opened.

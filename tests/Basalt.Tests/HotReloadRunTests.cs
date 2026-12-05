@@ -26,7 +26,7 @@ public sealed class HotReloadRunTests : IDisposable
 
     private string LibraryPath => Path.Combine(_root, "Lib", "Lib.vb");
 
-    private string WriteProject(bool withLibrary = false)
+    private string WriteProject(bool withLibrary = false, int runtimeMajor = 10)
     {
         // Side by side: a project inside another's folder would take its files in with the default globbing.
         Directory.CreateDirectory(Path.GetDirectoryName(ProgramPath)!);
@@ -36,7 +36,7 @@ public sealed class HotReloadRunTests : IDisposable
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <OutputType>Exe</OutputType>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net{runtimeMajor}.0</TargetFramework>
                 <RootNamespace></RootNamespace>
               </PropertyGroup>
               {libraryReference}
@@ -47,10 +47,10 @@ public sealed class HotReloadRunTests : IDisposable
         if (!withLibrary) return path;
 
         Directory.CreateDirectory(Path.GetDirectoryName(LibraryPath)!);
-        File.WriteAllText(Path.Combine(_root, "Lib", "Lib.vbproj"), """
+        File.WriteAllText(Path.Combine(_root, "Lib", "Lib.vbproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>net{runtimeMajor}.0</TargetFramework>
                 <RootNamespace></RootNamespace>
               </PropertyGroup>
             </Project>
@@ -98,10 +98,10 @@ public sealed class HotReloadRunTests : IDisposable
     }
 
     /// <summary>Starts the program with Run and waits until it printed its first value and hot reload is connected.</summary>
-    private async Task<MainWindowViewModel> RunAndConnectAsync(bool withLibrary = false)
+    private async Task<MainWindowViewModel> RunAndConnectAsync(bool withLibrary = false, int runtimeMajor = 10)
     {
         var viewModel = new MainWindowViewModel();
-        await viewModel.OpenSolutionAsync(WriteProject(withLibrary));
+        await viewModel.OpenSolutionAsync(WriteProject(withLibrary, runtimeMajor));
         await viewModel.OpenFileAsync(withLibrary ? LibraryPath : ProgramPath);
 
         await viewModel.RunCommand.ExecuteAsync(null);
@@ -120,12 +120,15 @@ public sealed class HotReloadRunTests : IDisposable
         await viewModel.SaveCommand.ExecuteAsync(null);
     }
 
-    [AvaloniaFact(Timeout = 240_000)]
-    public async Task ASaveIsAppliedToTheRunningProgramAndReportedInOutput()
+    [AvaloniaTheory(Timeout = 240_000)]
+    [InlineData(10)]
+    [InlineData(11)]
+    public async Task ASaveIsAppliedToTheRunningProgramAndReportedInOutput(int runtimeMajor)
     {
-        Assert.SkipWhen(HotReloadTestSupport.FindRuntime() is null, "No .NET 10 runtime was found.");
+        Assert.SkipWhen(runtimeMajor > Environment.Version.Major, "This case belongs to the newer SDK test profile.");
+        Assert.SkipWhen(HotReloadTestSupport.FindRuntime(runtimeMajor) is null, $"No .NET {runtimeMajor} runtime was found.");
 
-        using var viewModel = await RunAndConnectAsync();
+        using var viewModel = await RunAndConnectAsync(runtimeMajor: runtimeMajor);
 
         await SaveEditAsync(viewModel, "Return 2");
 

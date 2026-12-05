@@ -237,7 +237,7 @@ public static class TagHelperBinder
             name = name.Substring(catalog.Prefix.Length);
         }
 
-        var descriptors = catalog.Matching(name, tag.Attributes.Select(a => a.Name).ToList(), parent);
+        var descriptors = catalog.Matching(name, tag.Attributes, parent, out var withoutEndTag);
 
         if (descriptors.Count == 0) return false;
 
@@ -245,10 +245,8 @@ public static class TagHelperBinder
         var line = html.Line + Breaks(html.Text, 0, open);
 
         // Without an end tag when written so, when HTML has none, or when a
-        // tag helper declares none (TagStructure.WithoutEndTag): <partial
+        // matching rule declares none (TagStructure.WithoutEndTag): <partial
         // name="x"> waited for a closing tag that never comes.
-        var withoutEndTag = descriptors.Any(d => d.Rules.Any(r => r.WithoutEndTag));
-
         if (tag.SelfClosing || VoidElements.Contains(name) || withoutEndTag)
         {
             var mode = tag.SelfClosing ? TagHelperElementMode.SelfClosing : TagHelperElementMode.StartTagOnly;

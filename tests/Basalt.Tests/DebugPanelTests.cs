@@ -55,11 +55,29 @@ public class CallStackPanelTests
     }
 
     [AvaloniaFact]
+    public void ReplacingTheStackDoesNotReportAUserSelection()
+    {
+        var panel = new CallStackPanel();
+        panel.Show([Frame("FirstStop", 6), Frame("Caller", 20)]);
+        panel.SelectForTests(1);
+        var selections = new List<int>();
+        panel.FrameSelected += (_, index) => selections.Add(index);
+
+        panel.Show([Frame("SecondStop", 8), Frame("Caller", 20)], selected: 0);
+
+        Assert.Equal(0, panel.SelectedFrame);
+        Assert.Empty(selections);
+        panel.SelectForTests(1);
+        Assert.Equal(1, Assert.Single(selections));
+    }
+
+    [AvaloniaFact]
     public void ClearingReleasesTheSelectedFrameAndItsItems()
     {
         var panel = new CallStackPanel();
         panel.Show([Frame("Main", 6)]);
-        var list = Assert.IsType<ListBox>(panel.Content);
+        var stack = Assert.IsType<DockPanel>(panel.Content);
+        var list = Assert.Single(stack.Children.OfType<ListBox>());
 
         panel.Clear();
 

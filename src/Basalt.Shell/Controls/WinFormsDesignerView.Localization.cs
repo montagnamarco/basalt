@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Threading;
 using Basalt.Core.Localization;
 using Basalt.Shell.ViewModels;
 using Basalt.Workspace;
@@ -9,6 +10,8 @@ internal sealed partial class WinFormsDesignerView
 {
     /// <summary>The culture .resx buffers this view has shown or written, by path, for hosts without a find hook.</summary>
     private readonly Dictionary<string, EditorDocumentViewModel> _cultureBuffers = new(StringComparer.Ordinal);
+    private readonly HashSet<EditorDocumentViewModel> _observedCultureBuffers = [];
+    private int _cultureRefreshGeneration;
 
     /// <summary>The session behind the surface, for the Language and Localizable rows and for tests.</summary>
     internal WinFormsDesignerSession? DesignerSession => _session;
@@ -25,14 +28,15 @@ internal sealed partial class WinFormsDesignerView
         culture => RunEditAsync(() => SetLanguageAsync(culture)));
 
     /// <summary>
-    /// The cultures Language offers: every neutral culture the runtime knows, sorted by display name. The
+    /// The cultures Language offers: neutral and regional cultures, sorted by display name. The
     /// current culture is added when it is not in that list, so the grid can always show what is shown.
     /// </summary>
     internal static IReadOnlyList<string> LanguageChoices(string? current)
     {
-        var names = CultureInfo.GetCultures(CultureTypes.NeutralCultures)
+        var names = CultureInfo.GetCultures(CultureTypes.NeutralCultures | CultureTypes.SpecificCultures)
             .Where(culture => culture.Name.Length > 0)
             .Select(culture => culture.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (current is not null && !names.Contains(current, StringComparer.OrdinalIgnoreCase))
         {
@@ -63,9 +67,9 @@ internal sealed partial class WinFormsDesignerView
     internal async Task SetLanguageAsync(string? culture)
     {
         if (_disposed || _session is not { } session) return;
-        var cultureResources = culture is null ? null : await LoadCultureResourcesAsync(session, culture);
+        ++_cultureRefreshGeneration;
         BindCultureResourceEditing(session);
-        session.SetCulture(culture, cultureResources);
+        await session.SetCultureAsync(culture);
         ShowProblems();
     }
 
@@ -79,7 +83,7 @@ internal sealed partial class WinFormsDesignerView
         if (_disposed || !ReferenceEquals(session, _session))
             throw new InvalidOperationException(Localizer.Get(StringKeys.WinFormsDesignerCodeChanged));
         if (buffer is null) return null;
-        _cultureBuffers[CulturePath(culture)] = buffer;
+        RememberCultureBuffer(CulturePath(culture), buffer);
         var parsed = await ParseResourcesAsync(buffer.Text);
         return parsed.Document ?? throw new FormatException(parsed.Problem);
     }
@@ -139,6 +143,54 @@ internal sealed partial class WinFormsDesignerView
         ? _cultureBuffers.GetValueOrDefault(path)
         : _findCode(path);
 
+    private void RememberCultureBuffer(string path, EditorDocumentViewModel buffer)
+    {
+        _cultureBuffers[path] = buffer;
+        if (_attached && _observedCultureBuffers.Add(buffer))
+            buffer.Saved += CultureBufferSaved;
+    }
+
+    private void StopObservingCultureBuffers()
+    {
+        ++_cultureRefreshGeneration;
+        foreach (var buffer in _observedCultureBuffers)
+            buffer.Saved -= CultureBufferSaved;
+        _observedCultureBuffers.Clear();
+    }
+
+    private async void CultureBufferSaved(object? sender, EventArgs args)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => CultureBufferSaved(sender, args));
+            return;
+        }
+
+        if (_disposed || !_attached || sender is not EditorDocumentViewModel buffer
+            || !_observedCultureBuffers.Contains(buffer) || _session is not { Culture: { } culture } session
+            || !AffectsCurrentCulture(buffer, culture))
+            return;
+
+        var generation = ++_cultureRefreshGeneration;
+        var cultureSource = session.CultureResourceSource;
+        bool StillCurrent() => !_disposed && _attached && generation == _cultureRefreshGeneration
+            && ReferenceEquals(session, _session) && session.Culture == culture
+            && session.CultureResourceSource == cultureSource && _document.Text == session.Document.Source;
+
+        try
+        {
+            await session.SetCultureAsync(culture, StillCurrent);
+        }
+        catch (Exception exception)
+        {
+            if (StillCurrent()) ShowError(exception);
+        }
+    }
+
+    private bool AffectsCurrentCulture(EditorDocumentViewModel buffer, string culture) =>
+        WinFormsDesignerSession.ParentCultures(culture).Prepend(culture)
+            .Any(name => ReferenceEquals(CachedCultureBuffer(CulturePath(name)), buffer));
+
     /// <summary>
     /// Wires the culture .resx the way <c>BindResourceEditing</c> wires the neutral one. Each callback names the
     /// culture its edit was made in: the session may have moved to another language by the time an undo runs,
@@ -156,7 +208,7 @@ internal sealed partial class WinFormsDesignerView
             if (_disposed || !ReferenceEquals(session, _session)
                 || (buffer.Text != expected && buffer.Text != replacement))
                 throw new InvalidOperationException(Localizer.Get(StringKeys.WinFormsDesignerCodeChanged));
-            _cultureBuffers[path] = buffer;
+            RememberCultureBuffer(path, buffer);
         };
         // Verified for every culture file before any of them is written, so a stale buffer stops the edit before a write.
         session.VerifyCultureResourceSource = (culture, expected, replacement) =>
@@ -178,7 +230,7 @@ internal sealed partial class WinFormsDesignerView
                     throw new InvalidOperationException(Localizer.Get(StringKeys.WinFormsDesignerCodeChanged));
                 buffer.Text = replacement;
             }
-            _cultureBuffers[path] = buffer;
+            RememberCultureBuffer(path, buffer);
         };
     }
 

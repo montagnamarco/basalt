@@ -1,4 +1,5 @@
 using Basalt.Razor.Vb.LanguageServer;
+using Basalt.Workspace;
 using OmniSharp.Extensions.LanguageServer.Protocol;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 
@@ -40,6 +41,9 @@ public sealed class TagHelperCompletionTests : IDisposable
 
     private async Task<IReadOnlyList<string>> LabelsAsync(string view)
     {
+        var restore = await new MsBuildBuildService().RestoreAsync(Path.Combine(_root, "Site.vbproj"));
+        Assert.True(restore.Succeeded, string.Join(Environment.NewLine, restore.Diagnostics));
+
         using var compilation = new ProjectCompilation();
         compilation.StartLoading(_root);
         await compilation.Loaded;

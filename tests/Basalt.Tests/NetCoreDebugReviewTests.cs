@@ -36,6 +36,77 @@ public sealed class NetCoreDebugReviewTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ReportsTheNativeTargetsExitCode(bool throws)
+    {
+        var adapter = DebugAdapterLocator.Find();
+        Assert.SkipWhen(adapter is null, "netcoredbg is not installed.");
+
+        const string returnsExitCode = """
+            Module Program
+                Function Main() As Integer
+                    Return 23
+                End Function
+            End Module
+            """;
+        var framework = $"net{Environment.Version.Major}.0";
+        var (_, _, assembly) = await NetCoreDebugTargets.BuildAsync(
+            _root, "App", throws ? UnhandledThrower : returnsExitCode, framework: framework);
+        var directExitCode = await RunWithoutDebuggerAsync(assembly);
+        if (throws)
+            Assert.NotEqual(0, directExitCode);
+        else
+            Assert.Equal(23, directExitCode);
+
+        var adapterExitCode = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new NetCoreDebugService(() =>
+        {
+            var client = new DapClient(adapter!);
+            client.EventReceived += (_, message) =>
+            {
+                if (message.Name == "exited" && message.Body?["exitCode"]?.GetValue<int>() is int code)
+                    adapterExitCode.TrySetResult(code);
+            };
+            return client;
+        });
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.Paused += (_, _) => paused.TrySetResult();
+        service.Exited += (_, exitCode) => exited.TrySetResult(exitCode);
+
+        await service.LaunchAsync(assembly);
+        if (throws)
+        {
+            await paused.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Contains("boom unhandled", service.StoppedException);
+            await service.ContinueAsync();
+        }
+
+        var reportedExitCode = await exited.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var rawExitCode = await adapterExitCode.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(rawExitCode, reportedExitCode);
+
+        Assert.SkipWhen(OperatingSystem.IsMacOS() && rawExitCode == 0,
+            $"netcoredbg reported 0 for direct process exit {directExitCode} on macOS (Samsung/netcoredbg#256).");
+        Assert.Equal(directExitCode, reportedExitCode);
+    }
+
+    private static async Task<int> RunWithoutDebuggerAsync(string assembly)
+    {
+        using var process = Process.Start(new ProcessStartInfo("dotnet")
+        {
+            ArgumentList = { assembly },
+            WorkingDirectory = Path.GetDirectoryName(assembly),
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        })!;
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        return process.ExitCode;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task AnUnhandledExceptionStopsWithItsTypeAndMessageWhetherOrNotTheFiltersWereSent(bool choiceMadeAndEmpty)
     {
         // Measured with netcoredbg 3.2.0 through the real service: even after setExceptionBreakpoints with no filter
@@ -461,10 +532,10 @@ public sealed class NetCoreDebugReviewTests : IDisposable
     }
 
     [Fact]
-    public async Task DebugTestOnATestingPlatformProjectIsRefusedAtOnce()
+    public async Task DebugTestOnATestingPlatformLibraryIsRefusedAtOnce()
     {
         var project = Path.Combine(_root, "Mtp.vbproj");
-        File.WriteAllText(project, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner></PropertyGroup></Project>""");
+        File.WriteAllText(project, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Library</OutputType><UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner></PropertyGroup></Project>""");
         var service = new DotnetTestService(new BuildGate());
 
         var clock = Stopwatch.StartNew();

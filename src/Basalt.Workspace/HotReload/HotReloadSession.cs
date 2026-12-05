@@ -155,8 +155,14 @@ public sealed class HotReloadSession : IAsyncDisposable
             var builtSources = HotReloadBuiltSources.Capture(pdbProvider.GetMetadataReader());
             module = ModuleMetadata.CreateFromImage(image);
 
-            // Short, because a Unix pipe is a socket file whose path is limited to about a hundred characters.
-            var pipeName = "basalt-hr-" + Guid.NewGuid().ToString("N")[..16];
+            var pipeName = "basalt-hr-" + Guid.NewGuid().ToString("N");
+            if (!OperatingSystem.IsWindows())
+            {
+                // Unix domain sockets have a short path limit. An absolute pipe name keeps
+                // both processes independent of the length or location of their temporary directories.
+                pipeName = Path.Combine("/tmp", pipeName);
+            }
+
             pipe = new NamedPipeServerStream(
                 pipeName,
                 PipeDirection.InOut,

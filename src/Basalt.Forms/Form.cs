@@ -52,7 +52,7 @@ public partial class Form : ContainerControl
         // The state is set directly: SetVisibleCore is virtual, and an override in a
         // derived form would run before that form's own fields are initialised.
         SetTopLevel(true);
-        InitializeHidden();
+        SetVisibilityState(false);
     }
 
     protected override Size DefaultSize => new(300, 300);
@@ -566,8 +566,19 @@ public partial class Form : ContainerControl
         {
             _loaded = true;
             var closesBefore = _completedCloses;
-            CreateControl(ignoreVisible: true);
-            OnLoad(EventArgs.Empty);
+            // Controls must be selectable during the first Load so handlers
+            // can invoke commands before the native window appears.
+            SetVisibilityState(true);
+            try
+            {
+                CreateControl(ignoreVisible: true);
+                OnLoad(EventArgs.Empty);
+            }
+            finally
+            {
+                // The normal show path still owns VisibleChanged and native visibility.
+                SetVisibilityState(false);
+            }
             if (IsDisposed || !IsHandleCreated || _completedCloses != closesBefore) return;
         }
 

@@ -287,18 +287,21 @@ internal static class PathGeometry
     /// <paramref name="flatness"/> from the curve. Markers and closings stay on
     /// the points that carried them.
     /// </summary>
-    public static void Flatten(List<PointF> points, List<byte> types, float flatness)
+    public static void Flatten(List<PointF> points, List<byte> types, float flatness, bool quantizeVertices = false)
     {
         var flatPoints = new List<PointF>(points.Count);
         var flatTypes = new List<byte>(types.Count);
+        var tolerance = Math.Max(Math.Abs(flatness), 0.0001f);
+        var containsCurves = false;
 
         for (var i = 0; i < points.Count; i++)
         {
             if ((types[i] & TypeMask) == Bezier && i + 2 < points.Count && flatPoints.Count > 0)
             {
+                containsCurves = true;
                 var from = flatPoints[^1];
                 var lines = new List<PointF>();
-                Subdivide(from, points[i], points[i + 1], points[i + 2], Math.Max(flatness, 0.0001f), lines, depth: 0);
+                Subdivide(from, points[i], points[i + 1], points[i + 2], (double)tolerance * tolerance, lines, depth: 0);
 
                 // The flags of the segment's last point describe the end of the segment.
                 var flags = (byte)(types[i + 2] & ~TypeMask);
@@ -316,16 +319,38 @@ internal static class PathGeometry
             flatTypes.Add(types[i]);
         }
 
+        if (quantizeVertices && containsCurves && flatness != 0 && float.IsFinite(flatness))
+            QuantizeFlattenedVertices(flatPoints, flatness);
+
         points.Clear();
         points.AddRange(flatPoints);
         types.Clear();
         types.AddRange(flatTypes);
     }
 
-    private static void Subdivide(PointF p0, PointF p1, PointF p2, PointF p3, float flatness, List<PointF> output, int depth)
+    private static void QuantizeFlattenedVertices(List<PointF> points, float flatness)
     {
-        // Flat enough when both controls lie within the tolerance of the chord.
-        if (depth >= 16 || (DistanceToLine(p1, p0, p3) <= flatness && DistanceToLine(p2, p0, p3) <= flatness))
+        // Windows snaps the entire path after flattening a curve. The signed
+        // grid step makes the same ceiling operation round down for negative flatness.
+        var scale = 4f / flatness;
+        for (var index = 0; index < points.Count; index++)
+        {
+            var point = points[index];
+            var roundedX = MathF.Ceiling(point.X * scale) / scale;
+            var roundedY = MathF.Ceiling(point.Y * scale) / scale;
+
+            points[index] = new PointF(
+                float.IsFinite(roundedX) ? roundedX : point.X,
+                float.IsFinite(roundedY) ? roundedY : point.Y);
+        }
+    }
+
+    private static void Subdivide(PointF p0, PointF p1, PointF p2, PointF p3, double flatnessSquared,
+        List<PointF> output, int depth)
+    {
+        // A control can lie on the chord's line but beyond its endpoints, where the curve can turn back.
+        if (depth >= 16 || (DistanceToSegmentSquared(p1, p0, p3) <= flatnessSquared
+            && DistanceToSegmentSquared(p2, p0, p3) <= flatnessSquared))
         {
             output.Add(p3);
             return;
@@ -338,20 +363,24 @@ internal static class PathGeometry
         var p123 = Mid(p12, p23);
         var middle = Mid(p012, p123);
 
-        Subdivide(p0, p01, p012, middle, flatness, output, depth + 1);
-        Subdivide(middle, p123, p23, p3, flatness, output, depth + 1);
+        Subdivide(p0, p01, p012, middle, flatnessSquared, output, depth + 1);
+        Subdivide(middle, p123, p23, p3, flatnessSquared, output, depth + 1);
     }
 
     private static PointF Mid(PointF a, PointF b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2);
 
-    private static float DistanceToLine(PointF point, PointF a, PointF b)
+    private static double DistanceToSegmentSquared(PointF point, PointF start, PointF end)
     {
-        var dx = b.X - a.X;
-        var dy = b.Y - a.Y;
-        var length = MathF.Sqrt(dx * dx + dy * dy);
+        var chordX = (double)end.X - start.X;
+        var chordY = (double)end.Y - start.Y;
+        var offsetX = (double)point.X - start.X;
+        var offsetY = (double)point.Y - start.Y;
+        var lengthSquared = chordX * chordX + chordY * chordY;
+        if (lengthSquared == 0) return offsetX * offsetX + offsetY * offsetY;
 
-        if (length < 1e-6f) return MathF.Sqrt((point.X - a.X) * (point.X - a.X) + (point.Y - a.Y) * (point.Y - a.Y));
-
-        return MathF.Abs(dy * point.X - dx * point.Y + b.X * a.Y - b.Y * a.X) / length;
+        var projection = Math.Clamp((offsetX * chordX + offsetY * chordY) / lengthSquared, 0, 1);
+        var remainingX = offsetX - projection * chordX;
+        var remainingY = offsetY - projection * chordY;
+        return remainingX * remainingX + remainingY * remainingY;
     }
 }

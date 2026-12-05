@@ -71,26 +71,28 @@ internal static class NetCoreDebugTargets
 
     /// <summary>Writes the project and its source, builds it, and returns the paths.</summary>
     public static async Task<(string Project, string Source, string Assembly)> BuildAsync(
-        string root, string name, string source, string project = ExeProject)
+        string root, string name, string source, string project = ExeProject, string framework = "net10.0")
     {
         Directory.CreateDirectory(root);
 
         var projectPath = Path.Combine(root, name + ".vbproj");
         var sourcePath = Path.Combine(root, "Program.vb");
 
-        await File.WriteAllTextAsync(projectPath, project);
+        await File.WriteAllTextAsync(projectPath, project.Replace(
+            "<TargetFramework>net10.0</TargetFramework>", $"<TargetFramework>{framework}</TargetFramework>",
+            StringComparison.Ordinal));
         await File.WriteAllTextAsync(sourcePath, source);
 
         await BuildProjectAsync(projectPath);
 
-        return (projectPath, sourcePath, Path.Combine(root, "bin", "Debug", "net10.0", name + ".dll"));
+        return (projectPath, sourcePath, Path.Combine(root, "bin", "Debug", framework, name + ".dll"));
     }
 
     public static async Task BuildProjectAsync(string projectPath)
     {
         using var build = Process.Start(new ProcessStartInfo("dotnet")
         {
-            ArgumentList = { "build", projectPath, "-c", "Debug", "--nologo", "-v", "q" },
+            ArgumentList = { "build", projectPath, "-c", "Debug", "--nologo", "-v", "q", "-m:1", "-nr:false" },
             WorkingDirectory = Path.GetDirectoryName(projectPath),
             RedirectStandardOutput = true,
             RedirectStandardError = true

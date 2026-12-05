@@ -187,6 +187,27 @@ public sealed class UserJourneyNavigationTests : IDisposable
     /// line of the document in front.
     /// </summary>
     [AvaloniaFact]
+    public async Task CommandPaletteCanRestoreNuGetPackages()
+    {
+        var project = WriteProject();
+        using var host = new TestWindow(project);
+        await host.SettleAsync(10);
+        var viewModel = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+
+        PressKey(host.Window, Key.P, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.P);
+        var palette = Assert.IsType<CommandPalette>(await WaitForOwnedAsync<CommandPalette>(host));
+        palette.KeyTextInput(Localizer.Get(StringKeys.MenuBuildRestorePackages));
+        await host.SettleAsync(3);
+
+        var command = Assert.Single(palette.Matches);
+        Assert.Equal(IdeCommands.BuildRestorePackages, command.Id);
+        Press(palette, Key.Enter, RawInputModifiers.None, PhysicalKey.Enter);
+
+        Assert.True(await WaitUntilAsync(host,
+            () => viewModel.StatusMessage == Localizer.Get(StringKeys.StatusPackagesRestored)));
+    }
+
+    [AvaloniaFact]
     public async Task CommandPaletteOpensNarrowsAndEnterRunsTheChosenCommand()
     {
         var project = WriteProject();

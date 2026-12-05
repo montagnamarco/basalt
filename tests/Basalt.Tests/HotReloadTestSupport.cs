@@ -25,7 +25,7 @@ internal static class HotReloadTestSupport
     /// <summary>The reference assemblies of the runtime the programs are compiled against.</summary>
     public static IReadOnlyList<MetadataReference> References => RuntimeReferences.Value;
 
-    public static InstalledRuntime? FindRuntime() => SharedFrameworkLocator.Find(10);
+    public static InstalledRuntime? FindRuntime(int major = 10) => SharedFrameworkLocator.Find(major);
 
     /// <summary>A Debug compilation of one file, as the build makes it: the PDB asks for the maps hot reload needs.</summary>
     public static VisualBasicCompilation Compile(string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary)

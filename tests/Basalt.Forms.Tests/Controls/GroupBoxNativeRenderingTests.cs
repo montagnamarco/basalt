@@ -14,7 +14,8 @@ public class GroupBoxNativeRenderingTests
 
         group.DrawToBitmap(bitmap, group.ClientRectangle);
 
-        Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+        var face = OperatingSystem.IsWindows() ? SystemColors.Control : Color.FromArgb(240, 240, 240);
+        Assert.Equal(face.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
         Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, font.Height / 2 - 1).ToArgb());
         Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(1, font.Height / 2).ToArgb());
         Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(group.Width - 2, group.Height - 2).ToArgb());

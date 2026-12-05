@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Windows.Forms.Internal;
+using System.Windows.Forms.Internal.Rendering;
+using System.Windows.Forms.Internal.Skins;
 
 namespace System.Windows.Forms;
 
@@ -282,14 +284,14 @@ public abstract partial class ButtonBase : Control
 
         var classicFace = PortableVisualStylesEnabled && !UseVisualStyleBackColor && !HasExplicitAppearanceBackColor
             ? SystemColors.Control : BackColor;
-        using (var face = new SolidBrush(isFlat ? FlatPaintBackColor : classicFace))
+        using (var face = new SolidBrush(ClassicControlPalette.Resolve(isFlat ? FlatPaintBackColor : classicFace)))
         {
             graphics.FillRectangle(face, bounds);
         }
 
         if (_isDefault || Focused && this is IButtonControl)
         {
-            Edge(graphics, bounds, SystemColors.ControlText, SystemColors.ControlText);
+            ClassicSkin.DrawEdge(graphics, bounds, SystemColors.ControlText, SystemColors.ControlText);
             bounds.Inflate(-1, -1);
         }
 
@@ -303,13 +305,13 @@ public abstract partial class ButtonBase : Control
         }
         else if (Pushed)
         {
-            Edge(graphics, bounds, SystemColors.ControlDark, SystemColors.ControlDark);
+            ClassicSkin.DrawEdge(graphics, bounds, SystemColors.ControlDark, SystemColors.ControlDark);
         }
         else
         {
-            Edge(graphics, bounds, SystemColors.ControlLightLight, SystemColors.ControlDarkDark);
+            ClassicSkin.DrawEdge(graphics, bounds, SystemColors.ControlLightLight, SystemColors.ControlDarkDark);
             var inner = Rectangle.Inflate(bounds, -1, -1);
-            Edge(graphics, inner, SystemColors.Control, SystemColors.ControlDark);
+            ClassicSkin.DrawEdge(graphics, inner, SystemColors.Control, SystemColors.ControlDark);
         }
 
         var textBounds = Rectangle.Inflate(bounds, -3, -3);
@@ -329,7 +331,7 @@ public abstract partial class ButtonBase : Control
             var engraved = textBounds;
             engraved.Offset(1, 1);
             TextRenderer.DrawText(graphics, Text, Font, engraved, SystemColors.ControlLightLight, flags);
-            TextRenderer.DrawText(graphics, Text, Font, textBounds, SystemColors.ControlDark, flags);
+            TextRenderer.DrawText(graphics, Text, Font, textBounds, ClassicControlPalette.Resolve(SystemColors.ControlDark), flags);
         }
 
         if (Focused && ShowFocusCuesInternal)
@@ -341,24 +343,12 @@ public abstract partial class ButtonBase : Control
 
     private protected bool ShowFocusCuesInternal => PortableVisualStylesEnabled || ShowFocusCues;
 
-    private static void Edge(Graphics graphics, Rectangle bounds, Color topLeft, Color bottomRight)
-    {
-        if (bounds.Width <= 0 || bounds.Height <= 0) return;
-
-        using var first = new SolidBrush(topLeft);
-        using var second = new SolidBrush(bottomRight);
-        graphics.FillRectangle(first, bounds.Left, bounds.Top, bounds.Width - 1, 1);
-        graphics.FillRectangle(first, bounds.Left, bounds.Top, 1, bounds.Height - 1);
-        graphics.FillRectangle(second, bounds.Left, bounds.Bottom - 1, bounds.Width, 1);
-        graphics.FillRectangle(second, bounds.Right - 1, bounds.Top, 1, bounds.Height);
-    }
-
     /// <summary>A flat/popup border of FlatAppearance.BorderSize pixels, one colour on all four sides.</summary>
     private static void EdgeThickness(Graphics graphics, Rectangle bounds, Color color, int size)
     {
         if (size <= 0 || bounds.Width <= 0 || bounds.Height <= 0) return;
 
-        using var brush = new SolidBrush(color);
+        using var brush = new SolidBrush(ClassicControlPalette.Resolve(color));
         graphics.FillRectangle(brush, bounds.Left, bounds.Top, bounds.Width, size);
         graphics.FillRectangle(brush, bounds.Left, bounds.Bottom - size, bounds.Width, size);
         graphics.FillRectangle(brush, bounds.Left, bounds.Top, size, bounds.Height);

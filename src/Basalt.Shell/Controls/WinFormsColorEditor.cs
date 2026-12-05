@@ -13,9 +13,11 @@ namespace Basalt.Shell.Controls;
 /// <summary>A draft color picker; only the affirmative close exposes a value to the document owner.</summary>
 internal sealed class WinFormsColorEditor : Window
 {
+    private const int DefaultCategory = 3;
     private readonly ComboBox _kind = new() { Name = "ColorKind" };
     private readonly ListBox _names = new() { Name = "ColorNames", Height = 180 };
     private readonly TextBox _hex = new() { Name = "ColorHex" };
+    private readonly TextBlock _hexLabel = new() { Text = Localizer.Get(StringKeys.WinFormsColorEditorHex) };
     private readonly Border _preview = new() { Name = "ColorPreview", Height = 36 };
     private readonly TextBlock _error = new() { Name = "ColorError" };
     private readonly Button _ok;
@@ -43,6 +45,7 @@ internal sealed class WinFormsColorEditor : Window
             Localizer.Get(StringKeys.WinFormsColorEditorKnown),
             Localizer.Get(StringKeys.WinFormsColorEditorSystem),
             Localizer.Get(StringKeys.WinFormsColorEditorCustom),
+            Localizer.Get(StringKeys.WinFormsColorEditorDefault),
         };
         _ok = MakeButton("ColorOk", "WinFormsEditor_Ok", Save);
         _ok.IsDefault = true;
@@ -68,7 +71,7 @@ internal sealed class WinFormsColorEditor : Window
             {
                 _kind,
                 _names,
-                new TextBlock { Text = Localizer.Get(StringKeys.WinFormsColorEditorHex) },
+                _hexLabel,
                 _hex,
                 new TextBlock { Text = Localizer.Get(StringKeys.WinFormsColorEditorPreview) },
                 _preview,
@@ -76,7 +79,11 @@ internal sealed class WinFormsColorEditor : Window
             },
         };
         Content = WinFormsEditorDialogLayout.Create(body, _ok, cancel);
-        if (initial.IsSystemColor)
+        if (initial.IsEmpty)
+        {
+            _kind.SelectedIndex = DefaultCategory;
+        }
+        else if (initial.IsSystemColor)
         {
             _kind.SelectedIndex = 1;
         }
@@ -115,14 +122,15 @@ internal sealed class WinFormsColorEditor : Window
         }
         _updating = true;
         var custom = nextKind == 2;
-        _names.IsVisible = !custom;
+        _names.IsVisible = nextKind is 0 or 1;
+        _hexLabel.IsVisible = custom;
         _hex.IsVisible = custom;
         _names.ItemsSource = nextKind == 1 ? SystemNames : KnownNames;
         var initialCategory = _initial.IsSystemColor ? 1 : 0;
         _names.SelectedItem = _selectedNames.TryGetValue(nextKind, out var remembered)
             ? remembered
             : _initial.IsNamedColor && nextKind == initialCategory ? _initial.Name : null;
-        if (!custom && _names.SelectedItem is null)
+        if (_names.IsVisible && _names.SelectedItem is null)
         {
             _names.SelectedIndex = 0;
         }
@@ -143,11 +151,12 @@ internal sealed class WinFormsColorEditor : Window
         {
             0 or 1 when _names.SelectedItem is string name => DrawingColor.FromName(name),
             2 when TryParseHex(_hex.Text, out var color) => color,
+            DefaultCategory => DrawingColor.Empty,
             _ => null,
         };
         _ok.IsEnabled = _draft.HasValue;
         _error.Text = _draft.HasValue ? "" : Localizer.Get(StringKeys.WinFormsEditorInvalidColor);
-        _preview.Background = _draft is { } preview
+        _preview.Background = _draft is { IsEmpty: false } preview
             ? new SolidColorBrush(MediaColor.FromArgb(preview.A, preview.R, preview.G, preview.B))
             : null;
     }

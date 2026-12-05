@@ -72,6 +72,18 @@ public class WinFormsDesignerValuesTests
     }
 
     [Theory]
+    [InlineData("System.Drawing.Color.Empty", null)]
+    [InlineData("System.Drawing.Color.FromName(\"Custom Color\")", "Custom Color")]
+    public void ColorRoundTripPreservesEmptyAndCustomNamedValues(string expectedExpression, string? name)
+    {
+        var color = name is null ? Color.Empty : Color.FromName(name);
+        var serialized = WinFormsDesignerValues.Serialize(color);
+
+        Assert.Equal(expectedExpression, serialized);
+        Assert.Equal(color, Value(serialized, typeof(Color)));
+    }
+
+    [Theory]
     [InlineData("DangerousCall()", typeof(string))]
     [InlineData("New User.Drawing.Point(1, 2)", typeof(Point))]
     [InlineData("New User.Padding(4)", typeof(Forms.Padding))]

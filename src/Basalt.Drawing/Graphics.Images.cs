@@ -358,7 +358,7 @@ public sealed partial class Graphics
         var sampling = SamplingFor(mapping);
 
         var tiles = TileModes(wrap);
-        var copyWholePixels = tiles is null && IsWholePixelCopy(mapping);
+        var copyWholePixels = tiles is null && IsWholePixelCopy(mapping) && !SamplesReversedIntegerCoordinates(mapping);
 
         using var aligned = AlignToPixels();
         _canvas.Concat(mapping.ToSkia());
@@ -374,20 +374,24 @@ public sealed partial class Graphics
         var tileX = tiles?.X ?? SKShaderTileMode.Decal;
         var tileY = tiles?.Y ?? SKShaderTileMode.Decal;
         var shaderMatrix = ImageSamplingMatrix(mapping);
+        var useBilinearSampler = filter is null && wrap is null && !sampling.UseCubic
+            && sampling.Filter == SKFilterMode.Linear && sampling.Mipmap == SKMipmapMode.None
+            && FitsBilinearShaderBudget(rect);
 
         if (!IsSmooth && _target is not null)
         {
-            DrawAliasedImage(picture, source, mapping, tileX, tileY, sampling, shaderMatrix, paint);
+            DrawAliasedImage(picture, source, mapping, tileX, tileY, sampling, shaderMatrix, paint, useBilinearSampler);
             return;
         }
 
-        using var shader = picture.ToShader(tileX, tileY, sampling, shaderMatrix);
+        using var shader = CreateImageShader(picture, tileX, tileY, sampling, shaderMatrix, paint, useBilinearSampler);
         paint.Shader = shader;
         _canvas.DrawRect(rect, paint);
     }
 
     private void DrawAliasedImage(SKImage picture, RectangleF source, Matrix3x2 mapping,
-        SKShaderTileMode tileX, SKShaderTileMode tileY, SKSamplingOptions sampling, SKMatrix shaderMatrix, SKPaint paint)
+        SKShaderTileMode tileX, SKShaderTileMode tileY, SKSamplingOptions sampling, SKMatrix shaderMatrix,
+        SKPaint paint, bool useBilinearSampler)
     {
         var imageToDevice = MatrixInterop.Combine(mapping, WorldToDevice(), MatrixOrder.Append);
         var vertices = new[]
@@ -399,7 +403,7 @@ public sealed partial class Graphics
         };
 
         var deviceShaderMatrix = shaderMatrix.PostConcat(_canvas.TotalMatrix);
-        using var shader = picture.ToShader(tileX, tileY, sampling, deviceShaderMatrix);
+        using var shader = CreateImageShader(picture, tileX, tileY, sampling, deviceShaderMatrix, paint, useBilinearSampler);
         paint.Shader = shader;
         _canvas.SetMatrix(SKMatrix.Identity);
 
@@ -409,6 +413,14 @@ public sealed partial class Graphics
         var lastY = Math.Min(clip.Bottom, Math.Ceiling(vertices.Max(vertex => vertex.Y) - centerOffset));
 
         if (firstY >= lastY) return;
+
+        if (imageToDevice.M12 == 0 && imageToDevice.M21 == 0)
+        {
+            // Every scanline covers the same span for a straight or mirrored rectangle.
+            DrawAliasedImageSpan(Math.Min(vertices[0].X, vertices[1].X), Math.Max(vertices[0].X, vertices[1].X),
+                firstY, lastY, centerOffset, clip, paint);
+            return;
+        }
 
         for (var y = (int)firstY; y < lastY; y++)
         {
@@ -436,12 +448,18 @@ public sealed partial class Graphics
             right = Math.Max(right, intersection);
         }
 
+        DrawAliasedImageSpan(left, right, y, y + 1, centerOffset, clip, paint);
+    }
+
+    private void DrawAliasedImageSpan(double left, double right, double firstY, double lastY,
+        double centerOffset, SKRectI clip, SKPaint paint)
+    {
         var firstX = Math.Max(clip.Left, Math.Ceiling(left - centerOffset));
         var lastX = Math.Min(clip.Right, Math.Ceiling(right - centerOffset));
 
         if (firstX >= lastX) return;
 
-        _canvas.DrawRect((float)firstX, y, (float)(lastX - firstX), 1, paint);
+        _canvas.DrawRect((float)firstX, (float)firstY, (float)(lastX - firstX), (float)(lastY - firstY), paint);
     }
 
     private SKMatrix ImageSamplingMatrix(Matrix3x2 mapping)
@@ -520,6 +538,18 @@ public sealed partial class Graphics
         var onWholePixels = toDevice.M31 == MathF.Round(toDevice.M31) && toDevice.M32 == MathF.Round(toDevice.M32);
 
         return (straight || quarterTurn) && onWholePixels;
+    }
+
+    private bool SamplesReversedIntegerCoordinates(Matrix3x2 mapping)
+    {
+        if (IsSmooth || InterpolationMode != InterpolationMode.NearestNeighbor
+            || PixelOffsetMode is PixelOffsetMode.Half or PixelOffsetMode.HighQuality)
+            return false;
+
+        // Windows samples the source boundary on an integer grid. On a
+        // reversed axis, an exact copy would sample at the pixel centres.
+        var toDevice = MatrixInterop.Combine(mapping, WorldToDevice(), MatrixOrder.Append);
+        return toDevice.M11 < 0 || toDevice.M12 < 0 || toDevice.M21 < 0 || toDevice.M22 < 0;
     }
 
     /// <summary>

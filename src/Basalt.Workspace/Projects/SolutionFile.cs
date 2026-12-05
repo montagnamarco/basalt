@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -52,6 +54,114 @@ public static partial class SolutionFile
 
     public static bool IsSolutionFile(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".sln" or ".slnx";
+
+    public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, (string Configuration, string Platform)>>
+        ProjectBuildConfigurationsOf(string path)
+    {
+        if (!IsSolutionFile(path))
+            return new Dictionary<string, IReadOnlyDictionary<string, (string Configuration, string Platform)>>();
+
+        MsBuildEnvironment.EnsureInitialized();
+        return ReadProjectBuildConfigurations(path);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, (string Configuration, string Platform)>>
+        ReadProjectBuildConfigurations(string path)
+    {
+        var mappings = new Dictionary<string, IReadOnlyDictionary<string, (string Configuration, string Platform)>>(
+            PathIdentity.Comparer);
+        try
+        {
+            var solution = Microsoft.Build.Construction.SolutionFile.Parse(Path.GetFullPath(path));
+            foreach (var project in solution.ProjectsInOrder)
+            {
+                if (!IsProjectFile(project.RelativePath)) continue;
+
+                mappings[project.AbsolutePath] = project.ProjectConfigurations.ToDictionary(
+                    entry => entry.Key,
+                    entry => (entry.Value.ConfigurationName,
+                        entry.Value.PlatformName.Equals("Any CPU", StringComparison.OrdinalIgnoreCase)
+                            ? "AnyCPU"
+                            : entry.Value.PlatformName),
+                    StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        catch (Microsoft.Build.Exceptions.InvalidProjectFileException)
+        {
+            // Explorer may still open a partial solution that MSBuild cannot build.
+            mappings.Clear();
+        }
+
+        return mappings;
+    }
+
+    /// <summary>Reads the build configurations declared by a Visual Studio solution.</summary>
+    public static IReadOnlyList<(string Configuration, string Platform)> BuildConfigurationsOf(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".sln" => ReadSlnBuildConfigurations(path),
+            ".slnx" => ReadSlnxBuildConfigurations(path),
+            _ => []
+        };
+
+    private static IReadOnlyList<(string Configuration, string Platform)> ReadSlnxBuildConfigurations(string path)
+    {
+        var configurations = LoadSlnx(path)?.Root?.Elements()
+            .FirstOrDefault(element => element.Name.LocalName == "Configurations");
+        if (configurations is null) return [];
+
+        var buildTypes = ReadNames("BuildType");
+        var platforms = ReadNames("Platform");
+        if (buildTypes.Length == 0) buildTypes = ["Debug", "Release"];
+        if (platforms.Length == 0) platforms = ["Any CPU"];
+
+        return (from buildType in buildTypes
+                from platform in platforms
+                select (buildType, platform)).ToArray();
+
+        string[] ReadNames(string localName) => configurations.Elements()
+            .Where(element => element.Name.LocalName == localName)
+            .Select(element => (string?)element.Attribute("Name") ?? "")
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static IReadOnlyList<(string Configuration, string Platform)> ReadSlnBuildConfigurations(string path)
+    {
+        var configurations = new List<(string Configuration, string Platform)>();
+        var inConfigurations = false;
+        try
+        {
+            foreach (var line in File.ReadLines(path))
+            {
+                var entry = line.Trim();
+                if (!inConfigurations)
+                {
+                    if (entry.StartsWith("GlobalSection(SolutionConfigurationPlatforms)", StringComparison.Ordinal))
+                        inConfigurations = true;
+                    continue;
+                }
+
+                if (entry == "EndGlobalSection") break;
+                var separator = entry.IndexOf('|');
+                var assignment = entry.IndexOf('=');
+                if (separator <= 0 || assignment <= separator) continue;
+
+                var configuration = entry[..separator].Trim();
+                var platform = entry[(separator + 1)..assignment].Trim();
+                if (configuration.Length > 0 && platform.Length > 0)
+                    configurations.Add((configuration, platform));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        return configurations;
+    }
 
     /// <summary>
     /// The project files a solution or project path stands for, as full paths
@@ -132,12 +242,8 @@ public static partial class SolutionFile
 
     private static IReadOnlyList<string> ReadSlnx(string solution)
     {
-        XDocument document;
-        try { document = XDocument.Load(solution); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException)
-        {
-            return [];
-        }
+        var document = LoadSlnx(solution);
+        if (document is null) return [];
 
         // Descendants covers Project elements inside Folder groups, nested to any depth.
         var directory = Path.GetDirectoryName(solution)!;
@@ -149,6 +255,15 @@ public static partial class SolutionFile
                 entries.Add(resolved);
         }
         return entries;
+    }
+
+    private static XDocument? LoadSlnx(string solution)
+    {
+        try { return XDocument.Load(solution); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -175,6 +290,61 @@ public static partial class SolutionFile
     /// </summary>
     private static string Resolve(string directory, string relative) =>
         Path.GetFullPath(Path.Combine(directory, relative.Trim().Replace('\\', Path.DirectorySeparatorChar)));
+
+    internal static string RewriteMovedProjectPaths(string solutionPath, string text, string oldPath, string newPath)
+    {
+        var directory = Path.GetDirectoryName(solutionPath)!;
+        var oldPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(oldPath)) + Path.DirectorySeparatorChar;
+        if (solutionPath.EndsWith(".sln", StringComparison.OrdinalIgnoreCase))
+        {
+            return SolutionProjectLine().Replace(text, match =>
+            {
+                if (string.Equals(match.Groups["type"].Value, SolutionFolderTypeId, StringComparison.OrdinalIgnoreCase))
+                    return match.Value;
+
+                var path = match.Groups["path"];
+                var replacement = Replacement(path.Value);
+                return replacement is null ? match.Value : match.Value[..(path.Index - match.Index)]
+                    + replacement + match.Value[(path.Index - match.Index + path.Length)..];
+            });
+        }
+
+        const string tags = """
+            <!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|(?<tag><Project(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>)
+            """;
+        const string attributes = """
+            (?<name>[\w:.-]+)\s*=\s*(?<quote>["'])(?<value>.*?)\k<quote>
+            """;
+        return Regex.Replace(text, tags, tag =>
+        {
+            if (!tag.Groups["tag"].Success) return tag.Value;
+
+            return Regex.Replace(tag.Value, attributes, attribute =>
+            {
+                if (attribute.Groups["name"].Value != "Path") return attribute.Value;
+
+                var value = attribute.Groups["value"];
+                var replacement = Replacement(System.Net.WebUtility.HtmlDecode(value.Value));
+                if (replacement is null) return attribute.Value;
+
+                var offset = value.Index - attribute.Index;
+                return attribute.Value[..offset] + SecurityElement.Escape(replacement)
+                    + attribute.Value[(offset + value.Length)..];
+            }, RegexOptions.Singleline | RegexOptions.CultureInvariant);
+        }, RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+        string? Replacement(string path)
+        {
+            if (TryResolve(directory, path) is not { } absolute
+                || !absolute.StartsWith(oldPrefix, PathIdentity.Comparison)
+                || !IsProjectFile(absolute))
+                return null;
+
+            var destination = Path.Combine(newPath, absolute[oldPrefix.Length..]);
+            var relative = Path.GetRelativePath(directory, destination);
+            return path.Contains('\\') ? relative.Replace('/', '\\') : relative.Replace('\\', '/');
+        }
+    }
 
     // Project line of a classic solution: Project("{type}") = "name", "path", "{guid}".
     [GeneratedRegex("""^\s*Project\("\{(?<type>[^}]+)\}"\)\s*=\s*"[^"]*"\s*,\s*"(?<path>[^"]+)"\s*,""", RegexOptions.Multiline)]

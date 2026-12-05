@@ -1,6 +1,8 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Basalt.Shell.ViewModels;
+using Basalt.Workspace;
 
 namespace Basalt.Shell.Controls;
 
@@ -46,10 +48,32 @@ public sealed partial class SolutionExplorerPanel
         if (_disk is not null && string.Equals(directory, _diskDirectory, StringComparison.Ordinal)) return;
 
         StopWatchingDisk();
-        if (directory is null || !Directory.Exists(directory)) return;
+        if (directory is null) return;
 
         _diskDirectory = directory;
-        _disk = new DiskWatch(directory, explorer.IsListed, explorer.Refresh);
+        _disk = new DiskWatch(directory, explorer.IsListed, () => RefreshFromDisk(explorer));
+    }
+
+    private void RefreshFromDisk(SolutionExplorerViewModel explorer)
+    {
+        var focusedPath = _tree.IsKeyboardFocusWithin ? explorer.SelectedNode?.Path : null;
+        explorer.Refresh();
+        if (focusedPath is null || explorer.SelectedNode is not { } selected || selected.Path != focusedPath)
+            return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_attachedToTree || !ReferenceEquals(explorer.SelectedNode, selected)
+                || TopLevel.GetTopLevel(_tree) is not Window { IsActive: true } owner)
+                return;
+
+            // A keystroke or click elsewhere since refresh should keep its own focus.
+            if (owner.FocusManager?.GetFocusedElement() is not null && !_tree.IsKeyboardFocusWithin)
+                return;
+
+            if (_tree.TreeContainerFromItem(selected) is TreeViewItem row)
+                row.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     /// <summary>Test seam: raises the same path a FileSystemWatcher error takes.</summary>
@@ -72,66 +96,106 @@ public sealed partial class SolutionExplorerPanel
         /// <summary>Quiet time after the last listed change: a save or a build writes many files at once.</summary>
         private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(300);
 
-        private readonly FileSystemWatcher _watcher;
+        private readonly string _directory;
+        private readonly FileSystemWatcher? _parentWatcher;
+        private FileSystemWatcher? _watcher;
         private readonly System.Threading.Timer _timer;
         private readonly Func<string, bool> _isListed;
         private readonly Action _settled;
         private readonly object _gate = new();
         private bool _disposed;
+        private bool _rebindContents;
 
         public DiskWatch(string directory, Func<string, bool> isListed, Action settled)
         {
+            _directory = directory;
             _isListed = isListed;
             _settled = settled;
             _timer = new System.Threading.Timer(
                 _ => Dispatcher.UIThread.Post(Settle), null, Timeout.Infinite, Timeout.Infinite);
 
-            _watcher = new FileSystemWatcher(directory)
-            {
-                IncludeSubdirectories = true,
-                // Names only: a write to a file that already exists changes nothing the tree shows.
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
-            };
-            _watcher.Created += (_, e) => Noticed(e.FullPath);
-            _watcher.Deleted += (_, e) => Noticed(e.FullPath);
-            _watcher.Renamed += (_, e) =>
-            {
-                Noticed(e.OldFullPath);
-                Noticed(e.FullPath);
-            };
-            // An error means events were lost (the watcher's buffer overflowed, most
-            // likely under a large build): nothing says what changed, so the whole tree is read again.
-            _watcher.Error += (_, _) => Overflowed();
-            _watcher.EnableRaisingEvents = true;
+            // The contents watcher can follow the old directory after a rename. Watch its name from outside it.
+            if (Path.GetDirectoryName(directory) is { } parent)
+                _parentWatcher = StartWatcher(parent, watchContents: false);
+            _watcher = StartWatcher(directory, watchContents: true);
         }
 
-        private void Noticed(string path)
+        private FileSystemWatcher? StartWatcher(string directory, bool watchContents)
         {
-            if (!_isListed(path)) return;
+            if (!Directory.Exists(directory)) return null;
 
-            lock (_gate)
+            FileSystemWatcher? watcher = null;
+            try
             {
-                if (!_disposed) _timer.Change(Quiet, Timeout.InfiniteTimeSpan);
+                watcher = new FileSystemWatcher(directory)
+                {
+                    IncludeSubdirectories = watchContents,
+                    NotifyFilter = watchContents
+                        ? NotifyFilters.FileName | NotifyFilters.DirectoryName
+                        : NotifyFilters.DirectoryName,
+                };
+                watcher.Created += (_, change) => Notice(change.FullPath);
+                watcher.Deleted += (_, change) => Notice(change.FullPath);
+                watcher.Renamed += (_, change) =>
+                {
+                    Notice(change.OldFullPath);
+                    Notice(change.FullPath);
+                };
+                watcher.Error += (_, _) => Overflowed();
+                watcher.EnableRaisingEvents = true;
+                return watcher;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                watcher?.Dispose();
+                return null;
+            }
+
+            void Notice(string path)
+            {
+                if (watchContents && _isListed(path)) Schedule(rebindContents: false);
+                if (!watchContents && PathIdentity.Comparer.Equals(path, _directory)) Overflowed();
             }
         }
 
         /// <summary>Schedules one full re-read of the tree, through the same quiet period as a change.</summary>
-        internal void Overflowed()
+        internal void Overflowed() => Schedule(rebindContents: true);
+
+        private void Schedule(bool rebindContents)
         {
             lock (_gate)
             {
-                if (!_disposed) _timer.Change(Quiet, Timeout.InfiniteTimeSpan);
+                if (_disposed) return;
+
+                _rebindContents |= rebindContents;
+                _timer.Change(Quiet, Timeout.InfiniteTimeSpan);
             }
         }
 
         private void Settle()
         {
+            bool rebindContents;
             lock (_gate)
             {
                 if (_disposed) return;
+                rebindContents = _rebindContents;
+                _rebindContents = false;
             }
 
-            _settled();
+            if (rebindContents)
+            {
+                _watcher?.Dispose();
+                _watcher = StartWatcher(_directory, watchContents: true);
+            }
+
+            try
+            {
+                _settled();
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // A directory can be removed between a watch notification and tree enumeration.
+            }
         }
 
         public void Dispose()
@@ -142,7 +206,8 @@ public sealed partial class SolutionExplorerPanel
                 _disposed = true;
             }
 
-            _watcher.Dispose();
+            _parentWatcher?.Dispose();
+            _watcher?.Dispose();
             _timer.Dispose();
         }
     }

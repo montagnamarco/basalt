@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Xml.Linq;
 using Basalt.Core.Model;
 using Basalt.Core.Platform;
@@ -38,7 +41,21 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         WindowsDesktopSamples.DeleteQuietly(_root);
     }
 
-    private static BasaltWinFormsPackages Packages(string source = "/ide/WinFormsPackages") => new(Version, source);
+    private BasaltWinFormsPackages Packages(string? source = null)
+    {
+        source ??= Path.Combine(_root, "feed");
+        Directory.CreateDirectory(source);
+        foreach (var packageId in new[] { "Basalt.WinForms", "Basalt.Drawing" })
+        {
+            var archive = Path.Combine(source, $"{packageId}.{Version}.nupkg");
+            if (File.Exists(archive)) continue;
+
+            using var package = ZipFile.Open(archive, ZipArchiveMode.Create);
+            package.CreateEntry("placeholder");
+        }
+
+        return new BasaltWinFormsPackages(Version, source);
+    }
 
     private string FakeSources()
     {
@@ -108,6 +125,10 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
     public async Task TemplateWithoutSourcesReferencesThePackageAndWritesNoMachinePath()
     {
         var packageFolder = Path.Combine(_root, "ide-packages");
+        Directory.CreateDirectory(packageFolder);
+        foreach (var packageId in new[] { "Basalt.WinForms", "Basalt.Drawing" })
+            await File.WriteAllTextAsync(Path.Combine(packageFolder, $"{packageId}.{Version}.nupkg"), packageId);
+
         var generated = await SolutionTemplates.CreateAsync(
             _root, "FromPackage", ProjectTemplate.WinFormsApp,
             winForms: BasaltWinFormsReference.Resolve(null, Packages(packageFolder)));
@@ -120,7 +141,8 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         Assert.Empty(XDocument.Parse(text).Descendants("ProjectReference"));
         // Neither the package folder nor any other folder of this machine.
         Assert.DoesNotContain("ide-packages", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("RestoreAdditionalProjectSources", text, StringComparison.Ordinal);
+        Assert.Contains("$(MSBuildProjectDirectory)/BasaltWinFormsPackages", text, StringComparison.Ordinal);
+        Assert.Contains("$(MSBuildProjectExtensionsPath)basalt-winforms/", text, StringComparison.Ordinal);
         Assert.DoesNotContain(_root, text, StringComparison.Ordinal);
     }
 
@@ -159,12 +181,26 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
 
         Assert.False(result.SourcesMissing);
         Assert.Equal(
-            ["BasaltWinFormsVersion", "BeforeMicrosoftNETSdkTargets", "CustomAfterMicrosoftCommonTargets",
+            ["BasaltWinFormsCacheKey", "BasaltWinFormsVersion", "BeforeMicrosoftNETSdkTargets", "CustomAfterMicrosoftCommonTargets",
              "DirectoryBuildPropsPath", "RestoreAdditionalProjectSources"],
             result.Properties.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(Version, result.Properties["BasaltWinFormsVersion"]);
         Assert.Equal(packages.Source, result.Properties["RestoreAdditionalProjectSources"]);
         Assert.Contains($"-p:RestoreAdditionalProjectSources={packages.Source}", result.Arguments);
+    }
+
+    [Fact]
+    public void ReplacingAShippedPackageWithTheSameVersionChangesTheRetargetingCache()
+    {
+        var app = WriteProject("App", WindowsProject);
+        var packages = Packages();
+        var before = WindowsDesktopProjectCompatibility.Resolve(app, isWindows: false, sourceRoot: null, packages);
+        using (var archive = ZipFile.Open(Path.Combine(packages.Source, $"Basalt.Drawing.{Version}.nupkg"), ZipArchiveMode.Update))
+            archive.CreateEntry("updated");
+        var after = WindowsDesktopProjectCompatibility.Resolve(app, isWindows: false, sourceRoot: null, packages);
+
+        Assert.Equal(before.Properties["BasaltWinFormsVersion"], after.Properties["BasaltWinFormsVersion"]);
+        Assert.NotEqual(before.Properties["BasaltWinFormsCacheKey"], after.Properties["BasaltWinFormsCacheKey"]);
     }
 
     [Fact]
@@ -217,10 +253,14 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
     // artifacts/ (build/pack.sh --winforms-only), and need NuGet for Avalonia
     // like every build test here. They skip when the packages were not packed.
 
-    private static BasaltWinFormsPackages RequireShippedPackages()
+    private static BasaltWinFormsPackages RequireShippedPackages(bool requireFeed = false)
     {
         var packages = BasaltWinFormsPackages.TryFind();
-        Assert.SkipWhen(packages is null, "No shipped packages: run build/pack.sh --winforms-only, then build again.");
+        const string missingFeed = "No shipped WinForms and Drawing packages were found.";
+        if (requireFeed)
+            Assert.True(packages is not null, missingFeed);
+        else
+            Assert.SkipWhen(packages is null, missingFeed + " Run build/pack.sh --winforms-only, then build again.");
         return packages!;
     }
 
@@ -296,24 +336,143 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         return cache;
     }
 
-    [Fact]
-    public async Task GeneratedProjectRestoresAndBuildsFromTheShippedPackages()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedProjectRestoresAndBuildsFromTheShippedPackages(bool throughProjectReference)
     {
         var packages = RequireShippedPackages();
         var generated = await SolutionTemplates.CreateAsync(
             _root, "Shipped", ProjectTemplate.WinFormsApp,
-            winForms: BasaltWinFormsReference.Resolve(null, packages));
+            winForms: BasaltWinFormsReference.Resolve(null, packages),
+            placeProjectInSolutionDirectory: true);
 
-        await BuildAsync(generated.ProjectPath, packages, OperatingSystem.IsWindows());
+        var buildTarget = generated.ProjectPath;
+        if (throughProjectReference)
+        {
+            buildTarget = WriteProject("Consumer", """
+                <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                <ItemGroup><ProjectReference Include="..\Shipped\Shipped.vbproj" /></ItemGroup>
+                """);
+        }
+
+        await BuildAsync(buildTarget, packages, OperatingSystem.IsWindows());
 
         var assets = Path.Combine(Path.GetDirectoryName(generated.ProjectPath)!, "obj", "project.assets.json");
         Assert.Contains("Basalt.WinForms/" + packages.Version, await File.ReadAllTextAsync(assets), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task PackageConsumerRunsVisualBasicGeneratedSettings()
+    [Theory]
+    [InlineData("Directory.Build.props")]
+    [InlineData("Directory.Build.targets")]
+    public async Task Net11SolutionRestoresNativeWinFormsAssetsThroughAProjectReference(string directoryBuildFile)
     {
-        var packages = RequireShippedPackages();
+        var requireNativeAssets = Environment.GetEnvironmentVariable("BASALT_VERIFY_NATIVE_ASSETS") == "1";
+        var packages = RequireShippedPackages(requireFeed: requireNativeAssets);
+        using var archive = ZipFile.OpenRead(Path.Combine(packages.Source, $"Basalt.WinForms.{packages.Version}.nupkg"));
+        const string formsAsset = "lib/net11.0/System.Windows.Forms.dll";
+        const string drawingAsset = "lib/net11.0/System.Drawing.Common.dll";
+        var hasNativeAssets = archive.GetEntry(formsAsset) is not null;
+        const string missingAsset = "The shipped WinForms package does not contain .NET 11 assets.";
+        if (requireNativeAssets)
+            Assert.True(hasNativeAssets, missingAsset);
+        else
+            Assert.SkipWhen(!hasNativeAssets, missingAsset);
+
+        await File.WriteAllTextAsync(Path.Combine(_root, "global.json"),
+            """{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}""");
+        var library = WriteProject("FormsLibrary", """
+            <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            """);
+        var libraryDirectory = Path.GetDirectoryName(library)!;
+        await File.WriteAllTextAsync(Path.Combine(libraryDirectory, directoryBuildFile), """
+            <Project><Import Project="$(MSBuildThisFileDirectory)DesktopPackages.props" /></Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(libraryDirectory, "DesktopPackages.props"), $"""
+            <Project>
+              <ItemGroup><PackageReference Include="Basalt.WinForms" Version="{packages.Version}" /></ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(libraryDirectory, "FormView.vb"), """
+            Public Class FormView
+                Inherits System.Windows.Forms.Form
+            End Class
+            """);
+        WriteProject("SharedLibrary", "<PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>");
+        var app = WriteProject("Consumer", """
+            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            <Import Project="Build/References.props" />
+            """);
+        var appDirectory = Path.GetDirectoryName(app)!;
+        var importsDirectory = Directory.CreateDirectory(Path.Combine(appDirectory, "Build")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(importsDirectory, "References.props"), """
+            <Project>
+              <ItemGroup><ProjectReference Include="..\SharedLibrary\SharedLibrary.vbproj; ..\FormsLibrary\FormsLibrary.vbproj" /></ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(appDirectory, "Screen.vb"), """
+            Public Class Screen
+                Inherits FormsLibrary.FormView
+            End Class
+
+            Public Module Program
+                Public Sub Main()
+                    Dim formsAssembly = GetType(Screen).BaseType.BaseType.Assembly.GetName()
+                    Console.WriteLine($"{Environment.Version.Major}/{formsAssembly.Name}/{formsAssembly.Version.Major}")
+                End Sub
+            End Module
+            """);
+        var solution = Path.Combine(_root, "Consumer.slnx");
+        const string solutionXml = """<Solution><Project Path="Consumer/Consumer.vbproj" /></Solution>""";
+        await File.WriteAllTextAsync(solution, solutionXml);
+
+        await BuildAsync(solution, packages, OperatingSystem.IsWindows());
+
+        var assets = await File.ReadAllTextAsync(Path.Combine(appDirectory, "obj", "project.assets.json"));
+        Assert.Contains(formsAsset, assets, StringComparison.Ordinal);
+        Assert.Contains(drawingAsset, assets, StringComparison.Ordinal);
+        var outputDirectory = Path.Combine(appDirectory, "bin", "Debug", "net11.0");
+        Assert.True(File.Exists(Path.Combine(outputDirectory, "Consumer.dll")));
+
+        AssertPackagedAssembly(archive, formsAsset, outputDirectory);
+        using var drawingArchive = ZipFile.OpenRead(
+            Path.Combine(packages.Source, $"Basalt.Drawing.{packages.Version}.nupkg"));
+        AssertPackagedAssembly(drawingArchive, drawingAsset, outputDirectory);
+        Assert.Equal("11/System.Windows.Forms/11", (await RunConsumerAsync(app)).Trim());
+        Assert.Equal(solutionXml, await File.ReadAllTextAsync(solution));
+    }
+
+    private static void AssertPackagedAssembly(ZipArchive archive, string asset, string outputDirectory)
+    {
+        var entry = Assert.IsType<ZipArchiveEntry>(archive.GetEntry(asset));
+        using var packagedAssembly = entry.Open();
+        using var builtAssembly = File.OpenRead(Path.Combine(outputDirectory, entry.Name));
+        Assert.Equal(SHA256.HashData(packagedAssembly), SHA256.HashData(builtAssembly));
+    }
+
+    [Theory]
+    [InlineData("net10.0", 10)]
+    [InlineData("net11.0", 11)]
+    public async Task PackageConsumerRunsVisualBasicGeneratedSettings(string framework, int runtimeMajor)
+    {
+        var requiresNativeAssets = Environment.GetEnvironmentVariable("BASALT_VERIFY_NATIVE_ASSETS") == "1";
+        var packages = RequireShippedPackages(requireFeed: requiresNativeAssets);
+        using var formsArchive = ZipFile.OpenRead(Path.Combine(packages.Source, $"Basalt.WinForms.{packages.Version}.nupkg"));
+        var formsAsset = $"lib/{framework}/System.Windows.Forms.dll";
+        var drawingAsset = $"lib/{framework}/System.Drawing.Common.dll";
+        if (runtimeMajor == 11)
+        {
+            const string missingAsset = "The shipped WinForms package does not contain .NET 11 assets.";
+            var containsNativeAsset = formsArchive.GetEntry(formsAsset) is not null;
+            if (requiresNativeAssets)
+                Assert.True(containsNativeAsset, missingAsset);
+            else
+                Assert.SkipWhen(!containsNativeAsset, missingAsset);
+
+            await File.WriteAllTextAsync(Path.Combine(_root, "global.json"),
+                """{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}""");
+        }
+
         // Keep the nonce within ConfigurationManager's truncated company name.
         var company = "BSP_" + Guid.NewGuid().ToString("N")[..16];
         var settingsDirectory = Path.Combine(
@@ -321,7 +480,7 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         Assert.False(Directory.Exists(settingsDirectory));
 
         var project = WriteProject("SettingsConsumer", $"""
-            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Company>{company}</Company></PropertyGroup>
+            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>{framework}</TargetFramework><Company>{company}</Company></PropertyGroup>
             <ItemGroup><PackageReference Include="Basalt.WinForms" Version="{packages.Version}" /></ItemGroup>
             """);
         var source = Path.Combine(Path.GetDirectoryName(project)!, "Program.vb");
@@ -330,25 +489,31 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         var originalSource = await File.ReadAllBytesAsync(source);
 
         await BuildAsync(project, packages, OperatingSystem.IsWindows());
+        var outputDirectory = Path.Combine(Path.GetDirectoryName(project)!, "bin", "Debug", framework);
+        AssertPackagedAssembly(formsArchive, formsAsset, outputDirectory);
+        using var drawingArchive = ZipFile.OpenRead(Path.Combine(packages.Source, $"Basalt.Drawing.{packages.Version}.nupkg"));
+        AssertPackagedAssembly(drawingArchive, drawingAsset, outputDirectory);
         try
         {
             var output = await RunConsumerAsync(project);
 
+            Assert.Contains($"Runtime={runtimeMajor}", output, StringComparison.Ordinal);
             Assert.Contains("Default=Guest", output, StringComparison.Ordinal);
             Assert.Contains("Updated=Ada", output, StringComparison.Ordinal);
             Assert.Contains("Persisted=Ada", output, StringComparison.Ordinal);
+            Assert.Contains("Reopened=Ada", await RunConsumerAsync(project, "read"), StringComparison.Ordinal);
             Assert.Equal(originalProject, await File.ReadAllBytesAsync(project));
             Assert.Equal(originalSource, await File.ReadAllBytesAsync(source));
         }
         finally
         {
-            // A forced child-process termination cannot execute its own cleanup.
+            // Both processes share this test's unique settings directory.
             if (Directory.Exists(settingsDirectory))
                 Directory.Delete(settingsDirectory, recursive: true);
         }
     }
 
-    private static async Task<string> RunConsumerAsync(string project)
+    private static async Task<string> RunConsumerAsync(string project, params string[] arguments)
     {
         var startInfo = new ProcessStartInfo("dotnet")
         {
@@ -361,6 +526,12 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         startInfo.ArgumentList.Add("--no-build");
         startInfo.ArgumentList.Add("--project");
         startInfo.ArgumentList.Add(project);
+        if (arguments.Length > 0)
+        {
+            startInfo.ArgumentList.Add("--");
+            foreach (var argument in arguments)
+                startInfo.ArgumentList.Add(argument);
+        }
 
         using var process = Process.Start(startInfo)!;
         var standardOutput = process.StandardOutput.ReadToEndAsync();
@@ -425,7 +596,7 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         End Namespace
 
         Public Module Program
-            Public Sub Main()
+            Public Sub Main(args As String())
                 Dim company = Global.System.Reflection.Assembly.GetExecutingAssembly().GetCustomAttributes(
                     GetType(Global.System.Reflection.AssemblyCompanyAttribute), False)
                 Dim companyName = DirectCast(company(0), Global.System.Reflection.AssemblyCompanyAttribute).Company
@@ -439,36 +610,52 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
                 If Not configurationPath.StartsWith(companyRoot & Global.System.IO.Path.DirectorySeparatorChar, pathComparison) Then
                     Throw New Global.System.InvalidOperationException("Settings path is outside the fresh company directory: " & configurationPath)
                 End If
+                If args.Length = 1 AndAlso args(0) = "read" Then
+                    Global.System.Console.WriteLine("Reopened=" & My.Settings.UserName)
+                    Return
+                End If
                 If Global.System.IO.Directory.Exists(companyRoot) Then
                     Throw New Global.System.InvalidOperationException("Settings company directory already exists: " & companyRoot)
                 End If
 
-                Try
-                    Global.System.Console.WriteLine("Default=" & My.Settings.UserName)
-                    My.Settings.UserName = "Ada"
-                    Global.System.Console.WriteLine("Updated=" & My.Settings.UserName)
-                    My.Settings.Save()
-                    If Not Global.System.IO.File.Exists(configurationPath) Then
-                        Throw New Global.System.InvalidOperationException("Save did not create the expected user configuration file.")
-                    End If
-                    My.Settings.UserName = "Unsaved"
-                    My.Settings.Reload()
-                    Global.System.Console.WriteLine("Persisted=" & My.Settings.UserName)
-                Finally
-                    If Global.System.IO.Directory.Exists(companyRoot) Then
-                        Global.System.IO.Directory.Delete(companyRoot, True)
-                    End If
-                End Try
+                Global.System.Console.WriteLine("Runtime=" & Global.System.Environment.Version.Major)
+                Global.System.Console.WriteLine("Default=" & My.Settings.UserName)
+                My.Settings.UserName = "Ada"
+                Global.System.Console.WriteLine("Updated=" & My.Settings.UserName)
+                My.Settings.Save()
+                If Not Global.System.IO.File.Exists(configurationPath) Then
+                    Throw New Global.System.InvalidOperationException("Save did not create the expected user configuration file.")
+                End If
+                My.Settings.UserName = "Unsaved"
+                My.Settings.Reload()
+                Global.System.Console.WriteLine("Persisted=" & My.Settings.UserName)
             End Sub
         End Module
         """;
 
-    [Fact]
-    public async Task VisualStudioProjectIsRetargetedOntoTheShippedPackages()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VisualStudioProjectIsRetargetedOntoTheShippedPackages(bool centralVersions)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows builds the projects with the real WinForms.");
         var packages = RequireShippedPackages();
         var project = WriteProject("VsApp", WindowsProject);
+        var centralFile = Path.Combine(_root, "Directory.Packages.props");
+        const string centralMarkup = """
+            <Project>
+              <PropertyGroup>
+                <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
+                <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageVersion Include="Basalt.WinForms" Version="9.8.7" />
+                <PackageVersion Include="Basalt.Drawing" Version="0.0.1" />
+              </ItemGroup>
+            </Project>
+            """;
+        if (centralVersions) await File.WriteAllTextAsync(centralFile, centralMarkup);
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(project)!, "Form1.vb"), """
             Imports System.Windows.Forms
 
@@ -490,7 +677,14 @@ public sealed class WinFormsPackageReferenceTests : IDisposable
         await BuildAsync(project, packages, isWindows: false);
 
         Assert.Equal(original, await File.ReadAllBytesAsync(project));
+        if (centralVersions) Assert.Equal(centralMarkup, await File.ReadAllTextAsync(centralFile));
         var assets = Path.Combine(Path.GetDirectoryName(project)!, "obj", "basalt", "project.assets.json");
-        Assert.Contains("Basalt.WinForms/" + packages.Version, await File.ReadAllTextAsync(assets), StringComparison.Ordinal);
+        var assetsText = await File.ReadAllTextAsync(assets);
+        Assert.Contains("Basalt.WinForms/" + packages.Version, assetsText, StringComparison.Ordinal);
+        Assert.Contains("Basalt.Drawing/" + packages.Version, assetsText, StringComparison.Ordinal);
+        using var assetsDocument = JsonDocument.Parse(assetsText);
+        var cache = Assert.Single(assetsDocument.RootElement.GetProperty("packageFolders").EnumerateObject()).Name;
+        var expectedCache = Path.Combine(Path.GetDirectoryName(project)!, "obj", "basalt-winforms", packages.CacheKey());
+        Assert.True(PathIdentity.Same(Path.TrimEndingDirectorySeparator(cache), expectedCache), cache);
     }
 }

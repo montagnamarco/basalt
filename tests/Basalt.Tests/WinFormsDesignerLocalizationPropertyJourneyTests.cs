@@ -155,10 +155,9 @@ public sealed class WinFormsDesignerLocalizationPropertyJourneyTests
     }
 
     [Fact]
-    public void LanguageChoicesAreSortedByDisplayNameAndKeepTheCurrentCulture()
+    public void LanguageChoicesAreSortedByDisplayNameAndIncludeRegionalCultures()
     {
-        // en-US is a specific culture, so it is never in the neutral list; it must be added as the current one.
-        var choices = WinFormsDesignerView.LanguageChoices("en-US");
+        var choices = WinFormsDesignerView.LanguageChoices(null);
 
         Assert.Contains("en-US", choices);
         Assert.Contains("it", choices);

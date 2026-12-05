@@ -28,9 +28,11 @@ public sealed class ComponentBreakpointTests : IAsyncLifetime
     private static string? AdapterPath => DebugAdapterLocator.Find();
 
     private const string Component = """
+        @Imports ProbeEvents
         <p role="status">Current count: @currentCount</p>
 
         <button @onclick="AddressOf IncrementCount">Click me</button>
+        <button @onprobe="AddressOf ReceiveProbe">Probe</button>
 
         @Code
             Private currentCount As Integer = 41
@@ -38,6 +40,11 @@ public sealed class ComponentBreakpointTests : IAsyncLifetime
             Public Sub IncrementCount()
                 Dim before = currentCount
                 currentCount = before + 1
+            End Sub
+
+            Public Sub ReceiveProbe(args As ProbeEventArgs)
+                Dim amount = args.Amount
+                currentCount += amount
             End Sub
         End Code
         """;
@@ -62,8 +69,21 @@ public sealed class ComponentBreakpointTests : IAsyncLifetime
 
                 Dim counter = New Global.Site.Components.Counter()
                 counter.IncrementCount()
+                counter.ReceiveProbe(New Global.ProbeEvents.ProbeEventArgs With {.Amount = 7})
             End Sub
         End Module
+
+        Namespace Global.ProbeEvents
+            <Microsoft.AspNetCore.Components.EventHandler("onprobe", GetType(ProbeEventArgs), True, True)>
+            Public Class EventHandlers
+            End Class
+
+            Public Class ProbeEventArgs
+                Inherits EventArgs
+
+                Public Property Amount As Integer
+            End Class
+        End Namespace
         """;
 
     public async ValueTask InitializeAsync()
@@ -120,7 +140,7 @@ public sealed class ComponentBreakpointTests : IAsyncLifetime
         await File.WriteAllTextAsync(Path.ChangeExtension(_assemblyPath, ".runtimeconfig.json"), $$"""
             {
               "runtimeOptions": {
-                "tfm": "net10.0",
+                "tfm": "net{{Environment.Version.Major}}.0",
                 "framework": { "name": "Microsoft.AspNetCore.App", "version": "{{Environment.Version.ToString(3)}}" }
               }
             }
@@ -172,6 +192,21 @@ public sealed class ComponentBreakpointTests : IAsyncLifetime
         Assert.Equal(_componentPath, stack[0].FilePath, ignoreCase: OperatingSystem.IsWindows());
         Assert.Contains("IncrementCount", stack[0].Method);
         Assert.Equal("41", await service.EvaluateAsync("before", 0));
+    }
+
+    [Fact]
+    public async Task StopsInTheTypedCustomHandlerWithItsPayloadReadable()
+    {
+        Assert.SkipWhen(AdapterPath is null, "netcoredbg is not installed.");
+
+        var line = LineOf("currentCount += amount");
+        using var service = await StopAtAsync(line);
+        var stack = await service.GetCallStackAsync();
+
+        Assert.Equal(line, stack[0].Line);
+        Assert.Equal(_componentPath, stack[0].FilePath, ignoreCase: OperatingSystem.IsWindows());
+        Assert.Contains("ReceiveProbe", stack[0].Method);
+        Assert.Equal("7", await service.EvaluateAsync("amount", 0));
     }
 
     [Fact]

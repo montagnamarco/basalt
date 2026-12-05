@@ -5,28 +5,27 @@ namespace Basalt.Designer;
 
 public static partial class SolutionTemplates
 {
-    private static string WinFormsSupport(ProjectTemplate template, BasaltWinFormsReference? reference)
+    private static string WinFormsSupport(string projectDirectory, BasaltWinFormsReference reference)
     {
-        if (template != ProjectTemplate.WinFormsApp) return "";
-        reference = (reference ?? BasaltWinFormsReference.Current()).Require();
-
-        // With the packages the project names no folder of this machine: the
-        // version is all it says, and the IDE passes the package folder to
-        // restore (RestoreAdditionalProjectSources, see
-        // WindowsDesktopProjectCompatibility) instead of writing it here, so
-        // the project still opens elsewhere once the packages are on a feed.
-        if (reference.UsesPackages)
+        if (reference.Packages is { } packages && reference.UsesPackages)
+        {
+            var feed = CopyLocalPackageFeed(projectDirectory, "BasaltWinFormsPackages", "basalt-winforms",
+            [
+                Path.Combine(packages.Source, $"Basalt.WinForms.{packages.Version}.nupkg"),
+                Path.Combine(packages.Source, $"Basalt.Drawing.{packages.Version}.nupkg")
+            ]);
             return $"""
-
+                {feed}
                   <ItemGroup>
                     <Import Include="System.Windows.Forms" />
                     <Import Include="System.Drawing" />
-                    <PackageReference Include="{BasaltWinFormsPackages.PackageId}" Version="{SecurityElement.Escape(reference.Packages!.Version)}" />
+                    <PackageReference Include="{BasaltWinFormsPackages.PackageId}" Version="{SecurityElement.Escape(packages.Version)}" />
                     <Compile Update="MainForm.Designer.vb">
                       <DependentUpon>MainForm.vb</DependentUpon>
                     </Compile>
                   </ItemGroup>
                 """;
+        }
 
         return $"""
 

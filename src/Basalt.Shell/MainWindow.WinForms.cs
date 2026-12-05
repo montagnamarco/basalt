@@ -39,7 +39,7 @@ public partial class MainWindow
     {
         if (FindWinFormsCode(path) is { } existing) return existing;
         var text = await File.ReadAllTextAsync(path);
-        var document = new EditorDocumentViewModel(path, text);
+        var document = new EditorDocumentViewModel(path, text) { HasDiskBaseline = true };
         ViewModel.OpenDocuments.Add(document);
         return document;
     }
@@ -57,7 +57,7 @@ public partial class MainWindow
         if (File.Exists(path))
             throw new InvalidOperationException(Localizer.Get(StringKeys.WinFormsDesignerResourcesNotReplaced));
         await File.WriteAllTextAsync(path, content);
-        var document = new EditorDocumentViewModel(path, content);
+        var document = new EditorDocumentViewModel(path, content) { HasDiskBaseline = true };
         ViewModel.OpenDocuments.Add(document);
         return document;
     }

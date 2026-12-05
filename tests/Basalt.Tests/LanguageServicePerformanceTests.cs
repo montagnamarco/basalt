@@ -18,11 +18,13 @@ public sealed class LanguageServicePerformanceTests(ITestOutputHelper output)
         Assert.SkipWhen(string.IsNullOrWhiteSpace(reportPath),
             "Set BASALT_LANGUAGE_SERVICE_BENCHMARK_REPORT to an output JSON path to measure the fixed corpus.");
 
+        var restore = Environment.GetEnvironmentVariable("BASALT_LANGUAGE_SERVICE_BENCHMARK_RESTORE") == "1";
+
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         var results = new List<Measurement>();
         foreach (var size in new[] { new CorpusSize("small", 1, 10), new("medium", 5, 50), new("large", 20, 100) })
         {
-            var measurement = await MeasureAsync(size, timeout.Token);
+            var measurement = await MeasureAsync(size, restore, timeout.Token);
             results.Add(measurement);
             output.WriteLine(JsonSerializer.Serialize(measurement));
         }
@@ -39,18 +41,26 @@ public sealed class LanguageServicePerformanceTests(ITestOutputHelper output)
             Machine = Environment.GetEnvironmentVariable("BASALT_BENCHMARK_MACHINE") ?? "unspecified",
             Sdk = Environment.GetEnvironmentVariable("BASALT_BENCHMARK_SDK") ?? "unspecified",
             WarmSampleCount,
+            RestoredBeforeMeasurement = restore,
             Results = results
         };
         await File.WriteAllTextAsync(reportPath!, JsonSerializer.Serialize(report,
             new JsonSerializerOptions { WriteIndented = true }), timeout.Token);
     }
 
-    private static async Task<Measurement> MeasureAsync(CorpusSize size, CancellationToken cancellationToken)
+    private static async Task<Measurement> MeasureAsync(CorpusSize size, bool restore, CancellationToken cancellationToken)
     {
         var root = Directory.CreateTempSubdirectory("basalt-language-benchmark-").FullName;
         try
         {
             var corpus = await WriteCorpusAsync(root, size, cancellationToken);
+            if (restore)
+            {
+                var build = new MsBuildBuildService();
+                var result = await build.RestoreAsync(corpus.SolutionPath, cancellationToken);
+                Assert.True(result.Succeeded, string.Join(Environment.NewLine, result.Diagnostics));
+            }
+
             using var service = new RoslynLanguageService();
             var clock = Stopwatch.StartNew();
             await service.OpenSolutionAsync(corpus.SolutionPath, cancellationToken);
@@ -58,6 +68,8 @@ public sealed class LanguageServicePerformanceTests(ITestOutputHelper output)
 
             Assert.NotNull(service.CurrentSolution);
             Assert.Equal(size.ProjectCount, service.CurrentSolution.ProjectIds.Count);
+            if (restore)
+                Assert.All(service.CurrentSolution.Projects, project => Assert.NotEmpty(project.MetadataReferences));
             Assert.Equal(size.ProjectCount * size.DocumentsPerProject,
                 service.CurrentSolution.Projects.Sum(project => project.Documents.Count(document =>
                     Path.GetFileName(document.FilePath)?.StartsWith("Item", StringComparison.Ordinal) == true)));
@@ -76,9 +88,11 @@ public sealed class LanguageServicePerformanceTests(ITestOutputHelper output)
             var diagnosticsMilliseconds = clock.Elapsed.TotalMilliseconds;
             Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Severity == Basalt.Core.Model.DiagnosticSeverity.Error);
 
+            var classificationMilliseconds = await MeasureClassificationAsync(service, corpus, cancellationToken);
+
             return new Measurement(size.Name, size.ProjectCount, size.DocumentsPerProject,
                 openMilliseconds, firstCompletionMilliseconds, warmMilliseconds,
-                diagnosticsMilliseconds, service.LoadWarnings.ToArray());
+                diagnosticsMilliseconds, classificationMilliseconds, service.LoadWarnings.ToArray());
         }
         finally
         {
@@ -97,6 +111,27 @@ public sealed class LanguageServicePerformanceTests(ITestOutputHelper output)
                 corpus.SourcePath, corpus.Caret, corpus.EditingSource, cancellationToken);
             samples[sample] = clock.Elapsed.TotalMilliseconds;
             Assert.Contains(items, item => item.DisplayText == "Value");
+        }
+
+        return samples;
+    }
+
+    private static async Task<double[]> MeasureClassificationAsync(RoslynLanguageService service,
+        Corpus corpus, CancellationToken cancellationToken)
+    {
+        const string referencedType = "Item0001";
+        var typeStart = corpus.SavedSource.IndexOf(referencedType, StringComparison.Ordinal);
+        // The first sample measures the first classification request after completion and diagnostics.
+        var samples = new double[WarmSampleCount + 1];
+        for (var sample = 0; sample < samples.Length; sample++)
+        {
+            var clock = Stopwatch.StartNew();
+            var names = await service.GetNameClassificationsAsync(
+                corpus.SourcePath, corpus.SavedSource, cancellationToken);
+            samples[sample] = clock.Elapsed.TotalMilliseconds;
+
+            Assert.Contains(names, name => name.Start == typeStart && name.Length == referencedType.Length
+                && name.Kind == Microsoft.CodeAnalysis.Classification.ClassificationTypeNames.ClassName);
         }
 
         return samples;
@@ -156,5 +191,5 @@ public sealed class LanguageServicePerformanceTests(ITestOutputHelper output)
     private sealed record Measurement(
         string Name, int Projects, int DocumentsPerProject, double OpenMilliseconds,
         double FirstCompletionMilliseconds, double[] WarmCompletionMilliseconds,
-        double DiagnosticsMilliseconds, string[] LoadWarnings);
+        double DiagnosticsMilliseconds, double[] ClassificationMilliseconds, string[] LoadWarnings);
 }

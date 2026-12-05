@@ -1,4 +1,5 @@
 using Basalt.Razor.Vb.Hosting;
+using Microsoft.CodeAnalysis;
 
 namespace Basalt.Tests;
 
@@ -41,6 +42,72 @@ public sealed class VbPageHotReloadTests : IDisposable
         var result = compiler.Load("Index.vbpage");
 
         Assert.True(result.Succeeded, result.Error ?? "no reason given");
+    }
+
+    [Fact]
+    public async Task ConcurrentRequestsForAnUncachedRevisionShareItsCompilation()
+    {
+        Write("Concurrent.vbpage", "<h1><%= 20 + 22 %></h1>");
+        using var compiler = new VbPageCompiler(_root, watch: false);
+        using var requestsReady = new Barrier(4);
+        var requests = Enumerable.Range(0, requestsReady.ParticipantCount)
+            .Select(_ => Task.Factory.StartNew(() =>
+            {
+                if (!requestsReady.SignalAndWait(TimeSpan.FromSeconds(15)))
+                    throw new TimeoutException("The other page requests did not start.");
+                return compiler.Load("Concurrent.vbpage");
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))
+            .ToArray();
+
+        var results = await Task.WhenAll(requests);
+        var compiledType = Assert.IsAssignableFrom<Type>(results[0].Type);
+        Assert.All(results, result => Assert.Same(compiledType, result.Type));
+    }
+
+    [Fact]
+    public async Task DisposalDuringCompilationDoesNotRetainTheCompiledPage()
+    {
+        Write("Shutdown.vbpage", "<h1>Closing</h1>");
+        using var defaults = new VbPageCompiler(_root, watch: false);
+        using var referencesStarted = new ManualResetEventSlim();
+        using var resumeCompilation = new ManualResetEventSlim();
+        using var compiler = new VbPageCompiler(_root, watch: false)
+        {
+            References = new PausedReferences(defaults.References, referencesStarted, resumeCompilation)
+        };
+        var loading = Task.Run(() => compiler.Load("Shutdown.vbpage"));
+        try
+        {
+            Assert.True(referencesStarted.Wait(TimeSpan.FromSeconds(15)));
+            compiler.Dispose();
+        }
+        finally
+        {
+            resumeCompilation.Set();
+        }
+
+        var page = await loading;
+        var type = Assert.IsAssignableFrom<Type>(page.Type);
+        var context = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(type.Assembly);
+        Assert.DoesNotContain(context, System.Runtime.Loader.AssemblyLoadContext.All);
+        Assert.Throws<ObjectDisposedException>(() => compiler.Load("Shutdown.vbpage"));
+    }
+
+    private sealed class PausedReferences(IReadOnlyList<MetadataReference> references,
+        ManualResetEventSlim started, ManualResetEventSlim resume) : IReadOnlyList<MetadataReference>
+    {
+        public int Count => references.Count;
+        public MetadataReference this[int index] => references[index];
+
+        public IEnumerator<MetadataReference> GetEnumerator()
+        {
+            started.Set();
+            if (!resume.Wait(TimeSpan.FromSeconds(15)))
+                throw new TimeoutException("Compilation was not released.");
+            return references.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     [Fact]

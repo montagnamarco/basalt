@@ -36,9 +36,9 @@ public class ProgressBarNativeRenderingTests
         {
             var chunkStart = interiorLeft + (x - interiorLeft) / chunkStep * chunkStep;
             var isFilled = chunkStart < fillEnd && (x - interiorLeft) % chunkStep < chunkWidth;
-            var expected = isFilled ? progress.ForeColor : SystemColors.Control;
+            var expected = isFilled ? progress.ForeColor.ToArgb() : ClassicRasterColors.Face;
 
-            Assert.Equal(expected.ToArgb(), bitmap.GetPixel(x, centerY).ToArgb());
+            Assert.Equal(expected, bitmap.GetPixel(x, centerY).ToArgb());
         }
     }
 }

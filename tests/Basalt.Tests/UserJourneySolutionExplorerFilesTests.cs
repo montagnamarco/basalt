@@ -874,6 +874,112 @@ public sealed class UserJourneySolutionExplorerFilesTests : IDisposable
             "a lost-events error did not read the tree again");
     }
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WatcherRefreshPreservesKeyboardFocus(bool focusExplorer)
+    {
+        var project = UserJourneyItemsTests.WriteConsoleProject(_root, "App");
+        var source = Path.Combine(_root, "Extra.vb");
+        await File.WriteAllTextAsync(source, "Module Extra\nEnd Module\n");
+        using var host = new TestWindow(project);
+        await host.SettleAsync(40);
+        var model = ViewModelOf(host);
+        await model.OpenFileAsync(source);
+        await host.SettleAsync(5);
+
+        var panel = host.Window.SolutionExplorerForTests!;
+        var tree = panel.TreeForTests;
+        var selected = NodeAt(model, source);
+        await RowPointAsync(host, model, selected);
+        tree.SelectedItem = selected;
+        var editor = Assert.IsType<AvaloniaEdit.Editing.TextArea>(host.Window.CurrentEditorForTests()?.TextArea);
+        InputElement initialFocus = focusExplorer
+            ? Assert.IsType<TreeViewItem>(tree.TreeContainerFromItem(selected))
+            : editor;
+        Assert.True(initialFocus.Focus());
+        Assert.Same(initialFocus, host.Window.FocusManager!.GetFocusedElement());
+
+        panel.RaiseWatchErrorForTests();
+
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+            () => model.Explorer.SelectedNode is { } current && !ReferenceEquals(current, selected),
+            TimeSpan.FromSeconds(5)));
+        await host.SettleAsync(5);
+        var refreshed = Assert.IsType<SolutionTreeNode>(tree.SelectedItem);
+        Assert.Equal(source, refreshed.Path);
+        if (focusExplorer)
+        {
+            var refreshedRow = Assert.IsType<TreeViewItem>(tree.TreeContainerFromItem(refreshed));
+            Assert.Same(refreshedRow, host.Window.FocusManager.GetFocusedElement());
+        }
+        else
+            Assert.Same(editor, host.Window.FocusManager.GetFocusedElement());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AQueuedWatcherRefreshSurvivesADeletedProject(bool removeDirectory)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_root, "RemovedProject")).FullName;
+        var project = UserJourneyItemsTests.WriteConsoleProject(directory, "App");
+        var projectText = await File.ReadAllTextAsync(project);
+        using var host = new TestWindow();
+        await ViewModelOf(host).OpenSolutionAsync(project);
+        await host.SettleAsync(10);
+
+        var explorer = ViewModelOf(host).Explorer;
+        var root = Assert.Single(explorer.Roots);
+        host.Window.SolutionExplorerForTests!.RaiseWatchErrorForTests();
+        if (removeDirectory)
+            Directory.Delete(directory, recursive: true);
+        else
+            File.Delete(project);
+
+        // The watcher uses a 300 ms quiet period before posting its refresh.
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await host.SettleAsync(10);
+        Assert.False(File.Exists(project));
+        Assert.Equal(!removeDirectory, Directory.Exists(directory));
+        Assert.Same(root, Assert.Single(explorer.Roots));
+        if (!removeDirectory)
+        {
+            await File.WriteAllTextAsync(project, projectText);
+            Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+                () => !ReferenceEquals(root, Assert.Single(explorer.Roots)), TimeSpan.FromSeconds(5)),
+                "recreating the project file did not refresh the tree");
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task WatcherFollowsTheReplacementProjectDirectory()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_root, "Checkout")).FullName;
+        var project = UserJourneyItemsTests.WriteConsoleProject(directory, "App");
+        var replacement = Directory.CreateDirectory(Path.Combine(_root, "Replacement")).FullName;
+        UserJourneyItemsTests.WriteConsoleProject(replacement, "App");
+        await File.WriteAllTextAsync(Path.Combine(replacement, "Restored.vb"), "Module Restored\nEnd Module\n");
+
+        using var host = new TestWindow();
+        var model = ViewModelOf(host);
+        await model.OpenSolutionAsync(project);
+        await host.SettleAsync(10);
+
+        Directory.Move(directory, Path.Combine(_root, "PreviousCheckout"));
+        Directory.Move(replacement, directory);
+
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+            () => HasNode(model, Path.Combine(directory, "Restored.vb")), TimeSpan.FromSeconds(5)),
+            "replacing the checkout did not refresh the listed files");
+
+        var newSource = Path.Combine(directory, "AfterReplacement.vb");
+        await File.WriteAllTextAsync(newSource, "Module AfterReplacement\nEnd Module\n");
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+            () => HasNode(model, newSource), TimeSpan.FromSeconds(5)),
+            "the watcher did not follow edits inside the replacement checkout");
+    }
+
     /// <summary>A point on a tree row, in window coordinates, where a pointer lands on it.</summary>
     private static async Task<Point> RowPointAsync(TestWindow host, MainWindowViewModel vm, SolutionTreeNode node)
     {

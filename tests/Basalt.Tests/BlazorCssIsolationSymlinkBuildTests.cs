@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Basalt.Workspace;
 
 namespace Basalt.Tests;
 
@@ -53,24 +54,19 @@ public sealed class BlazorCssIsolationSymlinkBuildTests : IDisposable
 
     public BlazorCssIsolationSymlinkBuildTests() => Directory.CreateDirectory(_root);
 
-    private static async Task<(int ExitCode, string Output)> RunAsync(
-        string command, string arguments, string workingDirectory)
+    private static async Task<(int ExitCode, string Output)> RunDotnetAsync(
+        string arguments, string workingDirectory)
     {
-        var process = Process.Start(new ProcessStartInfo(command)
-        {
-            Arguments = arguments,
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        })!;
+        var startInfo = DotnetProcess.CreateStartInfo(workingDirectory);
+        startInfo.Arguments = arguments;
+        using var process = Process.Start(startInfo)!;
 
-        var output = await process.StandardOutput.ReadToEndAsync();
-        var error = await process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
 
         await process.WaitForExitAsync();
 
-        return (process.ExitCode, output + error);
+        return (process.ExitCode, await output + await error);
     }
 
     [Fact]
@@ -91,7 +87,7 @@ public sealed class BlazorCssIsolationSymlinkBuildTests : IDisposable
         // inside the symlinked working directory and, on a project whose
         // *build inputs* never changed, MSBuild can decide there is nothing
         // to do and serve the stale generator from an earlier run instead.
-        var generatorBuild = await RunAsync("dotnet",
+        var generatorBuild = await RunDotnetAsync(
             $"build \"{generatorProject}\" -c Release --nologo", RepositoryRoot);
         Assert.True(generatorBuild.ExitCode == 0, generatorBuild.Output);
 
@@ -157,7 +153,7 @@ public sealed class BlazorCssIsolationSymlinkBuildTests : IDisposable
         // resolution settle on the physical folder before MSBuild ever runs,
         // which leaves BasaltProjectDir and the AdditionalFiles path agreeing
         // by accident and proves nothing.
-        var build = await RunAsync("dotnet",
+        var build = await RunDotnetAsync(
             $"build \"{Path.Combine(link, "SymlinkBlazor.vbproj")}\" -c Release --nologo "
           + "-p:BuildProjectReferences=false", RepositoryRoot);
 

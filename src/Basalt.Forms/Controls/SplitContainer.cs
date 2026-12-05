@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Drawing;
+using System.Windows.Forms.Internal.Rendering;
 
 namespace System.Windows.Forms;
 
@@ -484,7 +485,7 @@ public partial class SplitContainer : ContainerControl, ISupportInitialize
 
         if (_splitterBounds.Width <= 0 || _splitterBounds.Height <= 0) return;
 
-        using var face = new SolidBrush(SystemColors.Control);
+        using var face = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.Control));
         e.Graphics.FillRectangle(face, _splitterBounds);
 
         if (!Focused || !ShowFocusCues) return;

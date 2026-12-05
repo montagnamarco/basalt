@@ -214,9 +214,13 @@ public sealed class VbComponentGenerator : IIncrementalGenerator
     }
 
     /// <summary>A catalog that answers lookups and writes down the inferences asked of it.</summary>
-    private sealed class RecordingCatalog(IComponentCatalog inner, List<TypeInference> requests) : IComponentCatalog
+    private sealed class RecordingCatalog(IComponentCatalog inner, List<TypeInference> requests)
+        : IComponentCatalog, IComponentEventCatalog
     {
         public ComponentShape? Find(string tagName, int typeArgumentCount) => inner.Find(tagName, typeArgumentCount);
+
+        public string? FindEventArgumentType(string eventName) =>
+            (inner as IComponentEventCatalog)?.FindEventArgumentType(eventName);
 
         public IReadOnlyList<string>? InferTypeArguments(TypeInference request)
         {

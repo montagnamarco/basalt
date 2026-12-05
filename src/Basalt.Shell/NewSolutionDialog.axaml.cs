@@ -63,8 +63,12 @@ public partial class NewSolutionDialog : Window
             [
                 new TemplateLeaf(ProjectTemplate.WinFormsApp, StringKeys.TemplateWinFormsApp,
                     StringKeys.TemplateWinFormsAppDescription, StringKeys.NewSolutionTargetWinFormsApp, IconKind.Window),
+                new TemplateLeaf(ProjectTemplate.WinFormsAppNet11, StringKeys.TemplateWinFormsAppNet11,
+                    StringKeys.TemplateWinFormsAppDescription, StringKeys.NewSolutionTargetWinFormsAppNet11, IconKind.Window),
                 new TemplateLeaf(ProjectTemplate.AvaloniaApp, StringKeys.TemplateAvaloniaApp,
                     StringKeys.TemplateAvaloniaAppDescription, StringKeys.NewSolutionTargetAvaloniaApp, IconKind.DesignerFile),
+                new TemplateLeaf(ProjectTemplate.AvaloniaAppNet11, StringKeys.TemplateAvaloniaAppNet11,
+                    StringKeys.TemplateAvaloniaAppDescription, StringKeys.NewSolutionTargetAvaloniaAppNet11, IconKind.DesignerFile),
             ]),
             new TemplateLeaf(ProjectTemplate.ConsoleApp, StringKeys.TemplateConsoleApp,
                 StringKeys.TemplateConsoleAppDescription, StringKeys.NewSolutionTargetConsoleApp, IconKind.Terminal),
@@ -84,6 +88,12 @@ public partial class NewSolutionDialog : Window
                     StringKeys.TemplateMvcDescription, StringKeys.NewSolutionTargetMvc, IconKind.WebFile),
                 new TemplateLeaf(ProjectTemplate.Blazor, StringKeys.TemplateBlazor,
                     StringKeys.TemplateBlazorDescription, StringKeys.NewSolutionTargetBlazor, IconKind.RazorFile),
+                new TemplateLeaf(ProjectTemplate.RazorPagesNet11, StringKeys.TemplateRazorPagesNet11,
+                    StringKeys.TemplateRazorPagesDescription, StringKeys.NewSolutionTargetRazorNet11, IconKind.RazorFile),
+                new TemplateLeaf(ProjectTemplate.MvcNet11, StringKeys.TemplateMvcNet11,
+                    StringKeys.TemplateMvcDescription, StringKeys.NewSolutionTargetRazorNet11, IconKind.RazorFile),
+                new TemplateLeaf(ProjectTemplate.BlazorNet11, StringKeys.TemplateBlazorNet11,
+                    StringKeys.TemplateBlazorDescription, StringKeys.NewSolutionTargetRazorNet11, IconKind.RazorFile),
             ]),
         ]);
 
@@ -285,7 +295,20 @@ public partial class NewSolutionDialog : Window
         TemplateDescriptionLabel.Text = leaf is null ? "" : Localizer.Get(leaf.DescriptionKey);
         TemplateTargetLabel.Text = leaf is null ? "" : Localizer.Get(leaf.TargetKey);
 
-        CreateButton.IsEnabled = leaf is not null;
+        if (Environment.Version.Major < 11
+            && leaf?.Template is ProjectTemplate.WinFormsAppNet11 or ProjectTemplate.AvaloniaAppNet11)
+        {
+            TemplateTargetLabel.Text += Environment.NewLine + Localizer.Get(StringKeys.NewSolutionDesignerRequiresNet11);
+        }
+
+        if (leaf is not null && SolutionTemplates.UsesOlderBundledRuntime(leaf.Template))
+            TemplateTargetLabel.Text += Environment.NewLine + Localizer.Get(StringKeys.NewSolutionBundledRuntimeNet10);
+
+        var missingSupport = leaf is null ? null : SolutionTemplates.MissingTemplateSupportMessage(leaf.Template);
+        if (missingSupport is not null)
+            TemplateTargetLabel.Text += Environment.NewLine + missingSupport;
+
+        CreateButton.IsEnabled = leaf is not null && missingSupport is null;
     }
 
     private void UpdatePreview()
@@ -338,6 +361,11 @@ public partial class NewSolutionDialog : Window
 
         var template = SelectedTemplate;
         if (template is null) return; // Create is disabled for this case; defensive only.
+        if (SolutionTemplates.MissingTemplateSupportMessage(template.Value) is { } missingSupport)
+        {
+            ErrorLabel.Text = missingSupport;
+            return;
+        }
 
         var name = NameBox.Text?.Trim();
         var parent = PathBox.Text?.Trim();
@@ -408,7 +436,6 @@ public partial class NewSolutionDialog : Window
     public static async Task<NewSolutionResult> CreateAsync(
         NewSolutionParameters parameters, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(parameters.ParentDirectory);
         return await SolutionTemplates.CreateAsync(
             parameters.ParentDirectory,
             parameters.SolutionName,

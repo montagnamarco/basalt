@@ -66,15 +66,14 @@ internal sealed partial class WinFormsDesignerSession
     }
 
     /// <summary>
-    /// A culture's .resx holds only the values that differ from the neutral one. A value equal to the
-    /// neutral entry therefore removes the culture's override, so the surface falls back to neutral.
+    /// A value equal to the inherited entry removes the current culture's override.
     /// </summary>
     private PropertyChange CultureValueChange(string name, string property, string expression, string key,
         string text, string? type)
     {
-        var neutral = _resources?.TryGet(key);
-        var matchesNeutral = neutral is not null && neutral.Value == text && neutral.TypeName == type;
-        return matchesNeutral
+        var inherited = InheritedResourceEntry(key);
+        var matchesInherited = inherited is not null && inherited.Value == text && inherited.TypeName == type;
+        return matchesInherited
             ? new(name, property, expression, key)
             : new(name, property, expression, key, text, type);
     }
@@ -84,7 +83,7 @@ internal sealed partial class WinFormsDesignerSession
         var key = ResourceKeyFor(NameOf(control), property);
         if (key is null)
             return new(NameOf(control), property, null);
-        // Inside a culture, reset drops the culture's override so the neutral value shows again.
+        // Inside a culture, reset drops the override so the inherited value shows again.
         if (_culture is not null)
             return new(NameOf(control), property, null, key);
         // These previews contain only built-in Forms controls. Constructor defaults

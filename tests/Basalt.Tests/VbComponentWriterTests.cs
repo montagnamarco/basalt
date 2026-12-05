@@ -128,6 +128,32 @@ public class VbComponentWriterTests
     }
 
     [Fact]
+    public void MapsTheTypedCustomHandlerBackToItsAttribute()
+    {
+        const string template = "<button @onmousebasaltprobe=\"AddressOf Receive\">Probe</button>\r\n";
+        const string filePath = "/x/Page.vbrazor";
+        var written = VbComponentWriter.WriteWithMap(
+            VbHtmlParser.Parse(template), "Page", "Components", filePath, catalog: new CustomEventCatalog());
+        var original = template.IndexOf("Receive", StringComparison.Ordinal) + 2;
+        var generated = written.Map.ToGenerated(original, template, written.Code);
+
+        Assert.NotNull(generated);
+        Assert.Equal("Receive", written.Code.Substring(generated.Value - 2, "Receive".Length));
+        Assert.Equal(original, written.Map.ToOriginal(generated.Value));
+        Assert.Contains("Create(Of Global.ProbeEvents.ProbeEventArgs)", written.Code, StringComparison.Ordinal);
+        Assert.Contains("#ExternalSource(\"/x/Page.vbrazor\", 1)", written.Code, StringComparison.Ordinal);
+    }
+
+    private sealed class CustomEventCatalog : IComponentCatalog, IComponentEventCatalog
+    {
+        public ComponentShape? Find(string tagName, int typeArgumentCount) => null;
+        public IReadOnlyList<string>? InferTypeArguments(TypeInference request) => null;
+        public string? FindEventArgumentType(string eventName) => eventName == "onmousebasaltprobe"
+            ? "Global.ProbeEvents.ProbeEventArgs"
+            : null;
+    }
+
+    [Fact]
     public void MapsACaretInsideABlocksCondition()
     {
         // The opening clause carries the interesting expression — the

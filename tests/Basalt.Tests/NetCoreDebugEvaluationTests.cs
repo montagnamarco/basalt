@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Basalt.Core.Services;
 using Basalt.Workspace.Debugging;
 
 namespace Basalt.Tests;
@@ -447,6 +448,95 @@ public sealed class NetCoreDebugEvaluationTests
         // An expression, not a plain name: a plain name is found among the locals without asking the evaluator.
         await service.EvaluateAsync("depth + 0", frameIndex: 1);
         Assert.Equal(102, dap.ArgumentsOf("evaluate")!["frameId"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task LocalsFromThePreviousThreadCannotChangeTheSelectedThreadsExpansionLanguage()
+    {
+        var (dap, service) = await StoppedAsync(arrange: adapter =>
+        {
+            adapter.FramesHaveModule = true;
+            adapter.ChildrenByReference[42] = [("member", "null", "int", 0)];
+        });
+        using var debugger = service;
+        var stopped = Assert.IsType<DebugStopContext>(service.CurrentStopContext);
+        var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dap.HoldNextVariables = delayed;
+        var previousLocals = service.GetLocalsAsync(0);
+        Assert.False(previousLocals.IsCompleted);
+
+        dap.Frames = [("Worker", "/app/Worker.cs", 5)];
+        try
+        {
+            Assert.NotNull(await service.SelectStoppedThreadAsync(stopped, stopped.ThreadId + 1));
+            Assert.NotEmpty(await service.GetLocalsAsync(0));
+        }
+        finally
+        {
+            delayed.TrySetResult();
+        }
+
+        Assert.Empty(await previousLocals);
+        var member = Assert.Single(await service.ExpandAsync(42));
+        Assert.Equal("int", member.Type);
+        Assert.Equal("null", member.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExtraRuntimeFrameBelowMainDoesNotShiftTheLocalsToTheCaller(bool numericModule)
+    {
+        var (dap, service) = await StoppedAsync("exception", arrange: dap =>
+        {
+            dap.Frames = [("Program.Fail(Int32 n)", "/app/Program.vb", 15),
+                ("Program.Middle(Int32 depth)", "/app/Program.vb", 10), ("Program.Main()", "/app/Program.vb", 5)];
+            dap.PagedStackTrace = (start, levels) =>
+            {
+                var pagedFrames = new (int Id, string Name, int Line)[]
+                {
+                    (100, "Program.Fail(Int32 n)", 15),
+                    (101, "Program.Middle(Int32 depth)", 10),
+                    (102, "Program.Main()", 5),
+                    (103, "Program.Fail()", 15),
+                    (104, "Program.Middle()", 10),
+                    (105, "Program.Main()", 5),
+                    (106, "System.Environment.CallEntryPoint()", 0),
+                };
+                var module = numericModule ? JsonValue.Create(7) : JsonValue.Create("runtime");
+                return FakeDapConnection.Answer(true, new JsonObject
+                {
+                    ["stackFrames"] = new JsonArray([.. pagedFrames.Skip(start).Take(levels).Select(frame =>
+                        (JsonNode)new JsonObject
+                        {
+                            ["id"] = frame.Id,
+                            ["name"] = frame.Name,
+                            ["line"] = frame.Line,
+                            ["moduleId"] = frame.Id < 103 ? JsonValue.Create("") : module!.DeepClone(),
+                            ["source"] = new JsonObject { ["path"] = "/app/Program.vb" },
+                        })])
+                });
+            };
+            dap.LocalsById = new()
+            {
+                [100] = ["$exception"],
+                [101] = ["$exception"],
+                [102] = ["$exception"],
+                [103] = ["$exception", "n", "items"],
+                [104] = ["$exception", "depth", "middleLocal"],
+                [105] = ["$exception"],
+                [106] = ["$exception"],
+            };
+        });
+
+        Assert.Contains("n", (await service.GetLocalsAsync(frameIndex: 0)).Select(value => value.Name));
+        Assert.Contains("depth", (await service.GetLocalsAsync(frameIndex: 1)).Select(value => value.Name));
+        Assert.DoesNotContain("depth", (await service.GetLocalsAsync(frameIndex: 2)).Select(value => value.Name));
+        await service.EvaluateAsync("depth + 0", frameIndex: 1);
+        Assert.Equal(104, dap.ArgumentsOf("evaluate")!["frameId"]!.GetValue<int>());
+
+        await service.EvaluateReplAsync("depth + 0", isExpression: true, frameIndex: 1);
+        Assert.Equal(104, dap.ArgumentsOf("evaluate")!["frameId"]!.GetValue<int>());
     }
 
     [Fact]

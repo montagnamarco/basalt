@@ -19,6 +19,13 @@
       surface is still being filled in.
     -->
     <WinFormsVersion>0.1.0</WinFormsVersion>
+    <!-- NuGet restore and MSBuild must discover the same WinForms targets when
+         a portable app references this checkout. SDK 10 keeps the baseline. -->
+    <BasaltWinFormsNet11 Condition="'$(BasaltPackNet11)' == 'true'">true</BasaltWinFormsNet11>
+    <BasaltWinFormsNet11 Condition="'$(BasaltPackNet11)' == '' and '$(NETCoreSdkVersion)' != '' and $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '11.0'))">true</BasaltWinFormsNet11>
+    <!-- A source-based web project also needs the native asset selected by its SDK. -->
+    <BasaltRazorNet11 Condition="'$(BasaltPackNet11)' == 'true'">true</BasaltRazorNet11>
+    <BasaltRazorNet11 Condition="'$(BasaltPackNet11)' == '' and '$(NETCoreSdkVersion)' != '' and $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '11.0'))">true</BasaltRazorNet11>
     <!--
       The SkiaSharp that Avalonia.Skia $(AvaloniaVersion) itself depends on. Basalt.Drawing
       names it because it must work without Avalonia; an application that uses
@@ -26,6 +33,20 @@
       side. SkiaVersionTests fails when the two drift apart.
     -->
     <SkiaSharpVersion>3.119.4</SkiaSharpVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(BasaltRazorNet11)' == 'true' and '$(UseArtifactsOutput)' != 'true' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '^Basalt[.]Razor[.]Vb[.](AspNetCore|Hosting)$'))">
+    <!-- Keep restores from SDK 10 and SDK 11 from replacing each other's assets. -->
+    <BaseIntermediateOutputPath Condition="'$(BaseIntermediateOutputPath)' == ''">obj/razor-net11/</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">bin/razor-net11/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(BasaltWinFormsNet11)' == 'true' and '$(UseArtifactsOutput)' != 'true' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '^Basalt[.](Accessibility|Drawing|Forms([.](Primitives|VisualBasic))?|Windows[.]Extensions|WinForms)$'))">
+    <!-- A baseline restore and a multitarget restore must not replace each other's assets. -->
+    <BaseIntermediateOutputPath Condition="'$(BaseIntermediateOutputPath)' == ''">obj/winforms-net11/</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">bin/winforms-net11/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <!--

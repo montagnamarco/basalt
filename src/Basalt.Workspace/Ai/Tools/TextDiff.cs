@@ -75,8 +75,18 @@ public static class TextDiff
 
     private readonly record struct Op(char Kind, string Text, int OldIndex, int NewIndex);
 
-    private static string[] Split(string text) =>
-        text.Length == 0 ? [] : text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+    private static string[] Split(string text)
+    {
+        if (text.Length == 0) return [];
+
+        var normalizedText = text.Replace("\r\n", "\n");
+        // The last terminator does not start another line. Any preceding
+        // terminators still delimit real blank lines at the end of the file.
+        if (normalizedText.EndsWith('\n'))
+            normalizedText = normalizedText[..^1];
+
+        return normalizedText.Split('\n');
+    }
 
     private static List<Op> Diff(string[] a, string[] b)
     {

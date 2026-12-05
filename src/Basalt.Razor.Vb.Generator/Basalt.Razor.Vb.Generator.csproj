@@ -10,6 +10,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <IncludeBuildOutput>false</IncludeBuildOutput>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludeRazorRuntime</TargetsForTfmSpecificContentInPackage>
 
     <!--
       No symbol package: this ships as an analyzer with its build output
@@ -62,10 +63,6 @@
           Pack="true" PackagePath="analyzers/dotnet/cs"
           Visible="false" />
 
-    <None Include="../Basalt.Razor.Vb/bin/$(Configuration)/netstandard2.0/Basalt.Razor.Vb.dll"
-          Pack="true" PackagePath="lib/netstandard2.0"
-          Visible="false" />
-
     <None Include="build/Basalt.Razor.Vb.targets"
           Pack="true" PackagePath="build"
           Visible="false" />
@@ -83,23 +80,16 @@
     <None Include="README.md" Pack="true" PackagePath="/" Visible="false" />
   </ItemGroup>
 
-  <!--
-    The runtime must exist before it can be packed, and a project reference
-    would make the analyzer depend on it at load time.
-  -->
-  <!--
-    Through BeforePack, not BeforeTargets="Pack": a BeforeTargets target runs
-    after the target's own dependencies, and GenerateNuspec - the one that
-    reads the runtime's path - is one of them. It worked only on a machine
-    where a Release build had already put the runtime there.
-  -->
-  <PropertyGroup>
-    <BeforePack>BuildRuntimeBeforePack;$(BeforePack)</BeforePack>
-  </PropertyGroup>
-
-  <Target Name="BuildRuntimeBeforePack">
+  <!-- The build returns the actual output path, including a custom artifacts layout.
+       Keep the runtime out of the analyzer's assembly references. -->
+  <Target Name="IncludeRazorRuntime">
     <MSBuild Projects="../Basalt.Razor.Vb/Basalt.Razor.Vb.csproj"
-             Properties="Configuration=$(Configuration)" />
+             Targets="Build" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_RazorRuntimeAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_RazorRuntimeAssembly)" PackagePath="lib/$(TargetFramework)/" />
+    </ItemGroup>
   </Target>
 
   <ItemGroup>

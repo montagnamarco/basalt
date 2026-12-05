@@ -39,6 +39,13 @@ public interface IComponentCatalog
     IReadOnlyList<string>? InferTypeArguments(TypeInference request);
 }
 
+/// <summary>Event argument types registered by visible Blazor event handler declarations.</summary>
+public interface IComponentEventCatalog
+{
+    /// <summary>Finds the argument type for an event in scope, or null if no unambiguous registration is visible.</summary>
+    string? FindEventArgumentType(string eventName);
+}
+
 /// <summary>
 /// A catalog that can also say which components are in scope, for an editor
 /// offering tags.

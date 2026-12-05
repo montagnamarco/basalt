@@ -94,7 +94,7 @@ public class AutoScrollTests
         panel.DrawToBitmap(bitmap, new Rectangle(0, 0, 100, 100));
 
         // The bar's top arrow button is the control colour, not the panel's white.
-        Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(92, 3).ToArgb());
+        Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(92, 3).ToArgb());
         Assert.Equal(Color.White.ToArgb(), bitmap.GetPixel(40, 50).ToArgb());
     }
 

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Drawing;
+using System.Windows.Forms.Internal.Rendering;
 
 namespace System.Windows.Forms;
 
@@ -231,12 +232,12 @@ public partial class ProgressBar : Control
 
     private static void PaintFrame(Graphics graphics, Rectangle bounds)
     {
-        using var face = new SolidBrush(SystemColors.Control);
+        using var face = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.Control));
         graphics.FillRectangle(face, bounds);
 
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
 
-        using var shadow = new SolidBrush(SystemColors.ControlDark);
+        using var shadow = new SolidBrush(ClassicControlPalette.Resolve(SystemColors.ControlDark));
         using var highlight = new SolidBrush(SystemColors.ControlLightLight);
 
         // The native classic control has one dark top and left pixel, then one light right and bottom pixel.

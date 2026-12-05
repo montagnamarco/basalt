@@ -71,7 +71,7 @@ public sealed class SaveChangesPromptTests
 
         ClickButton(dialog!, b => b.Classes.Contains("primary")); // Save
 
-        await host.SettleAsync(10);
+        await WaitForDocumentsToCloseAsync(host, vm);
 
         Assert.Empty(vm.OpenDocuments);
 
@@ -95,6 +95,9 @@ public sealed class SaveChangesPromptTests
         var file = Path.Combine(root, "M.vb");
         var saved = "Module M\n    Sub Main()\n    End Sub\nEnd Module\n";
         File.WriteAllText(file, saved);
+
+        var restore = await new MsBuildBuildService().RestoreAsync(project);
+        Assert.True(restore.Succeeded, string.Join(Environment.NewLine, restore.Diagnostics));
 
         using var host = new TestWindow(project);
         await host.SettleAsync(10);
@@ -183,7 +186,7 @@ public sealed class SaveChangesPromptTests
 
         ClickButton(dialog!, b => b.Classes.Contains("primary")); // Save
 
-        await host.SettleAsync(10);
+        await WaitForDocumentsToCloseAsync(host, vm);
 
         Assert.Empty(vm.OpenDocuments);
         Assert.Equal(editedText, File.ReadAllText(file));
@@ -194,8 +197,10 @@ public sealed class SaveChangesPromptTests
     /// must not lose the document, close the tab or quit the window: only
     /// the write itself failed, so the choice to save still stands.
     /// </summary>
-    [AvaloniaFact]
-    public async Task AFailedSaveKeepsTheDocumentOpenAndReportsTheError()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedSaveKeepsTheDocumentOpenAndReportsTheError(bool saveCopy)
     {
         var root = Directory.CreateTempSubdirectory("basalt-saveprompt-readonly-").FullName;
         var project = WriteProject(root);
@@ -235,7 +240,25 @@ public sealed class SaveChangesPromptTests
             }
 
             Assert.NotNull(errorDialog);
-            ClickButton(errorDialog!, _ => true);
+            if (saveCopy)
+            {
+                var copyPath = Path.Combine(root, "Recovered.vb");
+                w.PickDocumentCopyPathForTests = document =>
+                {
+                    Assert.Same(vm.ActiveDocument, document);
+                    return Task.FromResult<string?>(copyPath);
+                };
+                var copy = Assert.Single(errorDialog.GetVisualDescendants().OfType<Button>(),
+                    button => Equals("Save a Copy…", button.Content));
+                copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+                    () => File.Exists(copyPath), TimeSpan.FromSeconds(5)));
+                Assert.Equal(editedText, await File.ReadAllTextAsync(copyPath));
+            }
+            else
+            {
+                ClickButton(errorDialog, button => button.IsDefault);
+            }
 
             await host.SettleAsync(10);
 
@@ -479,7 +502,7 @@ public sealed class SaveChangesPromptTests
 
         ClickButton(dialog, b => !b.Classes.Contains("primary") && !b.IsCancel); // Don't Save both
 
-        await host.SettleAsync(10);
+        await WaitForDocumentsToCloseAsync(host, vm);
 
         Assert.Empty(vm.OpenDocuments);
     }
@@ -584,5 +607,14 @@ public sealed class SaveChangesPromptTests
         }
 
         return dialog;
+    }
+
+    private static async Task WaitForDocumentsToCloseAsync(TestWindow host, MainWindowViewModel model)
+    {
+        var timeout = TimeSpan.FromSeconds(15);
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        while (model.OpenDocuments.Count > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(started) < timeout)
+            await host.SettleAsync(1);
     }
 }

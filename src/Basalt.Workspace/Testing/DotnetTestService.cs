@@ -66,7 +66,8 @@ public sealed partial class DotnetTestService : ITestService
         IReadOnlyList<string> listed;
         string? assembly;
 
-        if (TestProjectDetector.UsesTestingPlatform(projectPath))
+        if (TestProjectDetector.UsesTestingPlatform(projectPath)
+            || await UsesNativeRunnerAsync(projectPath, ct).ConfigureAwait(false))
         {
             // Under the platform "dotnet test --list-tests" runs the tests
             // rather than listing them, so the project is built and its
@@ -79,7 +80,7 @@ public sealed partial class DotnetTestService : ITestService
             assembly = AssemblyPathIn(built);
             listed = assembly is null
                 ? []
-                : ParseProgramListing(await ListByProgramAsync(assembly, ct).ConfigureAwait(false));
+                : ParseProgramListing(await ListByProgramAsync(projectPath, assembly, ct).ConfigureAwait(false));
         }
         else
         {
@@ -140,7 +141,7 @@ public sealed partial class DotnetTestService : ITestService
     /// <summary>
     /// Asks a built test program for its list of tests, without running them.
     /// </summary>
-    private async Task<string> ListByProgramAsync(string assembly, CancellationToken callerToken)
+    private async Task<string> ListByProgramAsync(string projectPath, string assembly, CancellationToken callerToken)
     {
         CancellationToken stop;
         lock (_running) stop = _stopRuns.Token;
@@ -151,7 +152,10 @@ public sealed partial class DotnetTestService : ITestService
         startInfo.ArgumentList.Add(assembly);
         startInfo.ArgumentList.Add("--list-tests");
 
-        var (_, text) = await RunTrackedAsync(startInfo, linked.Token).ConfigureAwait(false);
+        var (exitCode, text) = await RunTrackedAsync(startInfo, linked.Token).ConfigureAwait(false);
+        if (exitCode != 0 && text.Length > 0) OutputReceived?.Invoke(this, text);
+
+        RequireSuccess(exitCode, projectPath);
 
         return text;
     }
@@ -270,18 +274,45 @@ public sealed partial class DotnetTestService : ITestService
     /// has attached. A run in which nothing attaches never ends: cancel <paramref name="ct"/> to end it.
     /// </summary>
     public Task<IReadOnlyList<TestResult>> DebugAsync(
-        string projectPath, string? filter, Action<int> onTestHost, CancellationToken ct = default)
+        string projectPath, string? filter, Action<int> onTestHost, CancellationToken ct = default,
+        string? targetFramework = null)
     {
         // One host per target framework would be held, each waiting for a debugger that attaches to one session:
         // refused rather than left to hang on the second.
-        // Under Microsoft.Testing.Platform the project is the test program itself: there is no host that waits.
-        if (TestProjectDetector.UsesTestingPlatform(projectPath))
+        if (TestProjectDetector.UsesTestingPlatform(projectPath)
+            && string.Equals(Projects.VbProjectFile.Load(projectPath).GetProperty("OutputType"),
+                "Library", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(Localizer.Get(StringKeys.TestDebugTestingPlatform, Path.GetFileName(projectPath)));
 
-        if (TargetsSeveralFrameworks(projectPath))
+        if (targetFramework is null && TargetsSeveralFrameworks(projectPath))
             throw new InvalidOperationException(Localizer.Get(StringKeys.TestDebugMultiTarget, Path.GetFileName(projectPath)));
 
-        return RunCoreAsync(projectPath, filter, new HostDebug(onTestHost), ct);
+        return RunCoreAsync(projectPath, filter, new HostDebug(onTestHost), ct, targetFramework);
+    }
+
+    internal Task<IReadOnlyList<string>> GetDebugFrameworksAsync(
+        string projectPath, CancellationToken cancellationToken = default) =>
+        RunGatedAsync(gated => ReadDebugFrameworksAsync(projectPath, gated), cancellationToken);
+
+    private async Task<IReadOnlyList<string>> ReadDebugFrameworksAsync(string projectPath, CancellationToken cancellationToken)
+    {
+        var physicalDirectory = PathIdentity.Canonical(Path.GetDirectoryName(Path.GetFullPath(projectPath))!);
+        var startInfo = DotnetProcess.CreateStartInfo(physicalDirectory);
+        startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        startInfo.ArgumentList.Add("msbuild");
+        startInfo.ArgumentList.Add(Path.Combine(physicalDirectory, Path.GetFileName(projectPath)));
+        startInfo.ArgumentList.Add("-getProperty:TargetFrameworks");
+        foreach (var argument in await Compatibility.GetArgumentsAsync(projectPath, cancellationToken).ConfigureAwait(false))
+            startInfo.ArgumentList.Add(argument);
+
+        var (exitCode, output) = await RunTrackedAsync(startInfo, cancellationToken).ConfigureAwait(false);
+        return exitCode == 0
+            ? output.Trim().Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(framework => char.IsAsciiLetterOrDigit(framework[0]) && framework.All(character =>
+                    char.IsAsciiLetterOrDigit(character) || character is '.' or '-'))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+            : [];
     }
 
     /// <summary>How long the test host may take to print its process id before the run is given up.</summary>
@@ -319,16 +350,45 @@ public sealed partial class DotnetTestService : ITestService
             : null;
 
     private async Task<IReadOnlyList<TestResult>> RunCoreAsync(
-        string projectPath, string? filter, HostDebug? host, CancellationToken ct)
+        string projectPath, string? filter, HostDebug? host, CancellationToken ct, string? targetFramework = null)
     {
         // The build is made once, here, and the runs after it do not build again.
         // A build that fails ends the run: its errors are in the output already.
-        var (buildExit, _) = await RunDotnetAsync(projectPath, ["build", projectPath, "--nologo"], ct)
-            .ConfigureAwait(false);
+        var (buildExit, nativeRunner, assembly) = await RunGatedAsync(async gated =>
+        {
+            var useNativeRunner = await UsesNativeRunnerAsync(projectPath, gated).ConfigureAwait(false);
+            if (host is not null)
+            {
+                var frameworks = await ReadDebugFrameworksAsync(projectPath, gated).ConfigureAwait(false);
+                if (frameworks.Count > 1 && targetFramework is null
+                    || targetFramework is not null && !frameworks.Contains(targetFramework, StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidOperationException(Localizer.Get(StringKeys.TestDebugMultiTarget, Path.GetFileName(projectPath)));
+            }
+
+            var arguments = new List<string> { "build", projectPath, "--nologo" };
+            if (targetFramework is not null) arguments.AddRange(["--framework", targetFramework]);
+
+            var (exitCode, output) = await RunDotnetCoreAsync(
+                projectPath, arguments, [], gated).ConfigureAwait(false);
+            return (exitCode, useNativeRunner, AssemblyPathIn(output));
+        }, ct).ConfigureAwait(false);
 
         if (buildExit != 0) return [];
 
-        var results = await RunOnceAsync(projectPath, filter, host, ct).ConfigureAwait(false);
+        var platformRunner = nativeRunner || TestProjectDetector.UsesTestingPlatform(projectPath);
+        if (host is not null && platformRunner
+            && (assembly is null || !File.Exists(Path.ChangeExtension(assembly, ".runtimeconfig.json"))))
+            throw new InvalidOperationException(Localizer.Get(StringKeys.TestDebugTestingPlatform, Path.GetFileName(projectPath)));
+
+        // The SDK's legacy forwarding can alter compound case filters. A single built MTP
+        // executable accepts them directly, without passing through MSBuild.
+        var runProgramDirectly = platformRunner && (host is not null
+            || !nativeRunner && filter is not null
+                && TestProjectDetector.GetPlatformFramework(projectPath) != TestProjectDetector.PlatformFramework.Unknown
+                && !TargetsSeveralFrameworks(projectPath));
+        var platformProgram = runProgramDirectly ? assembly : null;
+        var results = await RunOnceAsync(projectPath, filter, host, nativeRunner, platformProgram, targetFramework, ct)
+            .ConfigureAwait(false);
 
         // xUnit's adapter does not match a case by its display name, so a case
         // filter runs nothing there. The case then runs with its whole method, which
@@ -338,7 +398,8 @@ public sealed partial class DotnetTestService : ITestService
             // A run that was stopped (Stop Debugging cancels it) must not start another, held, one.
             ct.ThrowIfCancellationRequested();
 
-            results = await RunOnceAsync(projectPath, WholeMethodsOf(filter!), host, ct).ConfigureAwait(false);
+            results = await RunOnceAsync(projectPath, WholeMethodsOf(filter!), host, nativeRunner, platformProgram, targetFramework, ct)
+                .ConfigureAwait(false);
         }
 
         return results;
@@ -350,8 +411,37 @@ public sealed partial class DotnetTestService : ITestService
             .Select(part => UnescapedPrefix(part, '&'))
             .Distinct(StringComparer.Ordinal));
 
+    private static string[] XunitMethodsIn(string filter)
+    {
+        const string prefix = "FullyQualifiedName=";
+        var methods = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var clause in SplitFilter(WholeMethodsOf(filter), '|'))
+        {
+            if (!clause.StartsWith(prefix, StringComparison.Ordinal) || clause.Length == prefix.Length)
+                return [];
+
+            var escaped = clause.AsSpan(prefix.Length);
+            var method = new System.Text.StringBuilder(escaped.Length);
+            for (var index = 0; index < escaped.Length; index++)
+            {
+                if (escaped[index] == '\\')
+                {
+                    index++;
+                    if (index == escaped.Length) return [];
+                }
+
+                method.Append(escaped[index]);
+            }
+
+            methods.Add(method.ToString());
+        }
+
+        return [.. methods];
+    }
+
     private async Task<IReadOnlyList<TestResult>> RunOnceAsync(
-        string projectPath, string? filter, HostDebug? host, CancellationToken ct)
+        string projectPath, string? filter, HostDebug? host, bool nativeRunner, string? platformProgram,
+        string? targetFramework, CancellationToken ct)
     {
         // A directory of its own per run: two runs of the same project would
         // otherwise read each other's report.
@@ -363,14 +453,22 @@ public sealed partial class DotnetTestService : ITestService
         // The build was made by RunAsync; running the tests again must not build the project a second time.
         var arguments = new List<string> { "test", projectPath, "--nologo", "--no-build" };
         var programArguments = new List<string>();
+        var platformRunner = nativeRunner || TestProjectDetector.UsesTestingPlatform(projectPath);
+        var framework = platformRunner ? TestProjectDetector.GetPlatformFramework(projectPath)
+            : TestProjectDetector.PlatformFramework.Unknown;
+        var reportOption = framework == TestProjectDetector.PlatformFramework.XUnit
+            ? "--report-xunit-trx"
+            : "--report-trx";
 
-        if (TestProjectDetector.UsesTestingPlatform(projectPath))
+        if (nativeRunner && platformProgram is null)
         {
-            // The platform writes its own report, and takes its options after
-            // "--". Its name filter has a different syntax, which is not
-            // translated here, so the whole project runs: the results still
-            // name every test, and the ones asked for are among them.
-            programArguments.AddRange(["--report-trx", "--results-directory", reportDirectory]);
+            arguments = ["test", "--project", projectPath, "--no-build",
+                reportOption, "--results-directory", reportDirectory];
+        }
+        else if (platformRunner)
+        {
+            // Legacy dotnet test forwards the platform's report options after "--".
+            programArguments.AddRange([reportOption, "--results-directory", reportDirectory]);
         }
         else
         {
@@ -383,9 +481,25 @@ public sealed partial class DotnetTestService : ITestService
             }
         }
 
+        // The adapter interprets the expression. MSTest and NUnit keep the VSTest grammar under MTP.
+        if (filter is { Length: > 0 } && platformRunner)
+        {
+            if (framework == TestProjectDetector.PlatformFramework.MSTestOrNUnit)
+                programArguments.AddRange(["--filter", filter]);
+            else if (framework == TestProjectDetector.PlatformFramework.XUnit
+                && XunitMethodsIn(filter) is { Length: > 0 } methods)
+                programArguments.AddRange(["--filter-method", .. methods]);
+        }
+
+        if (targetFramework is not null && platformProgram is null)
+            arguments.AddRange(["--framework", targetFramework]);
+
         try
         {
-            await RunDotnetAsync(projectPath, arguments, ct, programArguments, host).ConfigureAwait(false);
+            if (platformProgram is null)
+                await RunDotnetAsync(projectPath, arguments, ct, programArguments, host).ConfigureAwait(false);
+            else
+                await RunPlatformProgramAsync(projectPath, platformProgram, programArguments, host, ct).ConfigureAwait(false);
 
             // No report means the run never got as far as testing: a build
             // failure, usually, which the output panel has already shown.
@@ -404,6 +518,38 @@ public sealed partial class DotnetTestService : ITestService
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    private Task RunPlatformProgramAsync(
+        string projectPath, string assembly, IReadOnlyList<string> arguments, HostDebug? host,
+        CancellationToken cancellationToken) =>
+        RunGatedAsync(async gated =>
+        {
+            var startInfo = DotnetProcess.CreateStartInfo(Path.GetDirectoryName(Path.GetFullPath(projectPath)));
+            startInfo.ArgumentList.Add(assembly);
+            foreach (var argument in arguments)
+                startInfo.ArgumentList.Add(argument);
+
+            LastStartInfo = startInfo;
+            return await RunTestProcessAsync(startInfo, host, platformProgram: true, gated).ConfigureAwait(false);
+        }, cancellationToken);
+
+    private async Task<bool> UsesNativeRunnerAsync(string projectPath, CancellationToken cancellationToken)
+    {
+        var overrideRunner = Environment.GetEnvironmentVariable("DOTNET_TEST_RUNNER");
+        var selectsPlatform = string.Equals(overrideRunner, "Microsoft.Testing.Platform", StringComparison.OrdinalIgnoreCase);
+        if (selectsPlatform || string.Equals(overrideRunner, "VSTest", StringComparison.OrdinalIgnoreCase))
+        {
+            var directory = PathIdentity.Canonical(Path.GetDirectoryName(Path.GetFullPath(projectPath))!);
+            var startInfo = DotnetProcess.CreateStartInfo(directory);
+            startInfo.ArgumentList.Add("--version");
+            var (exitCode, output) = await RunTrackedAsync(startInfo, cancellationToken).ConfigureAwait(false);
+
+            if (exitCode == 0 && Version.TryParse(output.Trim().Split('-', 2)[0], out var version) && version.Major >= 11)
+                return selectsPlatform;
+        }
+
+        return TestProjectDetector.UsesNativeTestingPlatform(projectPath);
     }
 
     /// <summary>Reads the results out of a TRX report.</summary>
@@ -755,11 +901,14 @@ public sealed partial class DotnetTestService : ITestService
         var physicalProjectPath = Path.Combine(physicalDirectory, Path.GetFileName(projectPath));
 
         var startInfo = DotnetProcess.CreateStartInfo(physicalDirectory);
+        // A reusable node can keep redirected output open after dotnet has exited.
+        startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         LastStartInfo = startInfo;
 
         for (var argumentIndex = 0; argumentIndex < arguments.Count; argumentIndex++)
         {
-            var argument = argumentIndex == 1 ? physicalProjectPath : arguments[argumentIndex];
+            var candidate = arguments[argumentIndex];
+            var argument = candidate == projectPath ? physicalProjectPath : candidate;
             startInfo.ArgumentList.Add(argument);
         }
 
@@ -776,7 +925,14 @@ public sealed partial class DotnetTestService : ITestService
             foreach (var argument in programArguments) startInfo.ArgumentList.Add(argument);
         }
 
+        return await RunTestProcessAsync(startInfo, host, platformProgram: false, ct).ConfigureAwait(false);
+    }
+
+    private async Task<(int ExitCode, string Output)> RunTestProcessAsync(
+        ProcessStartInfo startInfo, HostDebug? host, bool platformProgram, CancellationToken ct)
+    {
         Action<string>? onLine = null;
+        var programProcessId = 0;
 
         // Ends the wait for the host's process id: started with the run, cancelled by the first line that names it.
         using var hostWait = new CancellationTokenSource();
@@ -788,13 +944,23 @@ public sealed partial class DotnetTestService : ITestService
 
             // In the child's environment only: the variable is never set in the IDE's own, where it would hold
             // every test run it started afterwards.
-            startInfo.Environment["VSTEST_HOST_DEBUG"] = "1";
+            var waitVariable = platformProgram ? "TESTINGPLATFORM_WAIT_ATTACH_DEBUGGER" : "VSTEST_HOST_DEBUG";
+            startInfo.Environment[waitVariable] = "1";
 
             var told = 0;
 
             onLine = line =>
             {
-                if (HostLineReader(line) is not { } id || Interlocked.Exchange(ref told, 1) != 0) return;
+                const string platformPrefix = "Waiting for debugger to attach... ";
+                if (platformProgram)
+                {
+                    if (!line.StartsWith(platformPrefix, StringComparison.Ordinal)) return;
+
+                    line = line[platformPrefix.Length..];
+                }
+
+                if (HostLineReader(line) is not { } id || platformProgram && id != programProcessId) return;
+                if (Interlocked.Exchange(ref told, 1) != 0) return;
 
                 hostWait.CancelAfter(Timeout.InfiniteTimeSpan);
                 host.OnTestHost(id);
@@ -806,7 +972,8 @@ public sealed partial class DotnetTestService : ITestService
 
         try
         {
-            (exitCode, text) = await RunTrackedAsync(startInfo, withHostWait.Token, onLine).ConfigureAwait(false);
+            (exitCode, text) = await RunTrackedAsync(startInfo, withHostWait.Token, onLine,
+                processId => programProcessId = processId).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (hostWait.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -824,7 +991,8 @@ public sealed partial class DotnetTestService : ITestService
     /// ends, and returns its exit code and everything it wrote.
     /// </summary>
     private async Task<(int ExitCode, string Output)> RunTrackedAsync(
-        ProcessStartInfo startInfo, CancellationToken ct, Action<string>? onLine = null)
+        ProcessStartInfo startInfo, CancellationToken ct, Action<string>? onLine = null,
+        Action<int>? onStarted = null)
     {
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("The dotnet CLI could not be started.");
@@ -833,6 +1001,8 @@ public sealed partial class DotnetTestService : ITestService
 
         try
         {
+            onStarted?.Invoke(process.Id);
+
             // Not bound to the token: a cancelled read would fault while the
             // process it reads from is still being killed below.
             var output = onLine is null

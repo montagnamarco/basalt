@@ -83,8 +83,8 @@ internal sealed partial class WinFormsDesignerView
                 }
 
                 var isIcon = descriptor.PropertyType.FullName == "System.Drawing.Icon";
-                var projectPath = WinFormsProjectResources.FindProject(_document.FilePath);
-                var editor = new WinFormsImageResourceDialog(EncodeCurrentImage(currentValue), isIcon, _importImageFile, projectPath);
+                var projectPath = DesignerProjectPath;
+                var editor = new WinFormsImageResourceDialog(EncodeCurrentImage(currentValue), isIcon, _importImageFile, projectPath, RecoveryDirectory);
                 if (!await editor.ShowDialog<bool>(owner))
                 {
                     return;

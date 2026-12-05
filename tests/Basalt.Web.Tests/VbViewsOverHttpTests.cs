@@ -1,6 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
+using System.Xml.Linq;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Basalt.Web.Tests;
 
@@ -135,6 +140,26 @@ public sealed class VbViewsOverHttpTests
 
         // And no asp-* attribute reaches the browser.
         Assert.DoesNotContain("asp-", html);
+    }
+
+    [Fact]
+    public async Task AttributeSelectorsRequireTheExactValuePrefixAndSuffix()
+    {
+        var html = await GetAsync("/Home/Helpers");
+
+        Assert.Contains("data-featured=\"yes\"", Element(html, "<p[^>]*id=\"featured\"[^>]*>"));
+        foreach (var id in new[] { "wrong-exact", "wrong-prefix", "wrong-suffix", "missing-selector" })
+            Assert.DoesNotContain("data-featured", Element(html, $"<p[^>]*id=\"{id}\"[^>]*>"));
+    }
+
+    [Fact]
+    public async Task TheMatchingSelectorDeterminesWhetherTheTagHasAnEndTag()
+    {
+        var html = await GetAsync("/Home/Helpers");
+
+        Assert.Contains("Callout body", Element(html, "<aside[^>]*id=\"paired-callout\"[^>]*>[\\s\\S]*?</aside>"));
+        Assert.Contains("<aside id=\"standalone-callout\" data-mode=\"standalone\">", html);
+        Assert.DoesNotContain("</callout>", html);
     }
 
     [Fact]
@@ -463,6 +488,113 @@ public sealed class VbViewsOverHttpTests
                 new Dictionary<string, string> { ["Name"] = "Ada" }), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/Contact", "posted by Ada")]
+    [InlineData("/subscribe", "Subscribed ada@example.com")]
+    public async Task AFormTokenSurvivesKeyRotationAndExpirationUntilTheOldKeyIsLost(string path, string successText)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var keyDirectory = Directory.CreateTempSubdirectory("basalt-antiforgery-");
+        try
+        {
+            using var issuingHost = WithPersistedProtectionKeys();
+            var keyManager = issuingHost.Services.GetRequiredService<IKeyManager>();
+            var now = DateTimeOffset.UtcNow;
+            var originalKey = keyManager.CreateNewKey(now.AddDays(-2), now.AddDays(1));
+            var clientOptions = new WebApplicationFactoryClientOptions { HandleCookies = false };
+            using var issuingClient = issuingHost.CreateClient(clientOptions);
+
+            var original = await ReadFormAsync(issuingClient);
+            Assert.Equal(originalKey.KeyId, ProtectionKeyId(original.Token));
+            await SubmitAsync(issuingClient, original, HttpStatusCode.OK);
+
+            var rotatedKey = keyManager.CreateNewKey(now.AddDays(-1), now.AddDays(90));
+            using var rotatedHost = WithPersistedProtectionKeys();
+            using var rotatedClient = rotatedHost.CreateClient(clientOptions);
+            var rotated = await ReadFormAsync(rotatedClient);
+            Assert.Equal(rotatedKey.KeyId, ProtectionKeyId(rotated.Token));
+            await SubmitAsync(rotatedClient, rotated, HttpStatusCode.OK);
+            await SubmitAsync(rotatedClient, original, HttpStatusCode.OK);
+
+            // Advance the expired-key scenario without sleeping or changing the machine clock.
+            var originalKeyFile = Path.Combine(keyDirectory.FullName, $"key-{originalKey.KeyId:D}.xml");
+            var keyXml = XDocument.Load(originalKeyFile);
+            keyXml.Root!.Element("expirationDate")!.SetValue(DateTimeOffset.UtcNow);
+            keyXml.Save(originalKeyFile);
+
+            using var expiredKeyHost = WithPersistedProtectionKeys();
+            var expiredKey = expiredKeyHost.Services.GetRequiredService<IKeyManager>()
+                .GetAllKeys().Single(key => key.KeyId == originalKey.KeyId);
+            Assert.True(expiredKey.ExpirationDate <= DateTimeOffset.UtcNow);
+            using var expiredKeyClient = expiredKeyHost.CreateClient(clientOptions);
+            await SubmitAsync(expiredKeyClient, original, HttpStatusCode.OK);
+            await SubmitAsync(expiredKeyClient, rotated, HttpStatusCode.OK);
+
+            using var replacementHost = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())));
+            using var replacementClient = replacementHost.CreateClient(clientOptions);
+            await SubmitAsync(replacementClient, original, HttpStatusCode.BadRequest);
+
+            var replacement = await ReadFormAsync(replacementClient);
+            await SubmitAsync(replacementClient, replacement, HttpStatusCode.OK);
+        }
+        finally
+        {
+            keyDirectory.Delete(recursive: true);
+        }
+
+        WebApplicationFactory<Basalt.Sample.Mvc.Program> WithPersistedProtectionKeys() =>
+            _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                services.AddDataProtection()
+                    .PersistKeysToFileSystem(keyDirectory)
+                    .SetApplicationName("BasaltAntiforgeryTests")
+                    .DisableAutomaticKeyGeneration()));
+
+        static Guid ProtectionKeyId(string token)
+        {
+            var payload = WebEncoders.Base64UrlDecode(token);
+            // Data Protection's public payload format puts the key ID after the four-byte magic header.
+            return new Guid(payload.AsSpan(4, 16));
+        }
+
+        async Task<(string Cookie, string Token)> ReadFormAsync(HttpClient client)
+        {
+            using var response = await client.GetAsync(path, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var html = await response.Content.ReadAsStringAsync(cancellationToken);
+            var token = System.Text.RegularExpressions.Regex.Match(
+                html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]*)\"").Groups[1].Value;
+            Assert.NotEmpty(token);
+
+            var cookie = response.Headers.GetValues("Set-Cookie")
+                .Single(value => value.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal));
+            return (cookie.Split(';', 2)[0], token);
+        }
+
+        async Task SubmitAsync(HttpClient client, (string Cookie, string Token) form, HttpStatusCode expected)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path);
+            request.Headers.Add("Cookie", form.Cookie);
+            var fields = new Dictionary<string, string> { ["__RequestVerificationToken"] = form.Token };
+            if (path == "/subscribe")
+            {
+                fields["_handler"] = "subscribe";
+                fields["Model.Email"] = "ada@example.com";
+            }
+            else
+            {
+                fields["Name"] = "Ada";
+            }
+
+            request.Content = new FormUrlEncodedContent(fields);
+
+            using var response = await client.SendAsync(request, cancellationToken);
+            Assert.Equal(expected, response.StatusCode);
+            if (expected == HttpStatusCode.OK)
+                Assert.Contains(successText, await response.Content.ReadAsStringAsync(cancellationToken));
+        }
     }
 
     [Fact]

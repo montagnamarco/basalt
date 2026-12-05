@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Threading;
+using Basalt.Designer;
 using Basalt.Core.Localization;
 using Basalt.Shell.Controls;
 using Dock.Model.Core;
@@ -39,6 +41,16 @@ public partial class MainWindow
         return _factory.BottomArea;
     }
 
+    private void FocusAvaloniaDesignerProperties(DesignerSession session)
+    {
+        ShowTool(_factory.Properties);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(ViewModel.ActiveDesigner, session))
+                _properties?.FocusPropertySearch();
+        }, DispatcherPriority.Loaded);
+    }
+
     private void CancelInactivePropertyFocus(Control? nextProperties)
     {
         if (_designerPropertiesDock.Content is WinFormsPropertyPanel previous
@@ -56,10 +68,14 @@ public partial class MainWindow
             && _contents.TryGetValue(dockable, out var content)
                 ? content as DesignerHost : null;
 
+        // A companion editor can replace the markup while this tab is in the background.
+        host?.RefreshVisibleDesigner();
+
         // Stable dock hosts preserve floating windows and docking positions
         // while their document-specific controls follow the active designer.
         if (host is { ShowingDesigner: true, DesignerView: WinFormsDesignerView forms })
         {
+            ViewModel.ActiveDesigner = null;
             ViewModel.DesignerUndoRequested = forms.UndoDesignerEdit;
             ViewModel.DesignerRedoRequested = forms.RedoDesignerEdit;
             CancelInactivePropertyFocus(forms.PropertiesContent);
@@ -70,22 +86,36 @@ public partial class MainWindow
         }
 
         CancelInactivePropertyFocus(null);
-        var session = host is { ShowingDesigner: true } && document is not null
-            ? ViewModel.DesignerSessionFor(document) : null;
-
-        // DesignerHost caches its own drawing and rebuilds it - with a fresh
-        // DesignerSessionFor call of its own - only when the markup no longer
-        // matches what it last drew: switching to the text half, editing by
-        // hand, and switching back is exactly that case. Without this,
-        // ActiveDesigner (what Undo/Redo and every other designer-wide
-        // command act on) kept pointing at the session from before the
-        // switch, which the screen no longer agreed with.
-        if (session is not null) ViewModel.ActiveDesigner = session;
+        // Commands and docks must follow the actual surface. Asking the
+        // model to parse here could create a session the host never displayed.
+        var session = host is { ShowingDesigner: true, DesignerView: DesignSurface { Session: { } visibleSession } }
+            && ViewModel.IsCurrentDesignerSession(host.Document, visibleSession)
+                ? visibleSession
+                : null;
+        ViewModel.ActiveDesigner = session;
+        if (session is not null)
+        {
+            ViewModel.DesignerUndoRequested = () =>
+                ApplyAvaloniaHistoryEdit(session, session.History.CanUndo, session.Undo);
+            ViewModel.DesignerRedoRequested = () =>
+                ApplyAvaloniaHistoryEdit(session, session.History.CanRedo, session.Redo);
+        }
 
         _designerToolboxDock.Content = session is null ? _toolboxWithoutDesign : _toolbox;
         _designerPropertiesDock.Content = session is null ? _propertiesWithoutDesign : _properties;
         _properties?.Show(session);
         _events?.Show(session);
         _elementTree?.Show(session);
+    }
+
+    private void ApplyAvaloniaHistoryEdit(DesignerSession session, bool canEdit, Action edit)
+    {
+        if (!canEdit) return;
+
+        edit();
+        if (!ReferenceEquals(ViewModel.ActiveDesigner, session)) return;
+
+        _properties?.Show(session);
+        _events?.Show(session);
     }
 }

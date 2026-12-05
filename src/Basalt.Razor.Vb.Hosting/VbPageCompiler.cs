@@ -24,8 +24,11 @@ namespace Basalt.Razor.Vb.Hosting;
 public sealed class VbPageCompiler : IDisposable
 {
     private readonly string _root;
-    private readonly ConcurrentDictionary<string, Compiled> _pages = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly StringComparer PagePathComparer = StringComparer.OrdinalIgnoreCase;
+    private readonly ConcurrentDictionary<string, Compiled> _pages = new(PagePathComparer);
+    private readonly object[] _pageLocks = Enumerable.Range(0, 32).Select(_ => new object()).ToArray();
     private readonly FileSystemWatcher? _watcher;
+    private int _disposed;
 
     /// <summary>A page as it was last compiled, and the context holding its assembly.</summary>
     private sealed record Compiled(
@@ -96,27 +99,40 @@ public sealed class VbPageCompiler : IDisposable
         if (!path.StartsWith(_root, StringComparison.OrdinalIgnoreCase))
             return new Result(null, "That page is outside the pages folder.");
 
-        if (!File.Exists(path)) return new Result(null, null);
+        // A bounded set of locks prevents overlapping requests from compiling
+        // the same revision twice while allowing unrelated pages to compile.
+        lock (PageLock(path))
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (!File.Exists(path)) return new Result(null, null);
 
-        var writtenAt = File.GetLastWriteTimeUtc(path);
+            var writtenAt = File.GetLastWriteTimeUtc(path);
+            if (_pages.TryGetValue(path, out var cached) && cached.WrittenAt == writtenAt)
+                return new Result(cached.Type, cached.Error);
 
-        if (_pages.TryGetValue(path, out var cached) && cached.WrittenAt == writtenAt)
-            return new Result(cached.Type, cached.Error);
+            var compiled = Compile(path, writtenAt);
+            if (cached is not null) Release(cached);
 
-        var compiled = Compile(path, writtenAt);
-
-        if (_pages.TryGetValue(path, out var replaced)) Release(replaced);
-
-        _pages[path] = compiled;
-
-        return new Result(compiled.Type, compiled.Error);
+            _pages[path] = compiled;
+            // Dispose may have taken its cache snapshot while this page was
+            // compiling. In that case the active request still owns the type.
+            if (Volatile.Read(ref _disposed) != 0 && _pages.TryRemove(path, out var closingPage))
+                Release(closingPage);
+            return new Result(compiled.Type, compiled.Error);
+        }
     }
 
     /// <summary>Forgets a page, so the next request compiles it again.</summary>
     public void Forget(string path)
     {
-        if (_pages.TryRemove(Path.GetFullPath(path), out var forgotten)) Release(forgotten);
+        var fullPath = Path.GetFullPath(path);
+        lock (PageLock(fullPath))
+        {
+            if (_pages.TryRemove(fullPath, out var forgotten)) Release(forgotten);
+        }
     }
+
+    private object PageLock(string path) => _pageLocks[(PagePathComparer.GetHashCode(path) & int.MaxValue) % _pageLocks.Length];
 
     /// <summary>Forgets every page.</summary>
     public void ForgetAll()
@@ -302,8 +318,12 @@ public sealed class VbPageCompiler : IDisposable
         ];
     }
 
+    /// <summary>Stops watching and unloads cached compilations.</summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
         _watcher?.Dispose();
         ForgetAll();
     }

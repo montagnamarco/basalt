@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text;
 using Basalt.Core.Localization;
 using Basalt.Workspace;
@@ -11,8 +12,8 @@ namespace Basalt.Shell.Controls;
 /// <summary>
 /// The form's Localizable switch and its design-time Language. Localizable moves values between the
 /// code and the neutral .resx the way Visual Studio does. Language routes value edits into a culture
-/// .resx (Form1.it.resx) that holds only the values differing from the neutral ones; the surface shows
-/// the culture's value where it has one and the neutral value everywhere else.
+/// .resx (Form1.it.resx) that holds overrides. The surface resolves each key
+/// through the current culture, its parents and the neutral resources.
 /// </summary>
 internal sealed partial class WinFormsDesignerSession
 {
@@ -27,6 +28,7 @@ internal sealed partial class WinFormsDesignerSession
 
     private string? _culture;
     private WinFormsResourceDocument? _cultureResources;
+    private IReadOnlyList<WinFormsResourceDocument> _parentCultureResources = [];
 
     /// <summary>The culture the surface shows, or null for "(Default)", the neutral values.</summary>
     internal string? Culture => _culture;
@@ -63,14 +65,17 @@ internal sealed partial class WinFormsDesignerSession
     /// The language is design-time view state, so it takes no undo step. The rebuild shows the language, so it is
     /// set before the rebuild; a rebuild that fails puts the previous language back, so the surface and the session agree.
     /// </summary>
-    internal void SetCulture(string? culture, WinFormsResourceDocument? cultureResources)
+    internal void SetCulture(string? culture, WinFormsResourceDocument? cultureResources,
+        IReadOnlyList<WinFormsResourceDocument>? parentResources = null)
     {
         var previousCulture = _culture;
         var previousResources = _cultureResources;
+        var previousParents = _parentCultureResources;
         _culture = culture;
         _cultureResources = culture is null
             ? null
             : cultureResources ?? new WinFormsResourceDocument(WinFormsResourceDocumentTemplate.Empty);
+        _parentCultureResources = parentResources ?? [];
         try
         {
             Replace(Document);
@@ -79,6 +84,7 @@ internal sealed partial class WinFormsDesignerSession
         {
             _culture = previousCulture;
             _cultureResources = previousResources;
+            _parentCultureResources = previousParents;
             throw;
         }
     }
@@ -94,18 +100,40 @@ internal sealed partial class WinFormsDesignerSession
     /// language, so the edit can only be applied while its own language is on screen; the surface and the Language
     /// row then show that language afterwards.
     /// </summary>
-    private async Task ShowEditCultureAsync(string? culture)
+    private Task ShowEditCultureAsync(string? culture) =>
+        culture == _culture ? Task.CompletedTask : SetCultureAsync(culture);
+
+    internal async Task SetCultureAsync(string? culture, Func<bool>? stillCurrent = null)
     {
-        if (culture == _culture) return;
         WinFormsResourceDocument? cultureResources = null;
+        var parentResources = new List<WinFormsResourceDocument>();
         if (culture is not null)
         {
             var load = LoadCultureResources
                 ?? throw new InvalidOperationException(Localizer.Get(StringKeys.WinFormsDesignerCodeUnavailable));
             cultureResources = await load(culture);
+            foreach (var parent in ParentCultures(culture))
+            {
+                var resources = await load(parent);
+                if (resources is not null) parentResources.Add(resources);
+            }
         }
+        if (stillCurrent is not null && !stillCurrent()) return;
+
         ObjectDisposedException.ThrowIf(_disposed, this);
-        SetCulture(culture, cultureResources);
+        var cultureSource = culture is null ? null : cultureResources?.Source ?? WinFormsResourceDocumentTemplate.Empty;
+        if (_culture == culture && _cultureResources?.Source == cultureSource
+            && _parentCultureResources.Select(document => document.Source)
+                .SequenceEqual(parentResources.Select(document => document.Source), StringComparer.Ordinal))
+            return;
+
+        SetCulture(culture, cultureResources, parentResources);
+    }
+
+    internal static IEnumerable<string> ParentCultures(string culture)
+    {
+        for (var parent = CultureInfo.GetCultureInfo(culture).Parent; parent.Name.Length > 0; parent = parent.Parent)
+            yield return parent.Name;
     }
 
     /// <summary>

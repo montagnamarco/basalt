@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows.Forms;
@@ -33,10 +34,19 @@ public class ApiSurfaceTests
     [MemberData(nameof(Assemblies))]
     public void The_assembly_answers_to_the_name_binaries_ask_for(string name)
     {
-        var identity = Load(name).GetName();
+        var assembly = Load(name);
+        var identity = assembly.GetName();
 
         Assert.Equal(name, identity.Name);
-        Assert.True(identity.Version >= new Version(10, 0, 0, 0), $"Version {identity.Version} is lower than a net10.0 binary asks for.");
+        var expectedFramework = typeof(ApiSurfaceTests).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName;
+        var actualFramework = assembly.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName;
+        Assert.Equal(expectedFramework, actualFramework);
+
+#if NET11_0
+        Assert.Equal(new Version(11, 0, 0, 0), identity.Version);
+#else
+        Assert.Equal(new Version(10, 0, 0, 0), identity.Version);
+#endif
     }
 
     [Theory]

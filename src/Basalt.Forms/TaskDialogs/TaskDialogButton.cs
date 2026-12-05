@@ -74,7 +74,12 @@ public class TaskDialogButton : TaskDialogControl
     public event EventHandler? Click;
 
     /// <summary>Raises Click as if the user had pressed this button; closes the dialog unless AllowCloseDialog is false.</summary>
-    public void PerformClick() => RaiseClick();
+    public void PerformClick()
+    {
+        var dialog = BoundPage?.BoundDialog
+            ?? throw new InvalidOperationException("The button is not bound to a task dialog.");
+        dialog.ClickButton(this);
+    }
 
     internal void RaiseClick() => Click?.Invoke(this, EventArgs.Empty);
 

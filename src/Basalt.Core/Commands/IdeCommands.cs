@@ -1,3 +1,5 @@
+using Basalt.Core.Localization;
+
 namespace Basalt.Core.Commands;
 
 /// <summary>Which set of shortcuts to follow.</summary>
@@ -76,6 +78,7 @@ public static class IdeCommands
     public const string BuildSolution = "build.solution";
     public const string BuildRebuild = "build.rebuild";
     public const string BuildClean = "build.clean";
+    public const string BuildRestorePackages = "build.restorePackages";
 
     public const string DebugStart = "debug.start";
     public const string DebugStartWithout = "debug.startWithoutDebugging";
@@ -264,6 +267,7 @@ public static class IdeCommands
                 { DefaultGesture = visualStudio ? "Ctrl+Shift+B" : "F6" },
             new(BuildRebuild, "Rebuild Solution", CommandCategory.Build),
             new(BuildClean, "Clean Solution", CommandCategory.Build),
+            new(BuildRestorePackages, Localizer.Get(StringKeys.MenuBuildRestorePackages), CommandCategory.Build),
 
             new(DebugStart, "Start Debugging", CommandCategory.Debug)
                 { DefaultGesture = "F5" },

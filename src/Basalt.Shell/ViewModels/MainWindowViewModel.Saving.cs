@@ -6,19 +6,37 @@ namespace Basalt.Shell.ViewModels;
 
 public sealed partial class MainWindowViewModel
 {
+    private readonly SemaphoreSlim _designerSaveGate = new(1, 1);
+
     [RelayCommand]
     private async Task SaveAsync()
     {
         var document = ActiveDocument;
         if (document is null) return;
 
+        try
+        {
+            await SaveDocumentWithStatusAsync(document).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusMessage = LogSaveFailure(document, exception);
+        }
+    }
+
+    internal async Task SaveDocumentWithStatusAsync(EditorDocumentViewModel document)
+    {
         var savedPaths = new HashSet<string>(PathIdentity.Comparer);
         var generationFailed = await SaveDocumentAsync(document, savedPaths).ConfigureAwait(true);
         SetSaveStatus(savedPaths, generationFailed);
     }
 
+    internal Task SaveAllFromEditorAsync() => SaveAllAsync(continueAfterFailure: true);
+
     /// <summary>Saves every document that has unsaved changes.</summary>
-    public async Task SaveAllAsync()
+    public Task SaveAllAsync() => SaveAllAsync(continueAfterFailure: false);
+
+    private async Task SaveAllAsync(bool continueAfterFailure)
     {
         var pending = OpenDocuments
             .Where(document => document.IsModified)
@@ -26,18 +44,61 @@ public sealed partial class MainWindowViewModel
         var savedPaths = new HashSet<string>(PathIdentity.Comparer);
         var generationFailed = SettingsGenerationOutcome.None;
 
+        var failedFormPaths = new HashSet<string>(PathIdentity.Comparer);
+        string? failureMessage = null;
         foreach (var pendingDocument in pending)
         {
             var document = CurrentDocumentForSave(pendingDocument);
             if (document is null || !document.IsModified) continue;
 
-            generationFailed |= await SaveDocumentAsync(document, savedPaths).ConfigureAwait(true);
+            var formPath = continueAfterFailure ? FindWinFormsFormPath(document.FilePath) : null;
+            if (formPath is not null && failedFormPaths.Contains(formPath)) continue;
+
+            try
+            {
+                generationFailed |= await SaveDocumentAsync(document, savedPaths, saveAll: true).ConfigureAwait(true);
+            }
+            catch (Exception exception) when (continueAfterFailure && exception is (IOException or UnauthorizedAccessException))
+            {
+                if (formPath is not null) failedFormPaths.Add(formPath);
+                failureMessage = LogSaveFailure(document, exception);
+            }
         }
 
         SetSaveStatus(savedPaths, generationFailed);
+        if (failureMessage is not null) StatusMessage = failureMessage;
     }
 
-    private async Task<SettingsGenerationOutcome> SaveDocumentAsync(EditorDocumentViewModel document, ISet<string> savedPaths)
+    private string LogSaveFailure(EditorDocumentViewModel document, Exception exception)
+    {
+        var message = Localizer.Get(StringKeys.SaveChangesSaveFailedMessage, document.FileName, exception.Message);
+        AppendOutput($"[save] {message}");
+        return message;
+    }
+
+    private async Task<SettingsGenerationOutcome> SaveDocumentAsync(
+        EditorDocumentViewModel document, ISet<string> savedPaths, bool saveAll = false)
+    {
+        if (!RequiresDesignerSave(document.FilePath))
+            return await SaveCurrentDocumentAsync(document, savedPaths, saveAll).ConfigureAwait(true);
+
+        await _designerSaveGate.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            // Another command may have saved this buffer as a designer companion while we waited.
+            if (CurrentDocumentForSave(document) is not { } current || (saveAll && !current.IsModified))
+                return SettingsGenerationOutcome.None;
+
+            return await SaveCurrentDocumentAsync(current, savedPaths, saveAll).ConfigureAwait(true);
+        }
+        finally
+        {
+            _designerSaveGate.Release();
+        }
+    }
+
+    private async Task<SettingsGenerationOutcome> SaveCurrentDocumentAsync(
+        EditorDocumentViewModel document, ISet<string> savedPaths, bool saveAll)
     {
         if (document.IsReadOnly) return SettingsGenerationOutcome.None;
 
@@ -45,21 +106,42 @@ public sealed partial class MainWindowViewModel
             .ConfigureAwait(true);
         if (prepared is null) return SettingsGenerationOutcome.None;
 
+        CheckWinFormsSaveDestinations(prepared);
         var path = prepared.FilePath;
         var text = prepared.Text;
-        await prepared.SaveAsync().ConfigureAwait(true);
-        savedPaths.Add(path);
-        await UpdateSavedDocumentAsync(prepared).ConfigureAwait(true);
-        await SaveWinFormsCompanionAsync(prepared, savedPaths).ConfigureAwait(true);
+        var formPath = FindWinFormsFormPath(path);
+        if (formPath is not null && saveAll && OpenDocuments.Any(peer => !ReferenceEquals(peer, prepared)
+            && peer.IsModified && PathIdentity.Same(peer.FilePath, path)))
+        {
+            // Save All has no explicit choice between the two edited views.
+            throw new IOException(Localizer.Get(StringKeys.DesignerSaveMultipleEdits, path));
+        }
+
+        if (formPath is not null || IsXamlSave(path))
+        {
+            await SaveDesignerDocumentsAsync(prepared, savedPaths).ConfigureAwait(true);
+        }
+        else
+        {
+            await prepared.SaveAsync().ConfigureAwait(true);
+            savedPaths.Add(path);
+            await UpdateSavedDocumentAsync(prepared).ConfigureAwait(true);
+        }
         return await RegenerateSavedVisualBasicSettingsAsync(prepared, path, text).ConfigureAwait(true);
     }
+
+    private bool RequiresDesignerSave(string path) => FindWinFormsFormPath(path) is not null || IsXamlSave(path);
+
+    private static bool IsXamlSave(string path) =>
+        path.EndsWith(".axaml", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase);
 
     private async Task<EditorDocumentViewModel?> PrepareDocumentForSaveAsync(
         EditorDocumentViewModel pendingDocument, bool applySaveRules)
     {
         while (CurrentDocumentForSave(pendingDocument) is { } document)
         {
-            SynchronizeDesignerForSave(document);
+            ForgetStaleDesignerSession(document);
             if (FormatOnSave && !document.OpenInDesigner)
                 await FormatDocumentAsync(document).ConfigureAwait(true);
 
@@ -81,21 +163,15 @@ public sealed partial class MainWindowViewModel
         return null;
     }
 
-    private void SynchronizeDesignerForSave(EditorDocumentViewModel document)
+    private void ForgetStaleDesignerSession(EditorDocumentViewModel document)
     {
-        if (!_designerSessions.TryGetValue(document, out var session)) return;
+        if (!_designerSessions.ContainsKey(document)) return;
 
-        // A designer session only owns the text it last produced. A buffer
-        // subsequently edited in code must not be replaced by its old model.
-        if (_designerSessionText.TryGetValue(document, out var produced) && produced == document.Text)
-        {
-            document.Text = session.Document.ToXaml();
-            _designerSessionText[document] = document.Text;
-        }
-        else
-        {
+        // Designer edits already update the buffer. A save must preserve its
+        // current markup, including any subsequent edits made in the text view.
+        if (!_designerSessionText.TryGetValue(document, out var synchronizedText)
+            || synchronizedText != document.Text)
             ForgetDesignerSession(document);
-        }
     }
 
     private EditorDocumentViewModel? CurrentDocumentForSave(EditorDocumentViewModel pendingDocument)

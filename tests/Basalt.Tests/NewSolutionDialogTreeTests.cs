@@ -3,6 +3,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using Basalt.Core.Localization;
+using Basalt.Core.Platform;
 using Basalt.Designer;
 using Basalt.Shell;
 
@@ -12,8 +14,54 @@ namespace Basalt.Tests;
 /// The redone New Solution window: a tree of dialects and project types on
 /// the right, the rest of the form on the left.
 /// </summary>
+[Collection(WindowsDesktopCollection.Name)]
 public sealed class NewSolutionDialogTreeTests
 {
+    [AvaloniaTheory]
+    [InlineData(ProjectTemplate.Mvc, StringKeys.NewSolutionRazorSupportUnavailable)]
+    [InlineData(ProjectTemplate.BlazorNet11, StringKeys.NewSolutionRazorSupportUnavailable)]
+    [InlineData(ProjectTemplate.WinFormsApp, StringKeys.NewSolutionWinFormsSupportUnavailable)]
+    [InlineData(ProjectTemplate.WinFormsAppNet11, StringKeys.NewSolutionWinFormsSupportUnavailable)]
+    public async Task MissingTemplateSupportDisablesCreationWithoutWritingASolution(ProjectTemplate template, string messageKey)
+    {
+        var priorRazorSource = Environment.GetEnvironmentVariable("BASALT_RAZORVB_PATH");
+        var priorWinFormsSource = Environment.GetEnvironmentVariable(BasaltSourceRoot.EnvironmentVariable);
+        var priorWinFormsFeed = Environment.GetEnvironmentVariable(BasaltWinFormsPackages.SourceVariable);
+        var root = Directory.CreateTempSubdirectory("basalt-missing-template-").FullName;
+        var unavailable = Path.Combine(root, "unavailable");
+        Environment.SetEnvironmentVariable("BASALT_RAZORVB_PATH", unavailable);
+        Environment.SetEnvironmentVariable(BasaltSourceRoot.EnvironmentVariable, unavailable);
+        Environment.SetEnvironmentVariable(BasaltWinFormsPackages.SourceVariable, unavailable);
+        try
+        {
+            var dialog = new NewSolutionDialog();
+            var tree = dialog.FindControl<TreeView>("TemplateTree")!;
+            var create = dialog.FindControl<Button>("CreateButton")!;
+            SelectLeaf(tree, template);
+
+            var message = Localizer.Get(messageKey);
+            Assert.False(create.IsEnabled);
+            Assert.Contains(message, dialog.FindControl<TextBlock>("TemplateTargetLabel")!.Text);
+
+            var parameters = new NewSolutionParameters(
+                Path.Combine(root, "new-parent"), "Unbuildable", template, "Unbuildable",
+                PlaceProjectInSolutionDirectory: false);
+            var exception = await Assert.ThrowsAnyAsync<IOException>(() => NewSolutionDialog.CreateAsync(parameters));
+            Assert.Equal(message, exception.Message);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+
+            SelectLeaf(tree, ProjectTemplate.ConsoleApp);
+            Assert.True(create.IsEnabled);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BASALT_RAZORVB_PATH", priorRazorSource);
+            Environment.SetEnvironmentVariable(BasaltSourceRoot.EnvironmentVariable, priorWinFormsSource);
+            Environment.SetEnvironmentVariable(BasaltWinFormsPackages.SourceVariable, priorWinFormsFeed);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [AvaloniaFact]
     public void TheTreeShowsTheDialectWithItsLeaves()
     {
@@ -136,14 +184,73 @@ public sealed class NewSolutionDialogTreeTests
         dialog.Close();
     }
 
-    [AvaloniaFact]
-    public void SelectingTheAvaloniaLeafMapsToAvaloniaApp()
+    [AvaloniaTheory]
+    [InlineData(ProjectTemplate.AvaloniaApp)]
+    [InlineData(ProjectTemplate.AvaloniaAppNet11)]
+    public void SelectingAnAvaloniaLeafSelectsItsTemplate(ProjectTemplate template)
     {
         var dialog = new NewSolutionDialog();
         var tree = dialog.FindControl<TreeView>("TemplateTree")!;
-        SelectLeaf(tree, ProjectTemplate.AvaloniaApp);
+        SelectLeaf(tree, template);
 
-        Assert.Equal(ProjectTemplate.AvaloniaApp, dialog.SelectedTemplate);
+        Assert.Equal(template, dialog.SelectedTemplate);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ProjectTemplate.RazorPagesNet11)]
+    [InlineData(ProjectTemplate.MvcNet11)]
+    [InlineData(ProjectTemplate.BlazorNet11)]
+    public void SelectingARazorNet11LeafSelectsItsTemplate(ProjectTemplate template)
+    {
+        var dialog = new NewSolutionDialog();
+        var tree = dialog.FindControl<TreeView>("TemplateTree")!;
+        SelectLeaf(tree, template);
+
+        Assert.Equal(template, dialog.SelectedTemplate);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ProjectTemplate.AvaloniaAppNet11)]
+    [InlineData(ProjectTemplate.WinFormsAppNet11)]
+    public void DesktopNet11TemplatesExplainThePreviewRequirementWithoutDisablingCreate(ProjectTemplate template)
+    {
+        var dialog = new NewSolutionDialog();
+        var tree = dialog.FindControl<TreeView>("TemplateTree")!;
+        var target = dialog.FindControl<TextBlock>("TemplateTargetLabel")!;
+        var create = dialog.FindControl<Button>("CreateButton")!;
+        const string guidance = "Use Basalt (.NET 11) to preview compiled controls that target .NET 11.";
+
+        SelectLeaf(tree, template);
+        Assert.True(create.IsEnabled);
+        Assert.Equal(Environment.Version.Major < 11, target.Text?.Contains(guidance, StringComparison.Ordinal));
+
+        SelectLeaf(tree, ProjectTemplate.BlazorNet11);
+        Assert.DoesNotContain(guidance, target.Text);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ProjectTemplate.WinFormsAppNet11, true)]
+    [InlineData(ProjectTemplate.MvcNet11, true)]
+    [InlineData(ProjectTemplate.RazorPagesNet11, true)]
+    [InlineData(ProjectTemplate.BlazorNet11, false)]
+    [InlineData(ProjectTemplate.AvaloniaAppNet11, false)]
+    [InlineData(ProjectTemplate.WinFormsApp, false)]
+    public void TheTargetLabelExplainsOlderBundledAssetsWhenRelevant(ProjectTemplate template, bool usesVersionedRuntime)
+    {
+        var dialog = new NewSolutionDialog();
+        var target = dialog.FindControl<TextBlock>("TemplateTargetLabel")!;
+        var create = dialog.FindControl<Button>("CreateButton")!;
+        var tree = dialog.FindControl<TreeView>("TemplateTree")!;
+        const string guidance = "This bundle provides .NET 10 runtime assets for this template.";
+
+        SelectLeaf(tree, template);
+        Assert.True(create.IsEnabled);
+        var profile = Environment.GetEnvironmentVariable("BASALT_TEST_BUNDLED_ASSET_PROFILE");
+        var expectsGuidance = profile == "net10-only" && usesVersionedRuntime;
+        Assert.Equal(expectsGuidance, target.Text?.Contains(guidance, StringComparison.Ordinal));
+
+        SelectLeaf(tree, ProjectTemplate.ConsoleApp);
+        Assert.DoesNotContain(guidance, target.Text);
     }
 
     [AvaloniaFact]

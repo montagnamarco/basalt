@@ -1,4 +1,5 @@
 using Basalt.Core.Localization;
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.CodeAnalysis.VisualBasic;
@@ -186,15 +187,32 @@ public sealed partial class WinFormsDesignerDocument
 
     /// <summary>
     /// The next TabIndex in drop order within a container: one more than the highest that a control of the same container
-    /// already has, or 0. Visual Studio numbers the tab order per container, so a TabPage's index does not follow the form's.
+    /// already has, or 0, capped at the largest valid index. Visual Studio numbers the tab order per container.
     /// </summary>
-    private int NextTabIndex(string containerKey) => Controls
-        .Where(control => string.Equals(ContainerKeyOf(control), containerKey, StringComparison.OrdinalIgnoreCase))
-        .Select(control => control.Properties.TryGetValue("TabIndex", out var value)
-            && int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var index)
-            ? index : -1)
-        .DefaultIfEmpty(-1)
-        .Max() + 1;
+    private int NextTabIndex(string containerKey)
+    {
+        var highestIndex = -1;
+        foreach (var control in Controls)
+        {
+            if (!string.Equals(ContainerKeyOf(control), containerKey, StringComparison.OrdinalIgnoreCase)
+                || !control.Properties.TryGetValue("TabIndex", out var source))
+                continue;
+
+            var expression = SyntaxFactory.ParseExpression(source);
+            if (expression is UnaryExpressionSyntax unary && unary.IsKind(SyntaxKind.UnaryPlusExpression))
+                expression = unary.Operand;
+
+            if (expression.ContainsDiagnostics || expression is not LiteralExpressionSyntax literal
+                || !literal.Token.IsKind(SyntaxKind.IntegerLiteralToken))
+                continue;
+
+            var index = Convert.ToDecimal(literal.Token.Value, CultureInfo.InvariantCulture);
+            if (index >= 0 && index <= int.MaxValue)
+                highestIndex = Math.Max(highestIndex, (int)index);
+        }
+
+        return highestIndex == int.MaxValue ? highestIndex : highestIndex + 1;
+    }
 
     /// <summary>The key of the container a control sits in, as <see cref="ResolveParentKey"/> names it: its owner, or owner.panel.</summary>
     private static string ContainerKeyOf(WinFormsDesignerControl control) =>

@@ -413,7 +413,7 @@ public abstract class Image : MarshalByRefObject, ICloneable, IDisposable, ISeri
 
     private void SaveCore(Stream stream, ImageFormat format, int quality)
     {
-        if (format.Guid == ImageFormat.Png.Guid) { using var data = Pixels.Encode(SKEncodedImageFormat.Png, quality); data.SaveTo(stream); return; }
+        if (format.Guid == ImageFormat.Png.Guid) { PngWriter.Write(stream, Pixels, quality); return; }
         if (format.Guid == ImageFormat.Jpeg.Guid) { using var data = Pixels.Encode(SKEncodedImageFormat.Jpeg, quality); data.SaveTo(stream); return; }
         if (format.Guid == ImageFormat.Webp.Guid) { using var data = Pixels.Encode(SKEncodedImageFormat.Webp, quality); data.SaveTo(stream); return; }
         if (format.Guid == ImageFormat.Bmp.Guid) { BmpWriter.Write(stream, Pixels, PixelFormat); return; }

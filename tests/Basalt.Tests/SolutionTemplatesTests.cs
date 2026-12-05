@@ -1,6 +1,10 @@
 using Basalt.Core.Model;
 using Basalt.Designer;
 using Basalt.Workspace;
+using Basalt.Workspace.Immediate;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Xml.Linq;
 
 namespace Basalt.Tests;
 
@@ -14,6 +18,162 @@ public sealed class SolutionTemplatesTests : IDisposable
         Path.GetTempPath(), "basalt-sln", Guid.NewGuid().ToString("N"));
 
     public SolutionTemplatesTests() => Directory.CreateDirectory(_root);
+
+    [Theory]
+    [InlineData(ProjectTemplate.RazorPagesNet11)]
+    [InlineData(ProjectTemplate.MvcNet11)]
+    [InlineData(ProjectTemplate.BlazorNet11)]
+    public Task RazorNet11TemplatesBuildTheGeneratedProject(ProjectTemplate template) =>
+        AssertRazorTemplateBuildsAsync(template, "net11.0");
+
+    [Theory]
+    [InlineData(ProjectTemplate.RazorPages)]
+    [InlineData(ProjectTemplate.Mvc)]
+    [InlineData(ProjectTemplate.Blazor)]
+    public Task RazorNet10TemplatesBuildTheGeneratedProject(ProjectTemplate template) =>
+        AssertRazorTemplateBuildsAsync(template, "net10.0");
+
+    private async Task AssertRazorTemplateBuildsAsync(ProjectTemplate template, string targetFramework)
+    {
+        if (targetFramework == "net11.0")
+            await SdkBuildFixture.PinAsync(_root);
+        const string name = "RazorProbe";
+        var result = await SolutionTemplates.CreateAsync(_root, name, template);
+        var projectPath = result.ProjectPath;
+        var project = XDocument.Load(projectPath);
+        Assert.Equal("Microsoft.NET.Sdk.Web", (string?)project.Root?.Attribute("Sdk"));
+        Assert.Equal(targetFramework, Assert.Single(project.Descendants("TargetFramework")).Value);
+
+        var feed = Environment.GetEnvironmentVariable("BASALT_RAZORVB_PACKAGES");
+        var usesBundledPackages = !string.IsNullOrWhiteSpace(feed);
+        var usesAspNetCore = template is not (ProjectTemplate.Blazor or ProjectTemplate.BlazorNet11);
+        if (usesBundledPackages)
+        {
+            Assert.Empty(project.Descendants("ProjectReference"));
+            var originalDirectory = Path.GetDirectoryName(result.SolutionPath)!;
+            var movedDirectory = Path.Combine(_root, "Moved project & feed");
+            Directory.Move(originalDirectory, movedDirectory);
+            projectPath = Path.Combine(movedDirectory, Path.GetRelativePath(originalDirectory, projectPath));
+
+            var packageDirectory = Path.Combine(Path.GetDirectoryName(projectPath)!, "BasaltRazorPackages");
+            var archives = Directory.GetFiles(packageDirectory, "*.nupkg");
+            Assert.Equal(usesAspNetCore ? 2 : 1, archives.Length);
+            foreach (var archive in archives)
+                Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(feed!, Path.GetFileName(archive))),
+                    await File.ReadAllBytesAsync(archive));
+        }
+
+        var builder = new MsBuildBuildService();
+        var output = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        builder.OutputReceived += (_, line) => output.Enqueue(line);
+        var build = await builder.BuildAsync(projectPath);
+        Assert.True(build.Succeeded, string.Join(Environment.NewLine, output));
+
+        var projectDirectory = Path.GetDirectoryName(projectPath)!;
+        var runtimeConfig = Path.Combine(projectDirectory,
+            "bin", "Debug", targetFramework, $"{name}.runtimeconfig.json");
+        using var configuration = JsonDocument.Parse(await File.ReadAllTextAsync(runtimeConfig));
+        Assert.Equal(targetFramework, configuration.RootElement.GetProperty("runtimeOptions").GetProperty("tfm").GetString());
+        if (usesAspNetCore || usesBundledPackages)
+        {
+            using var assets = JsonDocument.Parse(
+                await File.ReadAllTextAsync(Path.Combine(projectDirectory, "obj", "project.assets.json")));
+            if (usesBundledPackages)
+            {
+                var cacheRoot = Path.Combine(projectDirectory, "obj", "basalt-razor");
+                var cache = Assert.Single(Directory.EnumerateDirectories(cacheRoot));
+                Assert.Contains(assets.RootElement.GetProperty("packageFolders").EnumerateObject(),
+                    folder => PathIdentity.Same(folder.Name, cache));
+            }
+
+            if (usesAspNetCore)
+                AssertRazorRuntimeAsset(assets.RootElement, targetFramework, usesBundledPackages);
+        }
+
+        if (usesBundledPackages)
+        {
+            await AssertRazorPublishOutputAsync(projectPath, name, usesAspNetCore, "Debug");
+            var published = await AssertRazorPublishOutputAsync(projectPath, name, usesAspNetCore, "Release");
+            var expectedMarkup = template switch
+            {
+                ProjectTemplate.RazorPages or ProjectTemplate.RazorPagesNet11 => "Pages are .vbhtml templates",
+                ProjectTemplate.Mvc or ProjectTemplate.MvcNet11 => "Rendered by a controller from a .vbhtml view.",
+                _ => "Aggiungi"
+            };
+            await AssertPublishedRazorPageAsync(published, name, expectedMarkup);
+        }
+    }
+
+    private static void AssertRazorRuntimeAsset(JsonElement assets, string targetFramework, bool usesBundledPackages)
+    {
+        var dependencies = assets.GetProperty("targets").GetProperty(targetFramework);
+        var aspNetCore = Assert.Single(dependencies.EnumerateObject(),
+            dependency => dependency.Name.StartsWith("Basalt.Razor.Vb.AspNetCore/", StringComparison.Ordinal)).Value;
+        if (usesBundledPackages)
+            Assert.True(aspNetCore.GetProperty("runtime").TryGetProperty(
+                $"lib/{targetFramework}/Basalt.Razor.Vb.AspNetCore.dll", out _));
+        else
+            Assert.Equal($".NETCoreApp,Version=v{targetFramework["net".Length..]}",
+                aspNetCore.GetProperty("framework").GetString());
+    }
+
+    private async Task<string> AssertRazorPublishOutputAsync(
+        string projectPath, string name, bool usesAspNetCore, string configuration)
+    {
+        var publishDirectory = Path.Combine(_root, $"Published {configuration} application");
+        var physicalDirectory = PathIdentity.Canonical(Path.GetDirectoryName(projectPath)!);
+        var physicalProjectPath = Path.Combine(physicalDirectory, Path.GetFileName(projectPath));
+        var startInfo = DotnetProcess.CreateStartInfo(physicalDirectory);
+        foreach (var argument in new[] { "publish", physicalProjectPath, "-c", configuration, "-o", publishDirectory })
+            startInfo.ArgumentList.Add(argument);
+        if (configuration == "Debug")
+            startInfo.ArgumentList.Add("--no-restore");
+
+        var publish = await ChildProcessRunner.RunAsync(startInfo, TimeSpan.FromMinutes(2));
+        Assert.True(publish.ExitCode == 0, publish.Output + publish.Error);
+        Assert.True(File.Exists(Path.Combine(publishDirectory, $"{name}.dll")));
+        Assert.Equal(usesAspNetCore, File.Exists(Path.Combine(publishDirectory, "Basalt.Razor.Vb.AspNetCore.dll")));
+        Assert.Empty(Directory.EnumerateFiles(publishDirectory, "*.nupkg", SearchOption.AllDirectories));
+        Assert.Empty(Directory.EnumerateFiles(publishDirectory, "Basalt.Razor.Vb.Generator.dll", SearchOption.AllDirectories));
+        return publishDirectory;
+    }
+
+    private static async Task AssertPublishedRazorPageAsync(string publishDirectory, string name, string expectedMarkup)
+    {
+        var startInfo = DotnetProcess.CreateStartInfo(publishDirectory);
+        startInfo.ArgumentList.Add($"{name}.dll");
+        startInfo.ArgumentList.Add("--urls");
+        startInfo.ArgumentList.Add("http://127.0.0.1:0");
+        startInfo.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
+        using var server = Process.Start(startInfo)!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var error = server.StandardError.ReadToEndAsync(timeout.Token);
+        var output = new List<string>();
+        try
+        {
+            const string listeningPrefix = "Now listening on: ";
+            while (await server.StandardOutput.ReadLineAsync(timeout.Token) is { } line)
+            {
+                output.Add(line);
+                var separator = line.IndexOf(listeningPrefix, StringComparison.Ordinal);
+                if (separator < 0) continue;
+
+                var address = line[(separator + listeningPrefix.Length)..].Trim();
+                using var client = new HttpClient();
+                var html = await client.GetStringAsync(address, timeout.Token);
+                Assert.Contains(expectedMarkup, html, StringComparison.Ordinal);
+                return;
+            }
+
+            Assert.Fail(string.Join(Environment.NewLine, output) + await error);
+        }
+        finally
+        {
+            if (!server.HasExited)
+                server.Kill(entireProcessTree: true);
+            await server.WaitForExitAsync();
+        }
+    }
 
     [Theory]
     [InlineData(SourceLanguage.VisualBasic, ProjectTemplate.WebApi)]

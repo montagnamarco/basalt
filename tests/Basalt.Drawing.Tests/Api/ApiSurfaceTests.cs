@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.Versioning;
 using System.Drawing;
 using System.Runtime.CompilerServices;
 
@@ -20,12 +22,20 @@ public class ApiSurfaceTests
     [Fact]
     public void The_assembly_answers_to_the_name_binaries_ask_for()
     {
-        var name = typeof(Bitmap).Assembly.GetName();
+        var assembly = typeof(Bitmap).Assembly;
+        var name = assembly.GetName();
 
         Assert.Equal("System.Drawing.Common", name.Name);
 
-        // A binary built for net10.0 asks for 10.0.0.0 and the runtime refuses a lower one.
-        Assert.True(name.Version >= new Version(10, 0, 0, 0), $"Version {name.Version} is lower than a net10.0 binary asks for.");
+        var expectedFramework = typeof(ApiSurfaceTests).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName;
+        var actualFramework = assembly.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName;
+        Assert.Equal(expectedFramework, actualFramework);
+
+#if NET11_0
+        Assert.Equal(new Version(11, 0, 0, 0), name.Version);
+#else
+        Assert.Equal(new Version(10, 0, 0, 0), name.Version);
+#endif
     }
 
     /// <summary>

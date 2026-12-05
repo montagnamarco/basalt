@@ -35,9 +35,12 @@ internal sealed class WinFormsImageResourceDialog : Window
     private readonly Func<Task<string?>> _importFile;
     private readonly bool _isIcon;
     private readonly string? _projectPath;
+    private readonly string? _recoveryDirectory;
     private readonly RadioButton _projectRadio;
     private readonly ListBox _projectList = new() { Name = "WinFormsImageDialogProjectList", Height = 100 };
     private readonly List<WinFormsProjectResourceEntry> _projectEntries = [];
+    private readonly Button _confirm = new() { Content = Localizer.Get(StringKeys.WinFormsEditorOk), IsDefault = true };
+    private bool _importing;
 
     public byte[]? SelectedBytes { get; private set; }
 
@@ -71,12 +74,14 @@ internal sealed class WinFormsImageResourceDialog : Window
     /// The .vbproj the edited form belongs to, or null when it could not be found (no
     /// .vbproj above the form, or a .csproj instead): "Project resource file" is disabled.
     /// </param>
+    /// <param name="recoveryDirectory">The private profile directory for designer backup records.</param>
     public WinFormsImageResourceDialog(byte[]? currentBytes, bool isIcon, Func<Task<string?>>? importFile = null,
-        string? projectPath = null)
+        string? projectPath = null, string? recoveryDirectory = null)
     {
         _isIcon = isIcon;
         _importFile = importFile ?? (() => PickFileAsync(this, isIcon));
         _projectPath = projectPath;
+        _recoveryDirectory = recoveryDirectory;
         SelectedBytes = currentBytes;
         Title = Localizer.Get(StringKeys.WinFormsImageDialogTitle);
         Width = 480;
@@ -100,9 +105,11 @@ internal sealed class WinFormsImageResourceDialog : Window
 
         var import = new Button { Content = Localizer.Get(StringKeys.WinFormsImageDialogImport), Name = "WinFormsImageDialogImport" };
         var clear = new Button { Content = Localizer.Get(StringKeys.WinFormsImageDialogClear), Name = "WinFormsImageDialogClear" };
-        import.Click += async (_, _) => await ImportAsync();
+        import.Click += async (_, _) => await RunImportAsync(ImportAsync);
         clear.Click += (_, _) =>
         {
+            if (_importing) return;
+
             SelectedBytes = null;
             Cleared = true;
             _error.IsVisible = false;
@@ -114,12 +121,13 @@ internal sealed class WinFormsImageResourceDialog : Window
             Content = Localizer.Get(StringKeys.WinFormsImageDialogImport),
             Name = "WinFormsImageDialogProjectImport",
         };
-        projectImport.Click += async (_, _) => await ImportProjectAsync();
+        projectImport.Click += async (_, _) => await RunImportAsync(ImportProjectAsync);
 
-        var ok = new Button { Content = Localizer.Get(StringKeys.WinFormsEditorOk), IsDefault = true };
         var cancel = new Button { Content = Localizer.Get(StringKeys.WinFormsEditorCancel), IsCancel = true };
-        ok.Click += (_, _) =>
+        _confirm.Click += (_, _) =>
         {
+            if (_importing) return;
+
             if (_projectRadio.IsChecked == true && _projectList.SelectedItem is WinFormsProjectResourceEntry selected)
             {
                 UsedProjectResource = true;
@@ -134,7 +142,7 @@ internal sealed class WinFormsImageResourceDialog : Window
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8,
-            Children = { ok, cancel },
+            Children = { _confirm, cancel },
         };
         var localRow = new StackPanel
         {
@@ -183,6 +191,24 @@ internal sealed class WinFormsImageResourceDialog : Window
         };
         Content = layout;
         UpdateMode();
+    }
+
+    private async Task RunImportAsync(Func<Task> import)
+    {
+        if (_importing) return;
+
+        // Confirming while a picker or resource write is pending would accept the old selection.
+        _importing = true;
+        _confirm.IsEnabled = false;
+        try
+        {
+            await import();
+        }
+        finally
+        {
+            _importing = false;
+            _confirm.IsEnabled = true;
+        }
     }
 
     private async Task ImportAsync()
@@ -237,7 +263,7 @@ internal sealed class WinFormsImageResourceDialog : Window
             // Resources.Designer.vb and the .vbproj, then copies the file in, none of
             // which the dialog's own thread should block on.
             var projectPath = _projectPath;
-            var entry = await Task.Run(() => WinFormsProjectResources.Import(projectPath, path, _isIcon));
+            var entry = await Task.Run(() => WinFormsProjectResources.Import(projectPath, path, _isIcon, _recoveryDirectory));
             _projectEntries.Add(entry);
             _projectList.ItemsSource = null;
             _projectList.ItemsSource = _projectEntries;

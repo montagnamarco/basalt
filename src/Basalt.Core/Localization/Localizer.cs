@@ -120,6 +120,11 @@ public static class StringKeys
     public const string MenuFileNewSolution = "Menu_File_NewSolution";
     public const string MenuFileOpenSolution = "Menu_File_OpenSolution";
     public const string MenuFileSave = "Menu_File_Save";
+    public const string MenuFileSaveCopy = "Menu_File_SaveCopy";
+    public const string MenuFileCompareWithDisk = "Menu_File_CompareWithDisk";
+    public const string DocumentCompareTitle = "Document_CompareTitle";
+    public const string DocumentCompareReadFailed = "Document_CompareReadFailed";
+    public const string DocumentCompareLineEndings = "Document_CompareLineEndings";
     public const string MenuFileExit = "Menu_File_Exit";
 
     public const string MenuEdit = "Menu_Edit";
@@ -251,6 +256,12 @@ public static class StringKeys
     public const string GitNoRepository = "Git_NoRepository";
     public const string GitCannotStart = "Git_CannotStart";
     public const string DesignerSurfaceSize = "Designer_SurfaceSize";
+    public const string DesignerAvaloniaSurface = "Designer_AvaloniaSurface";
+    public const string DesignerWinFormsSurface = "Designer_WinFormsSurface";
+    public const string DesignerSurfaceKeyboardHelp = "Designer_SurfaceKeyboardHelp";
+    public const string DesignerSurfaceNoSelection = "Designer_SurfaceNoSelection";
+    public const string DesignerSurfaceSelection = "Designer_SurfaceSelection";
+    public const string DesignerSurfaceMultipleSelection = "Designer_SurfaceMultipleSelection";
     public const string DesignerCut = "Designer_Cut";
     public const string DesignerCopy = "Designer_Copy";
     public const string DesignerPaste = "Designer_Paste";
@@ -360,6 +371,7 @@ public static class StringKeys
     public const string NewSolutionPreview = "NewSolution_Preview";
 
     public const string TemplateAvaloniaApp = "Template_AvaloniaApp";
+    public const string TemplateAvaloniaAppNet11 = "Template_AvaloniaAppNet11";
     public const string TemplateAvaloniaAppDescription = "Template_AvaloniaApp_Description";
     public const string TemplateConsoleApp = "Template_ConsoleApp";
     public const string TemplateConsoleAppDescription = "Template_ConsoleApp_Description";
@@ -372,8 +384,13 @@ public static class StringKeys
     public const string TemplateMvc = "Template_Mvc";
     public const string TemplateMvcDescription = "Template_Mvc_Description";
     public const string TemplateBlazor = "Template_Blazor";
+    public const string TemplateBlazorNet11 = "Template_BlazorNet11";
+    public const string TemplateMvcNet11 = "Template_MvcNet11";
+    public const string TemplateRazorPagesNet11 = "Template_RazorPagesNet11";
+    public const string NewSolutionTargetRazorNet11 = "NewSolution_Target_RazorNet11";
     public const string TemplateBlazorDescription = "Template_Blazor_Description";
     public const string TemplateWinFormsApp = "Template_WinFormsApp";
+    public const string TemplateWinFormsAppNet11 = "Template_WinFormsAppNet11";
     public const string TemplateWinFormsAppDescription = "Template_WinFormsApp_Description";
     public const string TemplateTestProject = "Template_TestProject";
     public const string TemplateTestProjectDescription = "Template_TestProject_Description";
@@ -389,7 +406,13 @@ public static class StringKeys
     // One line naming the framework or platform a template targets, shown
     // above the form once its leaf is selected.
     public const string NewSolutionTargetWinFormsApp = "NewSolution_Target_WinFormsApp";
+    public const string NewSolutionTargetWinFormsAppNet11 = "NewSolution_Target_WinFormsAppNet11";
     public const string NewSolutionTargetAvaloniaApp = "NewSolution_Target_AvaloniaApp";
+    public const string NewSolutionTargetAvaloniaAppNet11 = "NewSolution_Target_AvaloniaAppNet11";
+    public const string NewSolutionDesignerRequiresNet11 = "NewSolution_DesignerRequiresNet11";
+    public const string NewSolutionBundledRuntimeNet10 = "NewSolution_BundledRuntimeNet10";
+    public const string NewSolutionRazorSupportUnavailable = "NewSolution_RazorSupportUnavailable";
+    public const string NewSolutionWinFormsSupportUnavailable = "NewSolution_WinFormsSupportUnavailable";
     public const string NewSolutionTargetConsoleApp = "NewSolution_Target_ConsoleApp";
     public const string NewSolutionTargetClassLibrary = "NewSolution_Target_ClassLibrary";
     public const string NewSolutionTargetTestProject = "NewSolution_Target_TestProject";
@@ -424,9 +447,11 @@ public static class StringKeys
     public const string StatusReady = "Status_Ready";
     public const string StatusOpening = "Status_Opening";
     public const string StatusOpened = "Status_Opened";
+    public const string StatusDesignerContextBlocked = "Status_DesignerContextBlocked";
     public const string StatusOpenFailed = "Status_OpenFailed";
     public const string StatusNotSolutionOrProject = "Status_NotSolutionOrProject";
     public const string StatusSaved = "Status_Saved";
+    public const string StatusDocumentCopySaved = "Status_DocumentCopySaved";
     public const string StatusBuilding = "Status_Building";
     public const string StatusBuildSucceeded = "Status_BuildSucceeded";
     public const string StatusBuildFailed = "Status_BuildFailed";
@@ -442,6 +467,9 @@ public static class StringKeys
     public const string StatusNoDefinition = "Status_NoDefinition";
     public const string MetadataSourceHeader = "Metadata_SourceHeader";
     public const string WorkspaceConstantsUnavailable = "Workspace_ConstantsUnavailable";
+    public const string WorkspaceReferencesUnresolved = "Workspace_ReferencesUnresolved";
+    public const string WorkspaceMsBuildNotFound = "Workspace_MsBuildNotFound";
+    public const string WorkspaceMsBuildArchitectureMismatch = "Workspace_MsBuildArchitectureMismatch";
     public const string StatusNoSymbolHere = "Status_NoSymbolHere";
     public const string StatusApplicationExited = "Status_ApplicationExited";
     public const string StatusRunExited = "Status_RunExited";
@@ -455,6 +483,7 @@ public static class StringKeys
     public const string OutputEmpty = "Output_Empty";
     public const string DiffNoChanges = "Diff_NoChanges";
     public const string OutlineEmpty = "Outline_Empty";
+    public const string CallStackThread = "CallStack_Thread";
     public const string CallStackEmpty = "CallStack_Empty";
     public const string VariablesEmpty = "Variables_Empty";
     public const string BreakpointsEmpty = "Breakpoints_Empty";
@@ -522,10 +551,18 @@ public static class StringKeys
     public const string PropertiesCategoryDesign = "Properties_Category_Design";
     public const string ToolboxHint = "Toolbox_Hint";
     public const string DesignerCannotRender = "Designer_CannotRender";
+    public const string AvaloniaDesignerAssemblyLoadFailed = "AvaloniaDesigner_AssemblyLoadFailed";
+    public const string DesignerBuildRequiresNewerRuntime = "Designer_BuildRequiresNewerRuntime";
+    public const string DesignerBuildRequiresAnotherPlatform = "Designer_BuildRequiresAnotherPlatform";
     public const string PropertiesSearch = "Properties_Search";
     public const string PropertiesNoMatch = "Properties_NoMatch";
     public const string PropertiesReset = "Properties_Reset";
     public const string PropertiesSortByCategory = "Properties_SortByCategory";
+    public const string PropertiesThicknessLeft = "Properties_ThicknessLeft";
+    public const string PropertiesThicknessTop = "Properties_ThicknessTop";
+    public const string PropertiesThicknessRight = "Properties_ThicknessRight";
+    public const string PropertiesThicknessBottom = "Properties_ThicknessBottom";
+    public const string PropertiesThicknessField = "Properties_ThicknessField";
 
     public const string PickerOpenSolution = "Picker_OpenSolution";
     public const string PickerSolutionFilter = "Picker_SolutionFilter";
@@ -703,11 +740,15 @@ public static class StringKeys
     public const string PropertyGridName = "PropertyGrid_Name";
     public const string PropertyGridNone = "PropertyGrid_None";
     public const string PropertyGridOpenEditor = "PropertyGrid_OpenEditor";
+    public const string PropertyGridOpenEditorFor = "PropertyGrid_OpenEditorFor";
+    public const string PropertyGridExpandProperty = "PropertyGrid_ExpandProperty";
+    public const string PropertyGridCollapseProperty = "PropertyGrid_CollapseProperty";
     public const string WinFormsCollectionInvalidColumn = "WinFormsCollection_InvalidColumn";
     public const string WinFormsCollectionInvalidEntry = "WinFormsCollection_InvalidEntry";
     public const string WinFormsCollectionNewItem = "WinFormsCollection_NewItem";
     public const string WinFormsCollectionUnsupported = "WinFormsCollection_Unsupported";
     public const string WinFormsColorEditorCustom = "WinFormsColorEditor_Custom";
+    public const string WinFormsColorEditorDefault = "WinFormsColorEditor_Default";
     public const string WinFormsColorEditorHex = "WinFormsColorEditor_Hex";
     public const string WinFormsColorEditorKnown = "WinFormsColorEditor_Known";
     public const string WinFormsColorEditorPreview = "WinFormsColorEditor_Preview";
@@ -766,16 +807,27 @@ public static class StringKeys
     public const string EditorChangeNotWritten = "Editor_ChangeNotWritten";
     public const string EditorSmartTagsNoDocumentArea = "Editor_SmartTagsNoDocumentArea";
     public const string StatusNoBuildOutput = "Status_NoBuildOutput";
+    public const string BuildOutputIncomplete = "Build_OutputIncomplete";
+    public const string BuildBinaryLogIncomplete = "Build_BinaryLogIncomplete";
+    public const string StatusBuildRequiresAnotherPlatform = "Status_BuildRequiresAnotherPlatform";
     public const string DebugStarting = "Debug_Starting";
     public const string DebugBuilding = "Debug_Building";
     public const string DebugBannerStarting = "Debug_BannerStarting";
     public const string DebugNoProject = "Debug_NoProject";
     public const string DebugBuildFailed = "Debug_BuildFailed";
     public const string DebugNoAssembly = "Debug_NoAssembly";
+    public const string DebugSourceUnavailable = "Debug_SourceUnavailable";
+    public const string DebugSourceLinkTitle = "Debug_SourceLinkTitle";
+    public const string DebugSourceLinkPrompt = "Debug_SourceLinkPrompt";
+    public const string DebugSourceLinkDownload = "Debug_SourceLinkDownload";
 
     // Visual Studio Windows desktop projects retargeted onto Basalt.Forms.
     public const string BuildWindowsDesktopSourcesMissing = "Build_WindowsDesktopSourcesMissing";
+    public const string BuildWindowsDesktopPackageMissing = "Build_WindowsDesktopPackageMissing";
+    public const string BuildWindowsDesktopCompatibilityFileMissing = "Build_WindowsDesktopCompatibilityFileMissing";
     public const string BuildLegacyWindowsFormsProject = "Build_LegacyWindowsFormsProject";
+    public const string BuildWindowsComReferenceDeclared = "Build_WindowsComReferenceDeclared";
+    public const string BuildWindowsWpfDeclared = "Build_WindowsWpfDeclared";
 
     // Problems, Output and Search panels: toolbars, filters and the search literals.
     public const string ProblemsErrors = "Problems_Errors";
@@ -1062,6 +1114,7 @@ public static class StringKeys
     public const string ExplorerNameExists = "Explorer_NameExists";
     public const string ExplorerNameInvalid = "Explorer_NameInvalid";
     public const string ExplorerOperationFailed = "Explorer_OperationFailed";
+    public const string ExplorerSaveProjectBeforeMoving = "Explorer_SaveProjectBeforeMoving";
     public const string ExplorerBlockedWhileDebugging = "Explorer_BlockedWhileDebugging";
     public const string ExplorerAddNewItem = "Explorer_AddNewItem";
     public const string ExplorerCut = "Explorer_Cut";
@@ -1089,8 +1142,15 @@ public static class StringKeys
     // Shown instead of closing the document when its save failed (a
     // read-only file, say): the text stays in the tab rather than being
     // lost, and the user is told why it was not saved.
+    public const string DesignerSaveMultipleEdits = "Designer_SaveMultipleEdits";
+    public const string DesignerSaveDiskConflict = "Designer_SaveDiskConflict";
+    public const string DesignerSaveRecovery = "Designer_SaveRecovery";
+    public const string WinFormsSaveReadOnly = "WinForms_SaveReadOnly";
+    public const string SaveChangesReadOnlyFile = "SaveChanges_ReadOnlyFile";
     public const string SaveChangesSaveFailedTitle = "SaveChanges_SaveFailedTitle";
     public const string SaveChangesSaveFailedMessage = "SaveChanges_SaveFailedMessage";
+    public const string DocumentCopySuggestedName = "DocumentCopy_SuggestedName";
+    public const string DocumentCopyDestinationExists = "DocumentCopy_DestinationExists";
 
     // WinForms designer smart tag: the Visual Studio style glyph a selected control with
     // tasks shows at the top-right corner of its selection, and its "<Type> Tasks" flyout.
@@ -1230,6 +1290,7 @@ public static class StringKeys
     public const string DebugOutputException = "Debug_OutputException";
     public const string DebugAttachTimedOut = "Debug_AttachTimedOut";
     public const string DebugExited = "Debug_Exited";
+    public const string DebugTerminalExited = "Debug_TerminalExited";
     public const string DebugTheProgram = "Debug_TheProgram";
     // MainWindow: refactoring prompts
     public const string RefactorExtractPartialTitle = "Refactor_ExtractPartial_Title";
@@ -1276,8 +1337,12 @@ public static class StringKeys
     public const string LanguageTitle = "Language_Title";
     public const string LanguagePrompt = "Language_Prompt";
     public const string StatusCaret = "Status_Caret";
+    public const string StatusLinkedEditorProject = "Status_LinkedEditorProject";
+    public const string StatusLinkedEditorFramework = "Status_LinkedEditorFramework";
+    public const string StatusLinkedEditorFrameworkPrompt = "Status_LinkedEditorFrameworkPrompt";
     public const string StatusCaretSelected = "Status_CaretSelected";
     // MainWindow: toolbar and dialog labels
+    public const string ToolbarBuildPlatform = "Toolbar_BuildPlatform";
     public const string ToolbarBuildConfiguration = "Toolbar_BuildConfiguration";
     public const string ToolbarStartupProject = "Toolbar_StartupProject";
     public const string OpenFilterSqlite = "Open_Filter_Sqlite";
@@ -1387,6 +1452,34 @@ public static class StringKeys
     public const string ChangeSignatureNewParameter = "ChangeSignature_NewParameter";
     // Code editor and Output messages
     public const string EditorCopied = "Editor_Copied";
+    public const string EditorRecoveryFound = "Editor_RecoveryFound";
+    public const string EditorRecoveryMatching = "Editor_RecoveryMatching";
+    public const string EditorRecoveryConflict = "Editor_RecoveryConflict";
+    public const string EditorRecoveryTitle = "Editor_RecoveryTitle";
+    public const string EditorRecoverySourceChanged = "Editor_RecoverySourceChanged";
+    public const string EditorRecoveryExportFailed = "Editor_RecoveryExportFailed";
+    public const string EditorRecoveryRestore = "Editor_RecoveryRestore";
+    public const string EditorRecoveryRestored = "Editor_RecoveryRestored";
+    public const string EditorRecoveryRestoreConflict = "Editor_RecoveryRestoreConflict";
+    public const string EditorRecoveryCompare = "Editor_RecoveryCompare";
+    public const string EditorRecoveryCompareDiskTitle = "Editor_RecoveryCompareDiskTitle";
+    public const string EditorRecoveryCompareBaselineTitle = "Editor_RecoveryCompareBaselineTitle";
+    public const string EditorRecoveryDiscard = "Editor_RecoveryDiscard";
+    public const string EditorRecoveryDiscardConfirm = "Editor_RecoveryDiscardConfirm";
+    public const string EditorRecoveryDiscardUnavailable = "Editor_RecoveryDiscardUnavailable";
+    public const string EditorRecoveryWriteFailed = "Editor_RecoveryWriteFailed";
+    public const string EditorRecoveryWriteFailedDetail = "Editor_RecoveryWriteFailedDetail";
+    public const string EditorRecoveryWriteResumed = "Editor_RecoveryWriteResumed";
+    public const string EditorRecoveryDesignerBackup = "Editor_RecoveryDesignerBackup";
+    public const string EditorRecoveryDesignerBackups = "Editor_RecoveryDesignerBackups";
+    public const string EditorRecoveryDesignerRestore = "Editor_RecoveryDesignerRestore";
+    public const string EditorRecoveryDesignerPaths = "Editor_RecoveryDesignerPaths";
+    public const string EditorRecoveryDesignerIncomplete = "Editor_RecoveryDesignerIncomplete";
+    public const string EditorRecoveryDesignerDescription = "Editor_RecoveryDesignerDescription";
+    public const string EditorRecoveryDesignerOpenFiles = "Editor_RecoveryDesignerOpenFiles";
+    public const string EditorRecoveryDesignerConflict = "Editor_RecoveryDesignerConflict";
+    public const string EditorRecoveryDesignerRestored = "Editor_RecoveryDesignerRestored";
+    public const string EditorRecoveryDesignerFailed = "Editor_RecoveryDesignerFailed";
     public const string BreakpointConditionTitle = "BreakpointCondition_Title";
     // Theme names shown in Settings
     public const string ThemeLight = "Theme_Light";
@@ -1568,6 +1661,13 @@ public static class StringKeys
     public const string StatusChordWaiting = "Status_ChordWaiting";
     public const string MenuBuildRebuildSolution = "Menu_Build_RebuildSolution";
     public const string MenuBuildCleanSolution = "Menu_Build_CleanSolution";
+    public const string MenuBuildRestorePackages = "Menu_Build_RestorePackages";
+    public const string StatusRestoringPackages = "Status_RestoringPackages";
+    public const string StatusPackagesRestored = "Status_PackagesRestored";
+    public const string StatusPackageRestoreFailed = "Status_PackageRestoreFailed";
+    public const string StatusPackageRestoreStopped = "Status_PackageRestoreStopped";
+    public const string StatusPackageRestoreSelectionChanged = "Status_PackageRestoreSelectionChanged";
+    public const string StatusBuildSelectionChanged = "Status_BuildSelectionChanged";
     public const string MenuBuildBuildProject = "Menu_Build_BuildProject";
     public const string MenuBuildRebuildProject = "Menu_Build_RebuildProject";
     public const string MenuBuildCleanProject = "Menu_Build_CleanProject";
@@ -1599,6 +1699,8 @@ public static class StringKeys
     public const string DebugTestRunInProgress = "Debug_TestRunInProgress";
     public const string TestDebugHostTimeout = "Test_DebugHostTimeout";
     public const string TestDebugMultiTarget = "Test_DebugMultiTarget";
+    public const string TestDebugFrameworkTitle = "Test_DebugFrameworkTitle";
+    public const string TestDebugFrameworkStart = "Test_DebugFrameworkStart";
     public const string TestDebugTestingPlatform = "Test_DebugTestingPlatform";
     public const string DbForeignKeyMark = "DatabaseClient_ForeignKeyMark";
     public const string DbFilterWatermark = "DatabaseClient_FilterWatermark";

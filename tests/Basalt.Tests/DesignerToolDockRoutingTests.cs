@@ -158,6 +158,17 @@ public sealed class DesignerToolDockRoutingTests
             var properties = Assert.IsType<WinFormsPropertyPanel>(DockHost(window.Window, "_designerPropertiesDock").Content);
             Assert.Contains(focused, properties.GetVisualDescendants());
             Assert.Equal("Button1", surface.SelectedControl!.Name);
+
+            surface.Select(null);
+            factory.CloseDockable(factory.Properties);
+            await window.SettleAsync();
+            Assert.True(surface.Focus());
+            surface.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F4 });
+            await window.SettleAsync();
+
+            var objectSelector = Assert.IsType<ComboBox>(window.Window.FocusManager.GetFocusedElement());
+            Assert.Equal("WinFormsSelectedObject", objectSelector.Name);
+            Assert.Null(surface.SelectedControl);
         }
         finally
         {

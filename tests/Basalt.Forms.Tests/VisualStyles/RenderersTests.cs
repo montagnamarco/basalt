@@ -69,7 +69,7 @@ public class RenderersTests
         {
             // Raised: light-light at the top-left corner. Sunken: dark at it.
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), normalBitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), pressedBitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, pressedBitmap.GetPixel(0, 0).ToArgb());
         }
     }
 
@@ -156,7 +156,7 @@ public class RenderersTests
         using (bitmap)
         {
             // Etched draws dark then darker going in from the top-left corner of the frame.
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 5).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 5).ToArgb());
         }
     }
 
@@ -194,7 +194,7 @@ public class RenderersTests
         using (graphics) TextBoxRenderer.DrawTextBox(graphics, new Rectangle(0, 0, 40, 20), TextBoxState.Normal);
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
             Assert.Equal(SystemColors.Window.ToArgb(), bitmap.GetPixel(20, 10).ToArgb());
         }
         Assert.False(TextBoxRenderer.IsSupported);
@@ -241,7 +241,7 @@ public class RenderersTests
         using (pressedBitmap)
         {
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), normalBitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), pressedBitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, pressedBitmap.GetPixel(0, 0).ToArgb());
         }
 
         Assert.False(ScrollBarRenderer.IsSupported);
@@ -259,7 +259,7 @@ public class RenderersTests
             // Top-left corner still has the raised border...
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
             // ...but the bottom edge was left as the plain face colour, not a border.
-            Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(20, 19).ToArgb());
+            Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(20, 19).ToArgb());
         }
     }
 
@@ -283,7 +283,7 @@ public class RenderersTests
         using (graphics) TrackBarRenderer.DrawHorizontalTrack(graphics, new Rectangle(0, 0, 40, 10));
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 3).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 3).ToArgb());
         }
         Assert.False(TrackBarRenderer.IsSupported);
     }

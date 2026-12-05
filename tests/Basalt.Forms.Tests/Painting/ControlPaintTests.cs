@@ -64,10 +64,10 @@ public class ControlPaintTests
         using (graphics) ControlPaint.DrawBorder3D(graphics, new Rectangle(0, 0, 20, 20), Border3DStyle.Sunken);
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.ControlDarkDark.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.DarkDark, bitmap.GetPixel(1, 1).ToArgb());
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(19, 19).ToArgb());
-            Assert.Equal(SystemColors.ControlLight.ToArgb(), bitmap.GetPixel(18, 18).ToArgb());
+            Assert.Equal(ClassicRasterColors.Light, bitmap.GetPixel(18, 18).ToArgb());
         }
     }
 
@@ -79,9 +79,9 @@ public class ControlPaintTests
         using (bitmap)
         {
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.ControlLight.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
-            Assert.Equal(SystemColors.ControlDarkDark.ToArgb(), bitmap.GetPixel(19, 19).ToArgb());
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(18, 18).ToArgb());
+            Assert.Equal(ClassicRasterColors.Light, bitmap.GetPixel(1, 1).ToArgb());
+            Assert.Equal(ClassicRasterColors.DarkDark, bitmap.GetPixel(19, 19).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(18, 18).ToArgb());
         }
     }
 
@@ -92,10 +92,10 @@ public class ControlPaintTests
         using (graphics) ControlPaint.DrawBorder3D(graphics, new Rectangle(0, 0, 20, 20), Border3DStyle.Etched);
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.ControlLight.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Light, bitmap.GetPixel(1, 1).ToArgb());
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(19, 19).ToArgb());
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(18, 18).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(18, 18).ToArgb());
         }
     }
 
@@ -106,8 +106,8 @@ public class ControlPaintTests
         using (graphics) ControlPaint.DrawBorder3D(graphics, new Rectangle(0, 0, 20, 20), Border3DStyle.Flat);
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(19, 19).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(19, 19).ToArgb());
             Assert.Equal(Color.Magenta.ToArgb(), bitmap.GetPixel(1, 1).ToArgb());
         }
     }
@@ -117,7 +117,7 @@ public class ControlPaintTests
     {
         var (bitmap, graphics) = Canvas(20, 20, Color.Magenta);
         using (graphics) ControlPaint.DrawBorder3D(graphics, new Rectangle(0, 0, 20, 20), Border3DStyle.Raised, Border3DSide.All);
-        using (bitmap) Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(10, 10).ToArgb());
+        using (bitmap) Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(10, 10).ToArgb());
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public class ControlPaintTests
         using (bitmap)
         {
             Assert.Equal(SystemColors.ControlLightLight.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(15, 10).ToArgb());
+            Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(15, 10).ToArgb());
         }
     }
 
@@ -214,7 +214,7 @@ public class ControlPaintTests
     {
         var (bitmap, graphics) = Canvas(30, 20, Color.Magenta);
         using (graphics) ControlPaint.DrawButton(graphics, new Rectangle(0, 0, 30, 20), ButtonState.Pushed);
-        using (bitmap) Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+        using (bitmap) Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
     }
 
     [Fact]
@@ -224,8 +224,8 @@ public class ControlPaintTests
         using (graphics) ControlPaint.DrawButton(graphics, new Rectangle(0, 0, 30, 20), ButtonState.Flat);
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
-            Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(15, 10).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(15, 10).ToArgb());
         }
     }
 
@@ -234,7 +234,7 @@ public class ControlPaintTests
     {
         var (bitmap, graphics) = Canvas(30, 20, Color.Magenta);
         using (graphics) ControlPaint.DrawButton(graphics, new Rectangle(0, 0, 30, 20), ButtonState.Inactive);
-        using (bitmap) Assert.Equal(SystemColors.Control.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+        using (bitmap) Assert.Equal(ClassicRasterColors.Face, bitmap.GetPixel(0, 0).ToArgb());
     }
 
     // --- DrawCheckBox / DrawMixedCheckBox ------------------------------------
@@ -246,7 +246,7 @@ public class ControlPaintTests
         using (graphics) ControlPaint.DrawCheckBox(graphics, new Rectangle(0, 0, 13, 13), ButtonState.Normal);
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
             Assert.Equal(SystemColors.Window.ToArgb(), bitmap.GetPixel(6, 6).ToArgb());
         }
     }
@@ -343,6 +343,43 @@ public class ControlPaintTests
 
     // --- DrawScrollButton / DrawComboButton -------------------------------------
 
+    [Theory]
+    [InlineData(2, 12, ScrollButton.Up, ButtonState.Normal)]
+    [InlineData(12, 2, ScrollButton.Down, ButtonState.Pushed)]
+    [InlineData(2, 12, ScrollButton.Left, ButtonState.Pushed)]
+    [InlineData(12, 2, ScrollButton.Right, ButtonState.Inactive)]
+    public void TinyScrollButtonKeepsItsPaintingInsideItsBounds(
+        int width, int height, ScrollButton direction, ButtonState state)
+    {
+        using var bitmap = new Bitmap(24, 24);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(Color.Magenta);
+        var bounds = new Rectangle(4, 4, width, height);
+
+        ControlPaint.DrawScrollButton(graphics, bounds, direction, state);
+
+        Assert.NotEqual(Color.Magenta.ToArgb(), bitmap.GetPixel(bounds.Left, bounds.Top).ToArgb());
+        for (var row = 0; row < bitmap.Height; row++)
+        {
+            for (var column = 0; column < bitmap.Width; column++)
+            {
+                if (!bounds.Contains(column, row))
+                    Assert.Equal(Color.Magenta.ToArgb(), bitmap.GetPixel(column, row).ToArgb());
+            }
+        }
+    }
+
+    [Fact]
+    public void ShortScrollButtonStillPaintsAnArrowAtItsCenter()
+    {
+        var (bitmap, graphics) = Canvas(24, 24, Color.Magenta);
+        var bounds = new Rectangle(4, 4, 16, 8);
+
+        using (graphics) ControlPaint.DrawScrollButton(graphics, bounds, ScrollButton.Up, ButtonState.Pushed);
+
+        using (bitmap) Assert.Equal(SystemColors.ControlText.ToArgb(), bitmap.GetPixel(12, 8).ToArgb());
+    }
+
     [Fact]
     public void DrawScrollButton_Up_fills_a_triangle_pointing_up_in_ControlText()
     {
@@ -358,7 +395,7 @@ public class ControlPaintTests
         using (graphics) ControlPaint.DrawScrollButton(graphics, new Rectangle(0, 0, 16, 16), ScrollButton.Up, ButtonState.Pushed);
         using (bitmap)
         {
-            Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(0, 0).ToArgb());
+            Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(0, 0).ToArgb());
             Assert.Equal(SystemColors.ControlText.ToArgb(), bitmap.GetPixel(9, 9).ToArgb());
         }
     }
@@ -372,6 +409,31 @@ public class ControlPaintTests
     }
 
     // --- DrawCaptionButton -------------------------------------------------------
+
+    [Theory]
+    [InlineData(28, 14, ButtonState.Normal, 19, 12)]
+    [InlineData(14, 28, ButtonState.Pushed, 13, 20)]
+    public void RestoreGlyphStaysInsideARectangularCaptionButton(
+        int width, int height, ButtonState state, int glyphLeft, int glyphTop)
+    {
+        var (bitmap, graphics) = Canvas(48, 48, Color.Magenta);
+        using var raster = bitmap;
+        var bounds = new Rectangle(8, 8, width, height);
+
+        using (graphics) ControlPaint.DrawCaptionButton(graphics, bounds, CaptionButton.Restore, state);
+
+        for (var row = 0; row < raster.Height; row++)
+        {
+            for (var column = 0; column < raster.Width; column++)
+            {
+                if (!bounds.Contains(column, row))
+                    Assert.Equal(Color.Magenta.ToArgb(), raster.GetPixel(column, row).ToArgb());
+            }
+        }
+
+        Assert.Equal(SystemColors.ControlText.ToArgb(), raster.GetPixel(glyphLeft, glyphTop).ToArgb());
+        Assert.Equal(SystemColors.ControlText.ToArgb(), raster.GetPixel(glyphLeft + 5, glyphTop + 5).ToArgb());
+    }
 
     [Fact]
     public void DrawCaptionButton_Close_draws_an_X_through_the_centre()

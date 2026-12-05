@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup Condition="'$(_BasaltOutsideSourceRoot)' == 'true' and '$(_BasaltWindowsDesktop)' != 'true'
+                            and '$(UseWindowsForms)' == 'true'
+                            and ('$(TargetFramework)' == 'net10.0' or '$(TargetFramework)' == 'net11.0')">
+    <_BasaltLateWinForms>true</_BasaltLateWinForms>
+    <_BasaltWindowsDesktop>true</_BasaltWindowsDesktop>
+    <EnableAvaloniaXamlCompilation>false</EnableAvaloniaXamlCompilation>
+    <AvaloniaIncludeApplicationIconAsWindowIcon>false</AvaloniaIncludeApplicationIconAsWindowIcon>
+  </PropertyGroup>
+  <Import Project="Basalt.WindowsDesktop.References.targets" Condition="'$(_BasaltLateWinForms)' == 'true'" />
+
+  <!-- Directory.Build.targets can re-enable the native WinForms SDK after the
+       framework was mapped to a portable target and Basalt references were added. -->
+  <PropertyGroup Condition="'$(_BasaltOutsideSourceRoot)' == 'true' and '$(_BasaltWindowsDesktop)' == 'true'">
+    <UseWindowsForms>false</UseWindowsForms>
+  </PropertyGroup>
+</Project>

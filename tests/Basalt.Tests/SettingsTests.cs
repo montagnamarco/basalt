@@ -1,3 +1,4 @@
+using System.Security.AccessControl;
 using Basalt.Core.Settings;
 
 namespace Basalt.Tests;
@@ -38,6 +39,84 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Equal(16, reloaded.Editor.FontSize);
         Assert.Equal(AppTheme.Dark, reloaded.Appearance.Theme);
+    }
+
+    [Fact]
+    public void ReadersSeeTheCompletePreviousSettingsUntilTheyReopenTheFile()
+    {
+        var store = new SettingsStore(SettingsFile);
+        var settings = new IdeSettings();
+        settings.Editor.FontSize = 16;
+        Assert.True(store.Save(settings));
+        var previous = File.ReadAllText(SettingsFile);
+
+        using var stream = File.Open(SettingsFile, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        settings.Editor.FontSize = 19;
+
+        Assert.True(store.Save(settings));
+
+        Assert.Equal(previous, reader.ReadToEnd());
+        Assert.Equal(19, store.Load().Editor.FontSize);
+        Assert.Equal(SettingsFile, Assert.Single(Directory.GetFiles(_root)));
+    }
+
+    [Fact]
+    public void SavingThroughASymbolicLinkPreservesTheLinkAndTargetPermissions()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Creating symbolic links on Windows may require additional privileges.");
+            return;
+        }
+
+        Assert.True(new SettingsStore(SettingsFile).Save(new IdeSettings()));
+        const UnixFileMode privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.Equal(privateMode, File.GetUnixFileMode(SettingsFile));
+        const UnixFileMode expectedMode = privateMode | UnixFileMode.GroupRead;
+        File.SetUnixFileMode(SettingsFile, expectedMode);
+
+        var alias = Path.Combine(_root, "linked-settings.json");
+        File.CreateSymbolicLink(alias, Path.GetFileName(SettingsFile));
+        var store = new SettingsStore(alias);
+        var settings = store.Load();
+        settings.Editor.FontSize = 17;
+
+        Assert.True(store.Save(settings));
+
+        Assert.NotNull(new FileInfo(alias).LinkTarget);
+        Assert.Equal(expectedMode, File.GetUnixFileMode(SettingsFile));
+        Assert.Equal(17, new SettingsStore(SettingsFile).Load().Editor.FontSize);
+    }
+
+    [Fact]
+    public void ReplacingSettingsPreservesTheExistingWindowsAccessRules()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows access control lists require Windows.");
+            return;
+        }
+
+        var store = new SettingsStore(SettingsFile);
+        var settings = new IdeSettings();
+        Assert.True(store.Save(settings));
+
+        var destination = new FileInfo(SettingsFile);
+        var access = destination.GetAccessControl(AccessControlSections.Access);
+        access.SetAccessRuleProtection(isProtected: true, preserveInheritance: true);
+        destination.SetAccessControl(access);
+        var previousRules = destination.GetAccessControl(AccessControlSections.Access)
+            .GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+
+        settings.Editor.FontSize = 17;
+        Assert.True(store.Save(settings));
+
+        var currentRules = destination.GetAccessControl(AccessControlSections.Access)
+            .GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+        Assert.Equal(previousRules, currentRules);
+        Assert.Equal(17, store.Load().Editor.FontSize);
     }
 
     [Fact]

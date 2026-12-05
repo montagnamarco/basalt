@@ -1,9 +1,7 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Basalt.Core.Localization;
@@ -617,9 +615,13 @@ public sealed class WinFormsImageEditorUiTests
     [AvaloniaFact]
     public async Task DropDownItemImageRoundTripsThroughTheItemPropertiesPathAndPaintsRed()
     {
-        var designer = new EditorDocumentViewModel("MainForm.Designer.vb", BuildFreshSourceWithDropDown(), true);
+        var directory = Directory.CreateTempSubdirectory("basalt-dropdown-image-");
+        var designer = new EditorDocumentViewModel(
+            Path.Combine(directory.FullName, "MainForm.Designer.vb"), BuildFreshSourceWithDropDown(), true);
         EditorDocumentViewModel? resourceBuffer = null;
         var redPng = SolidPng(Drawing.Color.Red);
+        var pngPath = Path.Combine(directory.FullName, "Open.png");
+        File.WriteAllBytes(pngPath, redPng);
 
         using var view = new WinFormsDesignerView(designer,
             createCode: (path, content) =>
@@ -627,7 +629,7 @@ public sealed class WinFormsImageEditorUiTests
                 resourceBuffer = new EditorDocumentViewModel(path, content);
                 return Task.FromResult(resourceBuffer);
             },
-            importImageFile: () => Task.FromResult<string?>(WriteTempPng(redPng)));
+            importImageFile: () => Task.FromResult<string?>(pngPath));
         var window = new Window { Content = view, Width = 1100, Height = 700 };
         window.Show();
         try
@@ -662,7 +664,10 @@ public sealed class WinFormsImageEditorUiTests
             await WaitUntilAsync(() => dialog.SelectedBytes is not null);
             ClickOk(dialog);
             await WaitUntilAsync(() =>
-                designer.Text.Contains("OpenItem.Image", StringComparison.Ordinal) && view.IsEnabled);
+                designer.Text.Contains("OpenItem.Image", StringComparison.Ordinal) && view.IsEnabled,
+                () => $"Image dialog open: {dialog.IsVisible}. Resource buffer created: {resourceBuffer is not null}. "
+                    + string.Join(Environment.NewLine, view.GetVisualDescendants().OfType<TextBlock>()
+                        .Select(label => label.Text)));
 
             Assert.Contains(
                 "Me.OpenItem.Image = CType(resources.GetObject(\"OpenItem.Image\"), System.Drawing.Image)",
@@ -672,11 +677,10 @@ public sealed class WinFormsImageEditorUiTests
             Assert.Equal(redPng, decoded);
             // The commit re-parses and re-instantiates the whole form, so the live owner/item from
             // before the edit is stale; the current ones are read again.
-            var realStrip = surface.RootForm!.Controls.OfType<Forms.ToolStrip>().Single();
-            var realOwner = Assert.IsAssignableFrom<Forms.ToolStripDropDownItem>(
-                Assert.Single(realStrip.Items.Cast<Forms.ToolStripItem>()));
-            var realItem = Assert.Single(realOwner.DropDownItems.Cast<Forms.ToolStripItem>());
+            var dropDown = CurrentDropDown(surface);
+            var realItem = Assert.Single(dropDown.Items.Cast<Forms.ToolStripItem>());
             Assert.NotNull(realItem.Image);
+            Assert.True(DropDownPaintsRed(dropDown));
 
             var afterImport = designer.Text;
             ClickUndo(view);
@@ -684,22 +688,45 @@ public sealed class WinFormsImageEditorUiTests
                 !designer.Text.Contains("OpenItem.Image", StringComparison.Ordinal) && view.IsEnabled);
             Assert.DoesNotContain("OpenItem.Image", designer.Text);
             Assert.Empty(new WinFormsResourceDocument(resourceBuffer.Text).Entries);
+            Assert.False(DropDownPaintsRed(CurrentDropDown(surface)));
 
             ClickRedo(view);
             await WaitUntilAsync(() => designer.Text == afterImport && view.IsEnabled);
+            Assert.True(DropDownPaintsRed(CurrentDropDown(surface)));
         }
         finally
         {
             window.Close();
+            directory.Delete(recursive: true);
         }
+    }
+
+    private static Forms.ToolStripDropDown CurrentDropDown(WinFormsDesignSurface surface)
+    {
+        var strip = Assert.Single(surface.RootForm!.Controls.OfType<Forms.ToolStrip>());
+        var owner = Assert.IsAssignableFrom<Forms.ToolStripDropDownItem>(
+            Assert.Single(strip.Items.Cast<Forms.ToolStripItem>()));
+        return owner.DropDown;
+    }
+
+    private static bool DropDownPaintsRed(Forms.ToolStripDropDown dropDown)
+    {
+        dropDown.Size = new Drawing.Size(200, 80);
+        using var raster = new Drawing.Bitmap(dropDown.Width, dropDown.Height);
+        dropDown.DrawToBitmap(raster, new Drawing.Rectangle(Drawing.Point.Empty, dropDown.Size));
+        return Enumerable.Range(0, raster.Width * raster.Height)
+            .Any(index => raster.GetPixel(index % raster.Width, index / raster.Width).ToArgb()
+                == Drawing.Color.Red.ToArgb());
     }
 
     /// <summary>The nested drop-down item equivalent of <see cref="MenuItemImageSupportsProjectResourceFile"/>:
     /// before this fix, <see cref="WinFormsToolStripDropDownPreview"/>'s materializer only ever
     /// resolved a Local resource's "CType(resources.GetObject(...))" shape for a nested item,
     /// never a Project resource's plain "Global.RootNamespace.My.Resources.Resources.Name".</summary>
-    [AvaloniaFact]
-    public async Task DropDownItemImageSupportsProjectResourceFile()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DropDownItemImageSupportsProjectResourceFile(bool resetSurfaceSelection)
     {
         var root = Directory.CreateTempSubdirectory("basalt-image-dropdown-project-").FullName;
         try
@@ -738,6 +765,8 @@ public sealed class WinFormsImageEditorUiTests
                 await WaitUntilAsync(() => grid.Properties.Any(p => p.Name == "Image"));
                 var row = FindRow(grid, "Image");
                 var ellipsis = Assert.Single(row.GetVisualDescendants().OfType<Button>(), b => b.Name == "PropertyGridEllipsis");
+                var sourceBeforeDialog = designer.Text;
+                var sessionBeforeDialog = view.DesignerSession;
                 ellipsis.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await WaitUntilAsync(() => window.OwnedWindows.OfType<WinFormsImageResourceDialog>().Any());
                 var dialog = window.OwnedWindows.OfType<WinFormsImageResourceDialog>().Single();
@@ -750,11 +779,18 @@ public sealed class WinFormsImageEditorUiTests
                 var list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), l => l.Name == "WinFormsImageDialogProjectList");
                 var entry = list.ItemsSource!.Cast<WinFormsProjectResourceEntry>().Single(e => e.Name == imported.Name);
                 list.SelectedItem = entry;
+                if (resetSurfaceSelection)
+                    surface.Select(surface.RootForm);
 
                 ClickOk(dialog);
                 await WaitUntilAsync(() =>
                     designer.Text.Contains($"Global.Contoso.App.My.Resources.Resources.{imported.Name}", StringComparison.Ordinal)
-                    && view.IsEnabled);
+                    && view.IsEnabled,
+                    () => $"Image dialog open: {dialog.IsVisible}. Project resource accepted: {dialog.UsedProjectResource}. "
+                        + $"Session retained: {ReferenceEquals(sessionBeforeDialog, view.DesignerSession)}. "
+                        + $"Source retained: {designer.Text == sourceBeforeDialog}. "
+                        + string.Join(Environment.NewLine, view.GetVisualDescendants().OfType<TextBlock>()
+                            .Select(label => label.Text)));
 
                 Assert.Contains($"Me.OpenItem.Image = Global.Contoso.App.My.Resources.Resources.{imported.Name}", designer.Text);
                 Assert.DoesNotContain("resources.GetObject", designer.Text, StringComparison.Ordinal);
@@ -784,6 +820,40 @@ public sealed class WinFormsImageEditorUiTests
         finally
         {
             WindowsDesktopSamples.DeleteQuietly(root);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ImageDialogWaitsForAnInFlightImportBeforeAccepting()
+    {
+        var imageBytes = SolidPng(Drawing.Color.Red);
+        var path = WriteTempPng(imageBytes);
+        var picker = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var dialog = new WinFormsImageResourceDialog(currentBytes: null, isIcon: false,
+                importFile: () => picker.Task);
+            var result = dialog.ShowDialog<bool>(owner);
+            Dispatcher.UIThread.RunJobs();
+
+            Click(dialog, "WinFormsImageDialogImport");
+            ClickOk(dialog);
+            Assert.True(dialog.IsVisible);
+            Assert.False(result.IsCompleted);
+
+            picker.SetResult(path);
+            await WaitUntilAsync(() => dialog.Changed);
+            ClickOk(dialog);
+            Assert.True(await result.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(imageBytes, dialog.SelectedBytes);
+        }
+        finally
+        {
+            picker.TrySetResult(null);
+            owner.Close();
+            File.Delete(path);
         }
     }
 
@@ -1270,24 +1340,11 @@ public sealed class WinFormsImageEditorUiTests
     {
         var width = (int)window.Width;
         var height = (int)window.Height;
-        using var bitmap = new RenderTargetBitmap(new PixelSize(width, height));
-        bitmap.Render(window);
-        var pixels = new byte[width * height * 4];
-        var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-        try
-        {
-            bitmap.CopyPixels(new PixelRect(0, 0, width, height), pin.AddrOfPinnedObject(), pixels.Length, width * 4);
-        }
-        finally
-        {
-            pin.Free();
-        }
-
-        var offset = ((int)point.Y * width + (int)point.X) * 4;
-        return (pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+        var pixel = RenderedPixel.Read(window, new PixelSize(width, height), (int)point.X, (int)point.Y);
+        return (pixel.R, pixel.G, pixel.B);
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    private static async Task WaitUntilAsync(Func<bool> condition, Func<string>? describeFailure = null)
     {
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (!condition() && DateTime.UtcNow < deadline)
@@ -1295,6 +1352,7 @@ public sealed class WinFormsImageEditorUiTests
             Dispatcher.UIThread.RunJobs();
             await Task.Delay(10);
         }
-        Assert.True(condition(), "The image editor round trip did not complete.");
+        if (!condition())
+            Assert.Fail(describeFailure?.Invoke() ?? "The image editor round trip did not complete.");
     }
 }

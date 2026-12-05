@@ -1,3 +1,6 @@
+using Basalt.Core.Localization;
+using Basalt.Shell.Controls;
+
 namespace Basalt.Shell;
 
 public partial class MainWindow
@@ -12,5 +15,16 @@ public partial class MainWindow
         _settingsStore.Save(settings);
 
         RestoreBuildConfiguration(configuration);
+        BuildToolbar();
+    }
+
+    private void AddBuildPlatformChooser(IdeToolbar toolbar)
+    {
+        var platforms = ViewModel.BuildPlatforms;
+        if (platforms.Count < 2 || ViewModel.BuildPlatform is not { } current) return;
+
+        toolbar.Add(new ToolbarChooser(Localizer.Get(StringKeys.ToolbarBuildPlatform),
+            platforms, current, platform => Guarded.Run(
+                () => ViewModel.SelectBuildPlatformAsync(platform), ViewModel.WriteOutput, "project")));
     }
 }

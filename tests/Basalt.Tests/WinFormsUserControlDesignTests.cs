@@ -1,3 +1,5 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using Avalonia;
 using Avalonia.Controls;
@@ -7,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Basalt.Core.Localization;
+using Basalt.Core.Services;
 using Basalt.Designer.Toolbox;
 using Basalt.Shell.Controls;
 using Basalt.Shell.ViewModels;
@@ -25,6 +28,68 @@ namespace Basalt.Tests;
 [Collection(WindowsDesktopCollection.Name)]
 public sealed class WinFormsUserControlDesignTests
 {
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleaningRemovesProjectControlsUntilTheNextBuild(bool switchToCode)
+    {
+        RequireUnix();
+        using var journey = await OpenAsync(buildFirst: true);
+        await WaitUntilAsync(() => ToolboxItems(journey).Any(item => item.DisplayName == "GaugeControl"));
+        var source = journey.DesignerText;
+        var previous = CurrentContextReference(journey);
+        var view = DesignerView(journey);
+        if (switchToCode)
+        {
+            await journey.Vm.OpenFileAsync(journey.Project.GaugePath);
+            await WaitUntilAsync(() => !view.IsAttachedToVisualTree(), "The designer remained attached after switching to code.");
+        }
+
+        Assert.True(await journey.Vm.CleanAsync(), string.Join(Environment.NewLine, journey.Vm.BuildOutput));
+        if (switchToCode)
+        {
+            Assert.NotNull(view.CurrentDesignContextForTests);
+            await journey.Vm.OpenFileAsync(journey.Project.DesignerPath, inDesigner: true);
+            await WaitUntilAsync(view.IsAttachedToVisualTree, "The designer did not reattach after switching back.");
+            Assert.Same(view, DesignerView(journey));
+        }
+
+        Assert.Null(DesignerView(journey).CurrentDesignContextForTests);
+        Assert.DoesNotContain(ToolboxItems(journey), item => item.DisplayName == "GaugeControl");
+        Assert.True(await IsCollectedAsync(previous), "The cleaned output's context remains alive.");
+
+        await BuildAsync(journey.Vm);
+        await WaitUntilAsync(() => ToolboxItems(journey).Any(item => item.DisplayName == "GaugeControl"));
+        Assert.Equal(source, journey.DesignerText);
+    }
+
+    [AvaloniaFact]
+    public async Task CleaningWaitsForTheWinFormsPropertyEditorToClose()
+    {
+        RequireUnix();
+        using var journey = await OpenAsync(buildFirst: true);
+        await WaitUntilAsync(() => ToolboxItems(journey).Any(item => item.DisplayName == "GaugeControl"));
+        var view = DesignerView(journey);
+        var previous = CurrentContextReference(journey);
+        const string editedText = "Edited while the project was clean";
+
+        using (view.HoldModalForTests())
+        {
+            Assert.True(await journey.Vm.CleanAsync(), string.Join(Environment.NewLine, journey.Vm.BuildOutput));
+            Assert.True(view.HasPendingDesignContextForTests);
+            Assert.Same(previous.Target, view.CurrentDesignContextForTests);
+
+            var session = Assert.IsType<WinFormsDesignerSession>(view.DesignerSession);
+            await view.RunEditForTestsAsync(() => session.SetPropertyAsync(session.Form, "Text", editedText));
+            Assert.Same(previous.Target, view.CurrentDesignContextForTests);
+        }
+
+        Assert.Null(view.CurrentDesignContextForTests);
+        Assert.DoesNotContain(ToolboxItems(journey), item => item.DisplayName == "GaugeControl");
+        Assert.Equal(editedText, journey.Surface.RootForm?.Text);
+        Assert.Contains(editedText, journey.DesignerText);
+    }
+
     private sealed class Journey : IDisposable
     {
         public required TestWindow Host { get; init; }
@@ -74,6 +139,34 @@ public sealed class WinFormsUserControlDesignTests
             "The toolbox was not refreshed after the build.");
     }
 
+    [AvaloniaFact]
+    public async Task TheToolboxUsesTheListedProjectWhenAnUnlistedProjectIsBesideTheForm()
+    {
+        RequireUnix();
+        using var project = WinFormsUserControlProject.Create();
+        var formsFolder = Directory.CreateDirectory(Path.Combine(project.Root, "Forms")).FullName;
+        var designerPath = Path.Combine(formsFolder, Path.GetFileName(project.DesignerPath));
+        File.Move(project.DesignerPath, designerPath);
+        var unlisted = Path.Combine(formsFolder, "Unlisted.vbproj");
+        File.WriteAllText(unlisted, """<Project Sdk="Microsoft.NET.Sdk" />""");
+        Assert.Equal(unlisted, ExplorerFileOperations.ProjectContaining(designerPath));
+
+        var solution = Path.Combine(project.Root, "App.slnx");
+        File.WriteAllText(solution, """<Solution><Project Path="App.vbproj" /></Solution>""");
+        using var host = new TestWindow();
+        var model = Assert.IsType<MainWindowViewModel>(host.Window.DataContext);
+        await model.OpenSolutionAsync(solution);
+        await model.OpenFileAsync(designerPath, inDesigner: true);
+        await host.SettleAsync();
+        var toolbox = Assert.Single(host.Window.GetVisualDescendants().OfType<ListBox>(),
+            box => ToolboxItemsOf(box).Length > 0);
+
+        Assert.DoesNotContain(ToolboxItemsOf(toolbox), item => item.DisplayName == "GaugeControl");
+        await BuildAsync(model);
+        await WaitUntilAsync(() => ToolboxItemsOf(toolbox).Any(item => item.DisplayName == "GaugeControl"),
+            "The toolbox did not load the listed project's control.");
+    }
+
     // ------------------------------------------------------------------
     // Placing: the designer file names the project's type and the surface draws a real instance of it.
     // ------------------------------------------------------------------
@@ -96,6 +189,43 @@ public sealed class WinFormsUserControlDesignTests
 
         // The project still builds with the control in its designer file.
         await BuildAsync(journey.Vm);
+    }
+
+    [AvaloniaFact]
+    public async Task WinFormsDesignerLoadsTheFrameworkItCanHostFromAMultitargetBuild()
+    {
+        RequireUnix();
+        using var project = WinFormsUserControlProject.Create();
+        await SdkBuildFixture.PinAsync(project.Root);
+        var source = await File.ReadAllTextAsync(project.ProjectPath);
+        await File.WriteAllTextAsync(project.ProjectPath, source.Replace(
+            "<TargetFramework>net8.0-windows</TargetFramework>", """
+            <TargetFrameworks>net10.0-windows;net11.0-windows</TargetFrameworks>
+            <BuildInParallel>false</BuildInParallel>
+            """, StringComparison.Ordinal));
+        var originalProject = await File.ReadAllBytesAsync(project.ProjectPath);
+
+        using var journey = await OpenAsync(buildFirst: true, project: project);
+        var outputDirectory = Path.Combine(project.Root, "bin", "basalt", "Debug");
+        var buildOutput = string.Join(Environment.NewLine, journey.Vm.BuildOutput);
+        Assert.True(File.Exists(Path.Combine(outputDirectory, "net10.0", "App.dll")), buildOutput);
+        Assert.True(File.Exists(Path.Combine(outputDirectory, "net11.0", "App.dll")), buildOutput);
+
+        await WaitUntilAsync(() => ToolboxItems(journey).Any(item => item.DisplayName == "GaugeControl"),
+            () => string.Join(Environment.NewLine, journey.Vm.BuildOutput));
+        await DoubleClickToolboxItemAsync(journey, "GaugeControl");
+        await WaitUntilAsync(() => PlacedTypeName(journey, "GaugeControl1") == "App.GaugeControl");
+        var control = Assert.IsAssignableFrom<Forms.UserControl>(PlacedControl(journey, "GaugeControl1"));
+        var framework = $"net{Environment.Version.Major}.0";
+        using var assemblyStream = File.OpenRead(Path.Combine(outputDirectory, framework, "App.dll"));
+        using var image = new PEReader(assemblyStream);
+        var metadata = image.GetMetadataReader();
+        Assert.Equal(metadata.GetGuid(metadata.GetModuleDefinition().Mvid), control.GetType().Module.ModuleVersionId);
+
+        using var bitmap = new System.Drawing.Bitmap(control.Width, control.Height);
+        control.DrawToBitmap(bitmap, new System.Drawing.Rectangle(0, 0, control.Width, control.Height));
+        Assert.Equal(System.Drawing.Color.Orange.ToArgb(), bitmap.GetPixel(control.Width / 2, control.Height / 2).ToArgb());
+        Assert.Equal(originalProject, await File.ReadAllBytesAsync(project.ProjectPath));
     }
 
     /// <summary>
@@ -142,6 +272,37 @@ public sealed class WinFormsUserControlDesignTests
 
         await WaitUntilAsync(() => PlacedValue(journey, "GaugeControl1") == 7,
             "The surface still shows the control of the earlier build.");
+    }
+
+    [AvaloniaFact]
+    public async Task AQueuedWinFormsContextIsDiscardedWhenItsOutputIsOverwritten()
+    {
+        RequireUnix();
+        using var journey = await OpenAsync(buildFirst: true);
+        await DoubleClickToolboxItemAsync(journey, "GaugeControl");
+        await WaitUntilAsync(() => PlacedValue(journey, "GaugeControl1") == 42);
+        var view = DesignerView(journey);
+        var previous = view.CurrentDesignContextForTests;
+        var project = journey.Project.ProjectPath;
+
+        using (view.HoldModalForTests())
+        {
+            journey.Project.WriteGauge(7);
+            await BuildAsync(journey.Vm);
+            await WaitUntilAsync(() => view.HasPendingDesignContextForTests);
+            var (assembly, _) = LastBuild(journey);
+            journey.Vm.ApplySuccessfulBuild(new BuildResult(true, [], assembly, TimeSpan.Zero)
+            {
+                ProjectOutputs = [new(project, assembly) { TargetFramework = $"net{Environment.Version.Major + 1}.0" }]
+            }, project, project);
+        }
+
+        Assert.False(view.HasPendingDesignContextForTests);
+        Assert.Same(previous, view.CurrentDesignContextForTests);
+        Assert.Equal(42, PlacedValue(journey, "GaugeControl1"));
+
+        await BuildAsync(journey.Vm);
+        await WaitUntilAsync(() => PlacedValue(journey, "GaugeControl1") == 7);
     }
 
     // ------------------------------------------------------------------
@@ -270,6 +431,7 @@ public sealed class WinFormsUserControlDesignTests
             "The failing paint of the placed control was not drawn as the designer's error frame.");
 
         // Another edit still works: the preview is rebuilt and a working control is placed beside the other.
+        journey.Surface.Select(Assert.IsAssignableFrom<Forms.Form>(journey.Surface.RootForm));
         await DoubleClickToolboxItemAsync(journey, "GaugeControl");
         await WaitUntilAsync(() => PlacedTypeName(journey, "GaugeControl1") == "App.GaugeControl",
             "A working control could not be placed after the paint failure.");
@@ -278,6 +440,7 @@ public sealed class WinFormsUserControlDesignTests
         await journey.Host.SettleAsync(2);
         Assert.True(RedPixels(PlacedControl(journey, "SecondPaintControl1")!) > 100,
             "The rebuilt control did not show the error frame after it failed again.");
+        journey.Surface.Select(Assert.IsAssignableFrom<Forms.Form>(journey.Surface.RootForm));
         await DoubleClickToolboxItemAsync(journey, "GaugeControl");
         await WaitUntilAsync(() => PlacedTypeName(journey, "GaugeControl2") == "App.GaugeControl",
             "A second working control could not be placed.");
@@ -349,6 +512,7 @@ public sealed class WinFormsUserControlDesignTests
         await journey.Host.SettleAsync(2);
 
         // The next flush is a placement; it writes the failure once.
+        journey.Surface.Select(Assert.IsAssignableFrom<Forms.Form>(journey.Surface.RootForm));
         await DoubleClickToolboxItemAsync(journey, "GaugeControl");
         await WaitUntilAsync(() => PlacedTypeName(journey, "GaugeControl1") == "App.GaugeControl", "A working control could not be placed.");
         await WaitUntilAsync(() => CountOutputLines(journey, "PressButton", "Button paint failed on purpose.") == 1,
@@ -357,6 +521,7 @@ public sealed class WinFormsUserControlDesignTests
         // The Button fails again on the next rebuilt preview, and the same failure is not written a second time.
         await session.SetPropertyAsync(PlacedControl(journey, "ButtonHostControl1")!, "Caption", "Again");
         await journey.Host.SettleAsync(2);
+        journey.Surface.Select(Assert.IsAssignableFrom<Forms.Form>(journey.Surface.RootForm));
         await DoubleClickToolboxItemAsync(journey, "GaugeControl");
         await WaitUntilAsync(() => PlacedTypeName(journey, "GaugeControl2") == "App.GaugeControl", "A second working control could not be placed.");
         Assert.Equal(1, CountOutputLines(journey, "PressButton", "Button paint failed on purpose."));
@@ -485,7 +650,9 @@ public sealed class WinFormsUserControlDesignTests
         Assert.Equal("App.GaugeControl", PlacedTypeName(journey, "GaugeControl1"));
         Assert.Equal(42, PlacedValue(journey, "GaugeControl1"));
 
-        // The designer still places controls, from the context it kept.
+        // GaugeControl1 is a UserControl and can accept children. Select the form
+        // so the second placement tests a sibling from the context that was kept.
+        journey.Surface.Select(Assert.IsAssignableFrom<Forms.Form>(journey.Surface.RootForm));
         await DoubleClickToolboxItemAsync(journey, "GaugeControl");
         await WaitUntilAsync(() => PlacedTypeName(journey, "GaugeControl2") == "App.GaugeControl",
             "A control could not be placed after the rebuild failed.");
@@ -740,6 +907,13 @@ public sealed class WinFormsUserControlDesignTests
 
         await WaitUntilAsync(() => view.AppliedBuildIdForTests == buildId + 1, "The second build was not applied.");
         Assert.NotSame(before, view.CurrentDesignContextForTests);
+
+        var projectAlias = Path.Combine(journey.Project.Root, "ProjectAlias.vbproj");
+        File.CreateSymbolicLink(projectAlias, journey.Project.ProjectPath);
+        journey.Vm.RaiseProjectBuiltForTests(projectAlias, output, buildId + 2);
+
+        await WaitUntilAsync(() => view.AppliedBuildIdForTests == buildId + 2,
+            "The build reported through a project alias was not applied.");
     }
 
     /// <summary>

@@ -63,6 +63,7 @@
   <!-- The tests check parsing details that are not part of the public API. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Basalt.Tests" />
+    <InternalsVisibleTo Include="Basalt.Shell" />
   </ItemGroup>
 
 </Project>

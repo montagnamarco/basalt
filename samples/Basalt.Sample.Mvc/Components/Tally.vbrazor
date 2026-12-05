@@ -1,5 +1,7 @@
 @* Not routed: here so the build compiles a component and its PDB can be read. *@
+@Imports Basalt.Sample.Mvc.TestEvents
 <p>Tally: @count</p>
+<button @ontally="Sub(args) count += args.Amount">Tally</button>
 
 @Functions
     Private count As Integer = 3

@@ -19,12 +19,15 @@ public sealed class DebuggerCapabilityProbeTests
         End Module
         """;
 
-    internal static async Task<(string Source, string Assembly)> BuildTargetAsync(string root, string program = Program)
+    internal static async Task<(string Source, string Assembly)> BuildTargetAsync(
+        string root, string program = Program, string framework = "net10.0")
     {
         Directory.CreateDirectory(root);
         var project = Path.Combine(root, "Probe.vbproj");
         var source = Path.Combine(root, "Program.vb");
-        await File.WriteAllTextAsync(project, NetCoreDebugTargets.ExeProject);
+        await File.WriteAllTextAsync(project, NetCoreDebugTargets.ExeProject.Replace(
+            "<TargetFramework>net10.0</TargetFramework>", $"<TargetFramework>{framework}</TargetFramework>",
+            StringComparison.Ordinal));
         await File.WriteAllTextAsync(source, program);
 
         using var build = Process.Start(new ProcessStartInfo("dotnet")
@@ -49,7 +52,7 @@ public sealed class DebuggerCapabilityProbeTests
         }
 
         Assert.True(build.ExitCode == 0, "The capability target did not build:\n" + await output + await errors);
-        return (source, Path.Combine(root, "bin", "Debug", "net10.0", "Probe.dll"));
+        return (source, Path.Combine(root, "bin", "Debug", framework, "Probe.dll"));
     }
 
     [Fact]

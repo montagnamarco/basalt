@@ -97,7 +97,7 @@ public class PortableVisualStyleTests
         Assert.True(button.UseVisualStyleBackColor);
         button.UseVisualStyleBackColor = false;
         using var classic = Draw(button);
-        Assert.Equal(SystemColors.Control.ToArgb(), classic.GetPixel(45, 15).ToArgb());
+        Assert.Equal(ClassicRasterColors.Face, classic.GetPixel(45, 15).ToArgb());
 
         var descriptor = System.ComponentModel.TypeDescriptor.GetProperties(button)[nameof(Button.UseVisualStyleBackColor)]!;
         Assert.True(descriptor.CanResetValue(button));

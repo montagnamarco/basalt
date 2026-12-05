@@ -17,3 +17,11 @@
 <input asp-for="Colour" id="on" readonly="@(Model.Quantity < 5)" />
 <partial name="_Badge">
 <!-- <shout text="commented"></shout> -->
+
+<p id="featured" DATA-MODE="featured,local" data-kind="newsletter" data-path="sample.vbhtml">Featured</p>
+<p id="wrong-exact" data-mode="Featured,local" data-kind="newsletter" data-path="sample.vbhtml">Wrong exact value</p>
+<p id="wrong-prefix" data-mode="featured,local" data-kind="weekly" data-path="sample.vbhtml">Wrong prefix</p>
+<p id="wrong-suffix" data-mode="featured,local" data-kind="newsletter" data-path="sample.html">Wrong suffix</p>
+<p id="missing-selector" data-mode="featured,local" data-kind="newsletter">Missing attribute</p>
+<callout id="paired-callout" data-mode="normal">Callout body</callout>
+<callout id="standalone-callout" data-mode="standalone">

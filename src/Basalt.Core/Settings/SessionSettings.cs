@@ -17,6 +17,15 @@ public sealed class SolutionSession
     /// <summary>The solution this belongs to.</summary>
     public string SolutionPath { get; set; } = "";
 
+    /// <summary>The runnable project selected when this solution was last used.</summary>
+    public string? StartupProjectPath { get; set; }
+
+    /// <summary>The selected build configuration, when saved by this version of the IDE.</summary>
+    public string? BuildConfiguration { get; set; }
+
+    /// <summary>The selected platform for the saved build configuration.</summary>
+    public string? BuildPlatform { get; set; }
+
     /// <summary>The files that were open, in the order of their tabs.</summary>
     public List<string> OpenFiles { get; set; } = [];
 
@@ -57,6 +66,15 @@ public sealed class OpenDocumentSession
 {
     public string Path { get; set; } = "";
     public bool InDesigner { get; set; }
+
+    /// <summary>The project context of a linked editor or designer file.</summary>
+    public string? OwningProjectPath { get; set; }
+
+    /// <summary>The selected evaluated variant of a linked editor project.</summary>
+    public string? LinkedEditorVariant { get; set; }
+
+    /// <summary>The virtual path of a linked Avalonia view in its owning project.</summary>
+    public string? LinkedXamlPath { get; set; }
 }
 
 /// <summary>

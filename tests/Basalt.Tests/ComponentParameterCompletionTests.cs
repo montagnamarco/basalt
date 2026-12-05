@@ -1,4 +1,5 @@
 using Basalt.Razor.Vb.LanguageServer;
+using Basalt.Workspace;
 using OmniSharp.Extensions.LanguageServer.Protocol;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 
@@ -51,6 +52,7 @@ public sealed class ComponentParameterCompletionTests : IDisposable
     [Fact]
     public async Task TheComponentsParametersAndItsBindingAreOffered()
     {
+        await RestoreProjectAsync();
         using var compilation = new ProjectCompilation();
         compilation.StartLoading(_root);
         await compilation.Loaded;
@@ -79,6 +81,7 @@ public sealed class ComponentParameterCompletionTests : IDisposable
     [Fact]
     public async Task TheComponentsInScopeAreOfferedAsTags()
     {
+        await RestoreProjectAsync();
         using var compilation = new ProjectCompilation();
         compilation.StartLoading(_root);
         await compilation.Loaded;
@@ -119,5 +122,11 @@ public sealed class ComponentParameterCompletionTests : IDisposable
         }, default);
 
         Assert.DoesNotContain(items, item => item.Label == "Step");
+    }
+
+    private async Task RestoreProjectAsync()
+    {
+        var restore = await new MsBuildBuildService().RestoreAsync(Path.Combine(_root, "Site.vbproj"));
+        Assert.True(restore.Succeeded, string.Join(Environment.NewLine, restore.Diagnostics));
     }
 }

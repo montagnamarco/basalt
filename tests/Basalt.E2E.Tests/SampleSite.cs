@@ -1,3 +1,7 @@
+#if NET11_0
+using System.Reflection;
+using System.Runtime.Versioning;
+#endif
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -18,6 +22,11 @@ public sealed class SampleSite : WebApplicationFactory<Basalt.Sample.Mvc.Program
 
     public ValueTask InitializeAsync()
     {
+#if NET11_0
+        // A net10.0 runtime assembly can load in the .NET 11 host and give a false pass.
+        Assert.Equal(".NETCoreApp,Version=v11.0",
+            typeof(Basalt.Web.VbPage).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName);
+#endif
         UseKestrel(port: 0);
         StartServer();
 

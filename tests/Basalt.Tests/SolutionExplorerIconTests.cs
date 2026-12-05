@@ -293,8 +293,7 @@ public sealed class SolutionExplorerIconTests : IDisposable
             shown.Vm.Explorer.SelectedNode = node;
             await SettleAsync(shown.Window);
 
-            var row = RowFor(shown.Panel.TreeForTests, node);
-            await FocusAsync(row, shown.Window);
+            var row = await FocusRowAsync(shown.Panel.TreeForTests, node, shown.Window);
 
             var raster = Raster.Of(shown.Surface);
             var selection = raster.At(Raster.BoundsIn(LayoutRootOf(row), shown.Surface).Right - 2, RowCentreY(row, shown.Surface));
@@ -330,8 +329,7 @@ public sealed class SolutionExplorerIconTests : IDisposable
                 shown.Vm.Explorer.SelectedNode = node;
                 await SettleAsync(shown.Window);
 
-                var row = RowFor(shown.Panel.TreeForTests, node);
-                await FocusAsync(row, shown.Window);
+                var row = await FocusRowAsync(shown.Panel.TreeForTests, node, shown.Window);
 
                 var raster = Raster.Of(shown.Surface);
                 var selection = raster.At(Raster.BoundsIn(LayoutRootOf(row), shown.Surface).Right - 2, RowCentreY(row, shown.Surface));
@@ -456,15 +454,31 @@ public sealed class SolutionExplorerIconTests : IDisposable
         return (window, surface, panel, vm);
     }
 
-    private static async Task FocusAsync(Control row, Window window)
+    private static async Task<TreeViewItem> FocusRowAsync(TreeView tree, SolutionTreeNode node, Window window)
     {
         window.Activate();
-        await SettleAsync(window);
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        TreeViewItem? row;
+        do
+        {
+            await SettleAsync(window, passes: 1);
+            // A disk refresh can rebuild the tree while the window settles.
+            row = tree.GetVisualDescendants().OfType<TreeViewItem>()
+                .FirstOrDefault(candidate => candidate.DataContext is SolutionTreeNode current
+                    && string.Equals(current.Path, node.Path, StringComparison.Ordinal));
+            if (row is null || !row.IsEffectivelyVisible || !row.IsEffectivelyEnabled) continue;
 
-        row.Focus();
-        await SettleAsync(window);
+            if (!ReferenceEquals(tree.SelectedItem, row.DataContext)) tree.SelectedItem = row.DataContext;
+            if (!row.IsKeyboardFocusWithin) row.Focus();
+            await SettleAsync(window, passes: 1);
+            if (TopLevel.GetTopLevel(row) == window && row.IsSelected && row.IsKeyboardFocusWithin) return row;
+        }
+        while (deadline.Elapsed < TimeSpan.FromSeconds(5));
 
-        Assert.True(row.IsKeyboardFocusWithin, "the row did not take the focus");
+        throw new Xunit.Sdk.XunitException($"The row for {node.Name} did not take focus. "
+            + $"Window active: {window.IsActive}, row realized: {row is not null}, "
+            + $"row attached: {row is not null && TopLevel.GetTopLevel(row) == window}, "
+            + $"focused element: {window.FocusManager?.GetFocusedElement()?.GetType().Name ?? "none"}.");
     }
 
     private static async Task SettleAsync(Window window, int passes = 4)

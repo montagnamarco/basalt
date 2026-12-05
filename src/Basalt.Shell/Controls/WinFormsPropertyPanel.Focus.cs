@@ -20,9 +20,12 @@ public sealed partial class WinFormsPropertyPanel
 
     private void TryFocusSelectedProperty()
     {
-        // Dock can recreate a closed pane over several layout passes. Keep
-        // the request until its real row exists and can receive focus.
-        if (_propertyFocusRequested && _grid.FocusSelectedProperty())
+        // Dock can recreate a closed pane over several layout passes. An empty
+        // grid still has an object selector that can receive focus.
+        if (!_propertyFocusRequested) return;
+
+        var focused = _rootProperties.Count == 0 ? _objects.Focus() : _grid.FocusSelectedProperty();
+        if (focused)
             CancelSelectedPropertyFocusRequest();
     }
 

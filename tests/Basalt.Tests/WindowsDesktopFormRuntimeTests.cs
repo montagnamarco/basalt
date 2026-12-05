@@ -10,6 +10,33 @@ namespace Basalt.Tests;
 public sealed class WindowsDesktopFormRuntimeTests
 {
     [AvaloniaFact]
+    public void LoadPermitsClicksOnVisibleEnabledButtons()
+    {
+        using var form = new Forms.Form();
+        using var command = new Forms.Button();
+        using var hiddenCommand = new Forms.Button { Visible = false };
+        using var disabledCommand = new Forms.Button { Enabled = false };
+        form.Controls.AddRange([command, hiddenCommand, disabledCommand]);
+        var clicks = new List<Forms.Control>();
+        command.Click += (_, _) => clicks.Add(command);
+        hiddenCommand.Click += (_, _) => clicks.Add(hiddenCommand);
+        disabledCommand.Click += (_, _) => clicks.Add(disabledCommand);
+        form.Load += (_, _) =>
+        {
+            command.PerformClick();
+            hiddenCommand.PerformClick();
+            disabledCommand.PerformClick();
+        };
+
+        command.PerformClick();
+        Assert.Empty(clicks);
+        form.Show();
+
+        Assert.Same(command, Assert.Single(clicks));
+        form.Close();
+    }
+
+    [AvaloniaFact]
     public async Task FormattingUtilityRunsItsOriginalForm()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows uses the real WinForms runtime.");

@@ -15,11 +15,16 @@ namespace Basalt.Tests;
 [Collection(SettingsFileCollection.Name)]
 public sealed class VisualBasicSettingsGenerationTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("basalt-settings-generation-").FullName;
+    private readonly string _fixtureDirectory = Directory.CreateTempSubdirectory("basalt-settings-generation-").FullName;
+    private readonly string _root;
     private readonly string? _previousSettings = Environment.GetEnvironmentVariable("BASALT_SETTINGS");
 
-    public VisualBasicSettingsGenerationTests() =>
-        Environment.SetEnvironmentVariable("BASALT_SETTINGS", Path.Combine(_root, "ide-settings.json"));
+    public VisualBasicSettingsGenerationTests()
+    {
+        // Keep editor recovery checkpoints outside the SDK project's default item globs.
+        _root = Directory.CreateDirectory(Path.Combine(_fixtureDirectory, "Project")).FullName;
+        Environment.SetEnvironmentVariable("BASALT_SETTINGS", Path.Combine(_fixtureDirectory, "ide-settings.json"));
+    }
 
     [Fact]
     public void UpdatingAStandardStringDefaultPreservesAllOtherText()
@@ -552,7 +557,7 @@ public sealed class VisualBasicSettingsGenerationTests : IDisposable
             typeof(System.Configuration.ApplicationSettingsBase).Assembly.Location);
         await File.WriteAllTextAsync(project, $$"""
             <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup><TargetFramework>net10.0</TargetFramework><RootNamespace>Demo</RootNamespace></PropertyGroup>
+              <PropertyGroup><TargetFramework>net{{Environment.Version.Major}}.0</TargetFramework><RootNamespace>Demo</RootNamespace></PropertyGroup>
               <ItemGroup><Reference Include="System.Configuration.ConfigurationManager"><HintPath>{{configurationAssembly}}</HintPath><Private>false</Private></Reference></ItemGroup>
               <ItemGroup><None Update="My Project/Settings.settings"><Generator>SettingsSingleFileGenerator</Generator><LastGenOutput>Settings.Designer.vb</LastGenOutput><CustomToolNamespace>My</CustomToolNamespace></None></ItemGroup>
             </Project>
@@ -684,7 +689,7 @@ public sealed class VisualBasicSettingsGenerationTests : IDisposable
             typeof(System.Configuration.ApplicationSettingsBase).Assembly.Location);
         var projectXml = $$"""
             <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup><TargetFramework>net10.0</TargetFramework><RootNamespace>Demo</RootNamespace></PropertyGroup>
+              <PropertyGroup><TargetFramework>net{{Environment.Version.Major}}.0</TargetFramework><RootNamespace>Demo</RootNamespace></PropertyGroup>
               <ItemGroup><Reference Include="System.Configuration.ConfigurationManager"><HintPath>{{configurationAssembly}}</HintPath><Private>false</Private></Reference></ItemGroup>
               <ItemGroup><None Update="My Project/Settings.settings"><Generator>SettingsSingleFileGenerator</Generator><LastGenOutput>Settings.Designer.vb</LastGenOutput><CustomToolNamespace>My</CustomToolNamespace></None></ItemGroup>
             </Project>
@@ -814,6 +819,6 @@ public sealed class VisualBasicSettingsGenerationTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("BASALT_SETTINGS", _previousSettings);
-        ScratchFolder.Delete(_root);
+        ScratchFolder.Delete(_fixtureDirectory);
     }
 }

@@ -497,7 +497,7 @@ public sealed class GraphicsPath : MarshalByRefObject, ICloneable, IDisposable
     {
         if (matrix is not null) Transform(matrix);
 
-        PathGeometry.Flatten(_points, _types, flatness);
+        PathGeometry.Flatten(_points, _types, flatness, quantizeVertices: true);
     }
 
     /// <summary>

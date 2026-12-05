@@ -29,27 +29,28 @@ public sealed partial class MainWindowViewModel
         [_languageService.Compatibility, _buildService.Compatibility, _runService.Compatibility];
 
     /// <summary>
-    /// Gives a "dotnet" command the properties the build used: without them a
-    /// Visual Studio Windows desktop project is cleaned as the original
-    /// framework (it fails off Windows, which made Rebuild fail) and
-    /// bin/basalt is left behind.
+    /// Explains in the Output panel when the Windows Forms compatibility layer is unavailable.
     /// </summary>
-    private async Task AddCompatibilityArgumentsAsync(System.Diagnostics.ProcessStartInfo start)
-    {
-        if (StartupProject is null) return;
-        foreach (var argument in await Compatibility.GetArgumentsAsync(StartupProject).ConfigureAwait(true))
-            start.ArgumentList.Add(argument);
-    }
-
-    /// <summary>
-    /// Explains in the Output panel why a Windows Forms project will not build,
-    /// when the Basalt.Forms sources it would be retargeted onto are missing.
-    /// Without it the user meets the SDK's NETSDK1100 with no hint of the cause.
-    /// </summary>
-    private async Task ReportMissingWindowsDesktopSourcesAsync(string path)
+    private async Task ReportWindowsDesktopAvailabilityAsync(string path)
     {
         var retargeting = await Compatibility.GetAsync(path).ConfigureAwait(true);
-        if (retargeting.SourcesMissing) AppendOutput(MissingWindowsDesktopSourcesMessage);
+        ReportWindowsDesktopAvailability(retargeting);
+    }
+
+    private void ReportWindowsDesktopAvailability(WindowsDesktopRetargeting retargeting)
+    {
+        foreach (var project in retargeting.ProjectsDeclaringComReferences)
+            AppendOutput(Localizer.Get(StringKeys.BuildWindowsComReferenceDeclared, project));
+
+        foreach (var project in retargeting.ProjectsDeclaringWpf)
+            AppendOutput(Localizer.Get(StringKeys.BuildWindowsWpfDeclared, project));
+
+        if (retargeting.MissingCompatibilityFile is { } path)
+            AppendOutput(Localizer.Get(StringKeys.BuildWindowsDesktopCompatibilityFileMissing, path));
+        else if (retargeting.MissingPackageArchive is { } archive)
+            AppendOutput(Localizer.Get(StringKeys.BuildWindowsDesktopPackageMissing, archive));
+        else if (retargeting.SourcesMissing)
+            AppendOutput(MissingWindowsDesktopSourcesMessage);
     }
 
     private async Task ReportLegacyWindowsFormsProjectsAsync(string path)
@@ -67,5 +68,6 @@ public sealed partial class MainWindowViewModel
     }
 
     private static string MissingWindowsDesktopSourcesMessage =>
-        Localizer.Get(StringKeys.BuildWindowsDesktopSourcesMissing, BasaltSourceRoot.EnvironmentVariable);
+        Localizer.Get(StringKeys.BuildWindowsDesktopSourcesMissing,
+            BasaltSourceRoot.EnvironmentVariable, BasaltWinFormsPackages.SourceVariable);
 }

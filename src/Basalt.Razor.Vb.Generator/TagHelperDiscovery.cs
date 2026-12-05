@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Basalt.Razor.Vb;
 using Microsoft.CodeAnalysis;
@@ -94,13 +95,14 @@ internal static class TagHelperDiscovery
                 : "*";
 
             var required = new List<string>();
+            var requiredValues = new List<TagHelperAttributeValueRequirement>();
             string? parent = null;
             var withoutEndTag = false;
 
             foreach (var argument in attribute.NamedArguments)
             {
                 if (argument.Key == "Attributes" && argument.Value.Value is string list)
-                    required.AddRange(RequiredAttributes(list));
+                    ReadRequiredAttributes(list, required, requiredValues);
 
                 if (argument.Key == "ParentTag" && argument.Value.Value is string parentTag)
                     parent = parentTag;
@@ -111,7 +113,10 @@ internal static class TagHelperDiscovery
                     withoutEndTag = structure == 2;
             }
 
-            rules.Add(new TagHelperRule(tag, required, parent, withoutEndTag));
+            rules.Add(new TagHelperRule(tag, required, parent, withoutEndTag)
+            {
+                RequiredAttributeValues = requiredValues
+            });
         }
 
         // Without [HtmlTargetElement] a tag helper targets the element its
@@ -128,23 +133,36 @@ internal static class TagHelperDiscovery
         return new TagHelperDescriptor(VisualBasicName(type), assemblyName, rules, Properties(type));
     }
 
-    /// <summary>
-    /// The attribute names a rule requires. "[asp-for]" and "[type=text]"
-    /// are CSS-selector forms; only presence is kept, the value test is not.
-    /// </summary>
-    private static IEnumerable<string> RequiredAttributes(string list)
+    private static readonly Regex AttributeSelectors = new(
+        """\G\s*(?:\[\s*(?<name>[^\s,\[\]=^$]+)\s*(?:(?<operator>\^=|\$=|=)\s*(?:"(?<value>[^"]*)"|'(?<value>[^']*)'|(?<value>[^\s\]'"]+))\s*)?\]|(?<name>[^\s,\[\]]+))\s*(?:,|$)""",
+        RegexOptions.CultureInvariant);
+
+    private static void ReadRequiredAttributes(
+        string list, List<string> names, List<TagHelperAttributeValueRequirement> values)
     {
-        foreach (var raw in list.Split(','))
+        if (string.IsNullOrWhiteSpace(list)) return;
+
+        var parsedLength = 0;
+        foreach (Match match in AttributeSelectors.Matches(list))
         {
-            var name = raw.Trim().TrimStart('[').TrimEnd(']');
-            var equals = name.IndexOfAny(['=', '^', '$']);
+            var name = match.Groups["name"].Value;
+            names.Add(name);
+            parsedLength += match.Length;
 
-            if (equals >= 0) name = name.Substring(0, equals);
-
-            name = name.Trim();
-
-            if (name.Length > 0) yield return name;
+            var comparison = match.Groups["operator"].Value switch
+            {
+                "^=" => TagHelperAttributeValueComparison.Prefix,
+                "$=" => TagHelperAttributeValueComparison.Suffix,
+                "=" => TagHelperAttributeValueComparison.Exact,
+                _ => (TagHelperAttributeValueComparison?)null
+            };
+            if (comparison is { } kind)
+                values.Add(new TagHelperAttributeValueRequirement(name, match.Groups["value"].Value, kind));
         }
+
+        // A malformed selector cannot silently turn into a presence-only rule.
+        if (parsedLength != list.Length)
+            names.Add(list.Substring(parsedLength));
     }
 
     private static List<TagHelperProperty> Properties(INamedTypeSymbol type)
@@ -318,7 +336,9 @@ internal sealed class TagHelperIndex : IEquatable<TagHelperIndex>
 
         _signature = string.Join("\n", descriptors.Select(d =>
             $"{d.AssemblyName}|{d.TypeName}|" +
-            string.Join(";", d.Rules.Select(r => $"{r.TagName}[{string.Join(",", r.RequiredAttributes)}]{r.ParentTag}")) + "|" +
+            string.Join(";", d.Rules.Select(r =>
+                $"{r.TagName}[{string.Join(",", r.RequiredAttributes)}]{r.ParentTag}/{r.WithoutEndTag}/" +
+                string.Join(",", r.RequiredAttributeValues.Select(v => $"{v.Name}:{v.Comparison}:{v.Value.Length}:{v.Value}")))) + "|" +
             string.Join(";", d.Properties.Select(p => $"{p.AttributeName}={p.PropertyName}:{p.Kind}:{p.TypeName}:{p.DictionaryPrefix}"))));
     }
 

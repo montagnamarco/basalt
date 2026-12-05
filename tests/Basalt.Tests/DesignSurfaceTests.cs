@@ -119,6 +119,224 @@ public sealed class DesignSurfaceTests
     }
 
     [AvaloniaFact]
+    public void FailedPreviewDiscardsGeometryUsedByZoomToFit()
+    {
+        var (window, surface, session) = Open();
+        try
+        {
+            session.Document.Root.SetAttributeValue("Width", "200");
+            session.Document.Root.SetAttributeValue("Height", "150");
+            surface.RefreshNow();
+            Dispatcher.UIThread.RunJobs();
+            surface.Zoom = 1.5;
+            surface.ZoomToFit();
+            Assert.NotEqual(1.5, surface.Zoom);
+
+            Button(session).Name = Button(session).Name.Namespace + "UnknownPreviewControl";
+            surface.RefreshNow();
+            Dispatcher.UIThread.RunJobs();
+            Assert.IsType<TextBlock>(surface.Content);
+
+            surface.Zoom = 1.5;
+            surface.ZoomToFit();
+            Assert.Equal(1.5, surface.Zoom);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void SwitchingSessionsDetachesThePreviousPreviewBeforePublishingTheNext()
+    {
+        var (window, surface, originalSession) = Open();
+        try
+        {
+            var oldPreview = Assert.IsAssignableFrom<Control>(surface.Content);
+            var newSession = new DesignerSession(XamlDocument.Parse("""
+                <UserControl xmlns="https://github.com/avaloniaui">
+                  <TextBlock Text="Next document" />
+                </UserControl>
+                """), originalSession.Language);
+            var detachedOldPreview = false;
+            surface.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == ContentControl.ContentProperty && surface.Content is null)
+                    detachedOldPreview = oldPreview.Parent is null;
+            };
+
+            surface.Session = newSession;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(detachedOldPreview);
+            var presentation = Assert.IsType<Panel>(surface.Content);
+            var overlay = Assert.IsType<Panel>(presentation.Children[0]);
+            var preview = Assert.Single(overlay.Children.OfType<UserControl>());
+            Assert.Equal("Next document", Assert.IsType<TextBlock>(preview.Content).Text);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ThePreviewUsesOnlyTheDocumentsDataContext()
+    {
+        var (window, surface, _) = Open("""
+            <Window xmlns="https://github.com/avaloniaui">
+              <StackPanel>
+                <TextBlock Name="WithoutContext" Text="{Binding}" />
+                <TextBlock Name="WithContext" DataContext="Project sample" Text="{Binding}" />
+              </StackPanel>
+            </Window>
+            """);
+
+        try
+        {
+            window.DataContext = "Shell view model";
+            Dispatcher.UIThread.RunJobs();
+
+            var previewText = surface.GetVisualDescendants().OfType<TextBlock>().ToArray();
+            var withoutContext = Assert.Single(previewText, control => control.Name == "WithoutContext");
+            var withContext = Assert.Single(previewText, control => control.Name == "WithContext");
+            Assert.Null(withoutContext.DataContext);
+            Assert.Equal("Project sample", withContext.Text);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void AWindowWithTextContentUsesTheAvaloniaContentPresenter()
+    {
+        var renderer = new XamlPreviewRenderer();
+        var preview = renderer.Render("""
+            <Window xmlns="https://github.com/avaloniaui" Width="220" Height="140">
+                Imported window title
+            </Window>
+            """);
+
+        Assert.True(preview.Succeeded, preview.Error);
+        var presenter = Assert.IsType<Avalonia.Controls.Presenters.ContentPresenter>(preview.Root);
+        presenter.UpdateChild();
+
+        var text = Assert.IsType<TextBlock>(presenter.Child);
+        Assert.Equal("Imported window title", text.Text);
+
+        var presentation = Assert.IsAssignableFrom<Decorator>(preview.CreatePresentation());
+        var size = new Size(220, 140);
+        presentation.Measure(size);
+        presentation.Arrange(new Rect(size));
+
+        Assert.Equal(size, presentation.Bounds.Size);
+        Assert.Equal(size, presenter.Bounds.Size);
+    }
+
+    [AvaloniaFact]
+    public void ThePreviewUsesTheWindowDataTemplateForNonControlContent()
+    {
+        var renderer = new XamlPreviewRenderer();
+        var preview = renderer.Render("""
+            <Window xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Content="Customer">
+                <Window.DataTemplates>
+                    <DataTemplate DataType="x:String">
+                        <TextBlock Text="Customer template applied" />
+                    </DataTemplate>
+                </Window.DataTemplates>
+            </Window>
+            """);
+
+        Assert.True(preview.Succeeded, preview.Error);
+        var presenter = Assert.IsType<Avalonia.Controls.Presenters.ContentPresenter>(preview.Root);
+        presenter.UpdateChild();
+
+        var text = Assert.IsType<TextBlock>(presenter.Child);
+        Assert.Equal("Customer template applied", text.Text);
+    }
+
+    [AvaloniaFact]
+    public void ThePreviewRendersDynamicResourcesDeclaredOnTheWindow()
+    {
+        var renderer = new XamlPreviewRenderer();
+        var preview = renderer.Render("""
+            <Window xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    Width="80" Height="60">
+                <Window.Resources>
+                    <SolidColorBrush x:Key="PreviewAccent" Color="#128B65" />
+                </Window.Resources>
+                <Border Background="{DynamicResource PreviewAccent}" />
+            </Window>
+            """);
+
+        Assert.True(preview.Succeeded, preview.Error);
+        AssertPreviewPixel(Assert.IsType<Border>(preview.Root));
+    }
+
+    [AvaloniaFact]
+    public void ThePreviewAppliesWindowStylesToContent()
+    {
+        var renderer = new XamlPreviewRenderer();
+        var preview = renderer.Render("""
+            <Window xmlns="https://github.com/avaloniaui" Width="80" Height="60">
+                <Window.Styles>
+                    <Style Selector="Border.accent">
+                        <Setter Property="Background" Value="#128B65" />
+                    </Style>
+                </Window.Styles>
+                <Panel>
+                    <Border Classes="accent" />
+                </Panel>
+            </Window>
+            """);
+
+        Assert.True(preview.Succeeded, preview.Error);
+        AssertPreviewPixel(Assert.IsType<Panel>(preview.Root));
+    }
+
+    private static void AssertPreviewPixel(Control root)
+    {
+        var host = new Window { Content = root, Width = 100, Height = 80 };
+        host.Show();
+        try
+        {
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Avalonia.Media.Color.FromRgb(18, 139, 101), Raster.Of(root).At(20, 20));
+        }
+        finally
+        {
+            host.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void TheDesignSurfaceRendersTheWindowBackgroundBehindTransparentContent()
+    {
+        var (window, surface, _) = Open("""
+            <Window xmlns="https://github.com/avaloniaui" Width="140" Height="100" Background="#128B65">
+                <Grid />
+            </Window>
+            """);
+
+        try
+        {
+            var sample = OnForm(30, 30);
+            Assert.Equal(Avalonia.Media.Color.FromRgb(18, 139, 101),
+                Raster.Of(surface).At((int)sample.X, (int)sample.Y));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void AClickSelects()
     {
         var (window, _, session) = Open();
@@ -515,6 +733,21 @@ public sealed class DesignSurfaceTests
 
         // Every control was visited on the way round rather than skipped.
         Assert.True(seen.Distinct().Count() >= 3, "Tab did not reach every control");
+    }
+
+    [AvaloniaFact]
+    public void ControlTabDoesNotChangeTheDesignerSelection()
+    {
+        var (window, _, session) = Open(TwoControls);
+        window.MouseDown(OnForm(60, 42), MouseButton.Left);
+        window.MouseUp(OnForm(60, 42), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        var selected = Assert.IsType<System.Xml.Linq.XElement>(session.Selection);
+
+        window.KeyPress(Key.Tab, RawInputModifiers.Control, PhysicalKey.Tab, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(selected, session.Selection);
     }
 
     [AvaloniaFact]

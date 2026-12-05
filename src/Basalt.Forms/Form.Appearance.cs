@@ -28,7 +28,7 @@ public partial class Form
     [Localizable(true)]
     public Icon? Icon
     {
-        get => _icon;
+        get => _icon ?? SystemIcons.Application;
         set
         {
             if (Equals(value, _icon)) return;

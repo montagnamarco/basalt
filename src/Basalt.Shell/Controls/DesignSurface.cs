@@ -128,6 +128,7 @@ public sealed class DesignSurface : ContentControl
         // focus is a surface where the keyboard does nothing, and the user is
         // left clicking and dragging for a one-pixel adjustment.
         Focusable = true;
+        DesignerSurfaceAccessibility.Initialize(this, StringKeys.DesignerAvaloniaSurface);
 
         // Handled during the tunnel, before the preview sees it: the controls
         // being designed are live, so a Button in the preview swallows the
@@ -141,7 +142,7 @@ public sealed class DesignSurface : ContentControl
         // Tab as well: the framework moves focus on it before a bubbling
         // handler is reached, so the surface never saw it and only Shift+Tab
         // worked — which reads as half a feature rather than a routing quirk.
-        AddHandler(KeyDownEvent, TunnelKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, TunnelKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         // Controls dragged from the toolbox land here.
         DragDrop.SetAllowDrop(this, true);
@@ -166,6 +167,7 @@ public sealed class DesignSurface : ContentControl
     /// file and put the caret in it.
     /// </remarks>
     public event EventHandler? HandlerRequested;
+    internal event EventHandler? PropertiesRequested;
 
     /// <summary>What the designer's context menu can ask for.</summary>
     public enum DesignerMenuCommand
@@ -518,7 +520,13 @@ public sealed class DesignSurface : ContentControl
 
     private void TunnelKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Tab) OnKeyDown(e);
+        if (e.Key != Key.Tab) return;
+
+        if (PropertiesRequested is { } showProperties)
+            DesignerSurfaceAccessibility.RequestPropertiesIfTabCannotLeave(this, e,
+                () => showProperties(this, EventArgs.Empty));
+
+        if (!e.Handled) OnKeyDown(e);
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)
@@ -589,11 +597,36 @@ public sealed class DesignSurface : ContentControl
 
         if (change.Property == SessionProperty)
         {
-            if (_session is not null) _session.DocumentModified -= OnDocumentModified;
+            _pendingRefresh?.Stop();
+            ClearPreview();
+
+            if (_session is not null)
+            {
+                _session.DocumentModified -= OnDocumentModified;
+                _session.PreviewContextChanged -= OnPreviewContextChanged;
+                _session.SelectionChanged -= OnAutomationSelectionChanged;
+            }
             _session = change.GetNewValue<DesignerSession?>();
-            if (_session is not null) _session.DocumentModified += OnDocumentModified;
+            if (_session is not null)
+            {
+                _session.DocumentModified += OnDocumentModified;
+                _session.PreviewContextChanged += OnPreviewContextChanged;
+                _session.SelectionChanged += OnAutomationSelectionChanged;
+            }
+            UpdateAutomationSelection();
             Refresh();
         }
+    }
+
+    private void OnPreviewContextChanged(object? sender, EventArgs e) => Refresh();
+
+    private void OnAutomationSelectionChanged(object? sender, EventArgs e) => UpdateAutomationSelection();
+
+    private void UpdateAutomationSelection()
+    {
+        var element = _session?.Selection;
+        var name = element is null ? null : XamlDocument.GetName(element) ?? element.Name.LocalName;
+        DesignerSurfaceAccessibility.UpdateSelection(this, _session?.SelectedElements.Count ?? 0, name);
     }
 
     /// <summary>
@@ -612,6 +645,8 @@ public sealed class DesignSurface : ContentControl
     /// </remarks>
     private void OnDocumentModified(object? sender, EventArgs e)
     {
+        UpdateAutomationSelection();
+        _previewRefresh?.Cancel();
         DrawSelectionAdorner();
 
         _pendingRefresh?.Stop();
@@ -677,21 +712,51 @@ public sealed class DesignSurface : ContentControl
     }
 
     /// <summary>Rebuilds the preview from the current document.</summary>
-    public void Refresh()
+    public async void Refresh()
     {
-        _controlToElement.Clear();
-        _adorners.Children.Clear();
+        _previewRefresh?.Cancel();
 
-        if (_session is null)
+        if (_session is not { } session)
         {
-            Content = null;
+            ClearPreview();
             return;
         }
 
-        var result = _session.Render();
+        using var refresh = new CancellationTokenSource();
+        _previewRefresh = refresh;
+        try
+        {
+            var result = await session.RenderAsync(refresh.Token);
+            if (!refresh.IsCancellationRequested)
+                ApplyPreview(result, session);
+        }
+        catch (OperationCanceledException) when (refresh.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_previewRefresh, refresh))
+                _previewRefresh = null;
+        }
+    }
 
+    private CancellationTokenSource? _previewRefresh;
+
+    private void ClearPreview()
+    {
+        _controlToElement.Clear();
+        _adorners.Children.Clear();
+        _preview = null;
+        _ground = null;
+        _scaled = null;
+        Content = null;
+    }
+
+    private void ApplyPreview(PreviewResult result, DesignerSession session)
+    {
         if (!result.Succeeded)
         {
+            ClearPreview();
             // Never an empty message: a failure with nothing to say leaves a
             // blank surface, which reads as the designer being broken rather
             // than as this file not being renderable.
@@ -707,14 +772,20 @@ public sealed class DesignSurface : ContentControl
             return;
         }
 
-        var rootElement = XamlDocument.ControlChildren(_session.Document.Root).FirstOrDefault()
-                          ?? _session.Document.Root;
+        _controlToElement.Clear();
+        _adorners.Children.Clear();
+
+        var rootElement = XamlDocument.ControlChildren(session.Document.Root).FirstOrDefault()
+                          ?? session.Document.Root;
         MapControls(result.Root!, rootElement);
 
         // The preview and the adorners share one panel, so the zoom scales
         // both together and a handle stays on the corner it belongs to. A
         // transform on the preview alone would drift them apart.
-        var overlay = new Panel();
+        // A preview with no document context must not bind to the IDE's view model.
+        var overlay = new Panel { DataContext = null };
+        // The surface handles design selection; the live preview must not take tab focus.
+        KeyboardNavigation.SetTabNavigation(overlay, KeyboardNavigationMode.None);
 
         // The form's own ground, behind whatever it holds and only as big as
         // the window is: stretched to the panel it would cover everything and
@@ -723,10 +794,10 @@ public sealed class DesignSurface : ContentControl
 
         var formGround = new Border
         {
-            Background = this.TryFindResource("DesignerFormBrush", out var ground)
+            Background = result.WindowBackground ?? (this.TryFindResource("DesignerFormBrush", out var ground)
                       && ground is IBrush paper
                 ? paper
-                : Brushes.White,
+                : Brushes.White),
             BorderBrush = this.TryFindResource("PanelBorderBrush", out var edge)
                        && edge is IBrush line
                 ? line
@@ -746,11 +817,12 @@ public sealed class DesignSurface : ContentControl
 
         _ground = formGround;
 
-        overlay.Children.Add(result.Root!);
+        var preview = result.CreatePresentation()!;
+        overlay.Children.Add(preview);
 
         // Held by name rather than found by position: the ground panel goes
         // in before it, so "the first child" is no longer the preview.
-        _preview = result.Root;
+        _preview = preview;
 
         // A form with nothing on it is a blank rectangle, which says neither
         // "empty" nor "broken" nor what to do about it. The hint goes under
@@ -1145,6 +1217,13 @@ public sealed class DesignSurface : ContentControl
             }
         }
 
+        if (e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None && PropertiesRequested is { } showProperties)
+        {
+            showProperties(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
+
         // Escape with nothing being dragged goes up to the container, which
         // is the only way to reach one that its own children cover.
         if (e.Key == Key.Escape && _session.Selection?.Parent is { } above)
@@ -1158,9 +1237,9 @@ public sealed class DesignSurface : ContentControl
 
         // Tab walks the controls in document order, which is the order they
         // are written and the order a reader of the XAML expects.
-        if (e.Key == Key.Tab)
+        if (e.Key == Key.Tab && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
         {
-            StepSelection(forwards: !e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            StepSelection(forwards: e.KeyModifiers == KeyModifiers.None);
             e.Handled = true;
             return;
         }
@@ -1322,8 +1401,9 @@ public sealed class DesignSurface : ContentControl
         {
             if (_session?.Document.Root is not { } root) return null;
 
-            var width = Number(root, "Width");
-            var height = Number(root, "Height");
+            XNamespace designNamespace = "http://schemas.microsoft.com/expression/blend/2008";
+            var width = Number(root, designNamespace + "DesignWidth") ?? Number(root, "Width");
+            var height = Number(root, designNamespace + "DesignHeight") ?? Number(root, "Height");
 
             return width is null || height is null ? null : (width.Value, height.Value);
         }
@@ -1332,7 +1412,7 @@ public sealed class DesignSurface : ContentControl
     /// <summary>Raised when the designed size changes, for whoever shows it.</summary>
     public event EventHandler<(double Width, double Height)?>? DesignedSizeChanged;
 
-    private static double? Number(XElement element, string name) =>
+    private static double? Number(XElement element, XName name) =>
         double.TryParse(
             element.Attribute(name)?.Value,
             System.Globalization.NumberStyles.Float,

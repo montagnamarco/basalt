@@ -50,6 +50,10 @@ public sealed class EditorSmartTagTests : IDisposable
         var path = Path.Combine(_directory, "Probe.vb");
         await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
         await File.WriteAllTextAsync(path, source);
+        var build = new MsBuildBuildService();
+        var restore = await build.RestoreAsync(project);
+        Assert.True(restore.Succeeded);
+
         using var vm = new MainWindowViewModel();
         await vm.OpenSolutionAsync(project);
         var document = new EditorDocumentViewModel(path, source)
@@ -259,6 +263,10 @@ public sealed class EditorSmartTagTests : IDisposable
         await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
         await File.WriteAllTextAsync(first, source);
         await File.WriteAllTextAsync(second, "Public Class Other\nEnd Class");
+        var build = new MsBuildBuildService();
+        var restore = await build.RestoreAsync(project);
+        Assert.True(restore.Succeeded);
+
         using var service = new RoslynLanguageService();
         await service.OpenSolutionAsync(project);
         var actions = await service.GetQuickActionsAsync(first, source,

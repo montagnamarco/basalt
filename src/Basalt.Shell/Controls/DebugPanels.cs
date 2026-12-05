@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Basalt.Core.Localization;
 using Basalt.Core.Services;
+using Basalt.Workspace.Debugging;
 
 namespace Basalt.Shell.Controls;
 
@@ -18,7 +19,11 @@ public sealed class CallStackPanel : UserControl
 {
     private readonly ListBox _list;
     private readonly EmptyState _empty;
+    private readonly ComboBox _threads = new();
+    private readonly DockPanel _stack = new();
+    private bool _updatingThreads;
     private IReadOnlyList<StackFrame> _frames = [];
+    private bool _updatingFrames;
 
     public CallStackPanel()
     {
@@ -36,15 +41,49 @@ public sealed class CallStackPanel : UserControl
 
         _list.SelectionChanged += (_, _) =>
         {
-            if (_list.SelectedIndex >= 0 && _list.SelectedIndex < _frames.Count)
+            if (!_updatingFrames && _list.SelectedIndex >= 0 && _list.SelectedIndex < _frames.Count)
                 FrameSelected?.Invoke(this, _list.SelectedIndex);
         };
 
+        _threads.IsVisible = false;
+        _threads.ItemTemplate = new FuncDataTemplate<NetCoreDebugService.StoppedThread>((thread, _) =>
+            new TextBlock { Text = thread is null ? "" : $"{thread.Name} ({thread.Id})" });
+        Avalonia.Automation.AutomationProperties.SetName(_threads, Localizer.Get(StringKeys.CallStackThread));
+        _threads.SelectionChanged += (_, _) =>
+        {
+            if (!_updatingThreads && _threads.SelectedItem is NetCoreDebugService.StoppedThread thread)
+                ThreadSelected?.Invoke(this, thread.Id);
+        };
+        DockPanel.SetDock(_threads, Avalonia.Controls.Dock.Top);
+        _stack.Children.Add(_threads);
+        _stack.Children.Add(_list);
         Content = _empty;
     }
 
     /// <summary>Raised when the user looks at a different frame.</summary>
     public event EventHandler<int>? FrameSelected;
+
+    public event EventHandler<int>? ThreadSelected;
+
+    internal bool CanSelectThread
+    {
+        set => _threads.IsEnabled = value;
+    }
+
+    public void ShowThreads(IReadOnlyList<NetCoreDebugService.StoppedThread> threads, int? selectedThread)
+    {
+        _updatingThreads = true;
+        try
+        {
+            _threads.ItemsSource = threads;
+            _threads.SelectedItem = threads.FirstOrDefault(thread => thread.Id == selectedThread);
+            _threads.IsVisible = threads.Count > 1;
+        }
+        finally
+        {
+            _updatingThreads = false;
+        }
+    }
 
     internal IReadOnlyList<StackFrame> Frames => _frames;
 
@@ -67,7 +106,21 @@ public sealed class CallStackPanel : UserControl
     public void Show(IReadOnlyList<StackFrame> frames, int selected = 0)
     {
         _frames = frames;
+        // Replacing ItemsSource can change selection before the new stop's
+        // requested frame is selected. Neither change comes from the user.
+        _updatingFrames = true;
+        try
+        {
+            ShowFrames(frames, selected);
+        }
+        finally
+        {
+            _updatingFrames = false;
+        }
+    }
 
+    private void ShowFrames(IReadOnlyList<StackFrame> frames, int selected)
+    {
         if (frames.Count == 0)
         {
             _list.SelectedIndex = -1;
@@ -77,14 +130,16 @@ public sealed class CallStackPanel : UserControl
         }
 
         _list.ItemsSource = frames;
-        Content = _list;
+        Content = _stack;
 
-        // Stopping somewhere puts the user in the innermost frame, which is
-        // where they were looking when execution paused.
         _list.SelectedIndex = selected >= 0 && selected < frames.Count ? selected : 0;
     }
 
-    public void Clear() => Show([]);
+    public void Clear()
+    {
+        ShowThreads([], null);
+        Show([]);
+    }
 
     internal void SelectForTests(int index) => _list.SelectedIndex = index;
 }

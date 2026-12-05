@@ -38,6 +38,25 @@ public class ImageTests
     }
 
     [Fact]
+    public void A_failed_png_write_propagates_the_original_stream_error()
+    {
+        using var bitmap = new Bitmap(4, 4);
+        using var stream = new WriteFailureStream();
+
+        Assert.Same(stream.Failure, Assert.Throws<IOException>(() => bitmap.Save(stream, ImageFormat.Png)));
+        Assert.True(stream.CanWrite);
+    }
+
+    private sealed class WriteFailureStream : MemoryStream
+    {
+        internal IOException Failure { get; } = new("The destination stopped accepting bytes.");
+
+        public override void Write(byte[] buffer, int offset, int count) => throw Failure;
+
+        public override void Write(ReadOnlySpan<byte> buffer) => throw Failure;
+    }
+
+    [Fact]
     public void A_decoded_jpeg_reports_the_format_it_was_decoded_from()
     {
         using var original = new Bitmap(3, 3);

@@ -69,10 +69,11 @@ dotnet test tests/Basalt.Forms.Tests --filter "FullyQualifiedName~BehaviourGolde
 ## CI conformance gate
 
 `.github/workflows/conformance.yml` records both Forms and Drawing references
-on a Windows runner for each run, then downloads that run's artifacts for
-comparison on Windows, macOS and Linux. It requires a 96 DPI Forms recording
+on a Windows runner for .NET 10 and .NET 11, then compares each recording
+with the matching target on Windows, macOS and Linux. It requires a 96 DPI Forms recording
 and sets both oracle requirement variables, so missing references fail the
-comparison. The artifact `windows-conformance-oracles` retains the recordings,
+comparison. The artifacts `windows-conformance-oracles-net10.0` and
+`windows-conformance-oracles-net11.0` retain the recordings,
 recorder environment metadata, commit and runner image identifiers, installed
 Windows font registry, Windows theme settings and `dotnet --info` for 30 days.
 The recorder's environment file records its classic rendering theme; the
@@ -83,7 +84,7 @@ For a local comparison without copying files into the repository, set
 and a capitalized `Visual` directory containing the manifest and PNGs. The
 recorder writes `visual` in lowercase; preserve the capital `V` when copying to
 a case-sensitive filesystem. Set `BASALT_FORMS_DIFF_DIRECTORY` to retain the
-visual summaries and images. The CI artifacts `conformance-results-<os>` retain
+visual summaries and images. The CI artifacts `conformance-results-<os>-<framework>` retain
 these and test results, including on failure. A passing gate covers the
 existing scenarios and their specified text exclusions; it does not establish
 full WinForms parity. Runner changes can alter the baseline, so compare the

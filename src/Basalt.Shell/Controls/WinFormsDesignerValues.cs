@@ -89,6 +89,9 @@ internal static class WinFormsDesignerValues
             {
                 var ownerType = owner.Equals("System.Drawing.SystemColors", StringComparison.OrdinalIgnoreCase)
                     ? typeof(SystemColors) : typeof(Color);
+                if (ownerType == typeof(Color) && name.Equals(nameof(Color.Empty), StringComparison.OrdinalIgnoreCase))
+                    return Color.Empty;
+
                 var property = ownerType.GetProperties().FirstOrDefault(candidate =>
                     candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && candidate.PropertyType == typeof(Color));
                 if (property is not null) return property.GetValue(null);
@@ -172,9 +175,18 @@ internal static class WinFormsDesignerValues
     private static Color ColorInvocation(InvocationExpressionSyntax invocation)
     {
         if (invocation.Expression is not MemberAccessExpressionSyntax member ||
-            !Normalize(member.Expression.ToString()).Equals("System.Drawing.Color", StringComparison.OrdinalIgnoreCase) ||
-            !member.Name.Identifier.ValueText.Equals("FromArgb", StringComparison.OrdinalIgnoreCase)) throw Unsupported();
+            !Normalize(member.Expression.ToString()).Equals("System.Drawing.Color", StringComparison.OrdinalIgnoreCase))
+            throw Unsupported();
+
         var args = Arguments(invocation.ArgumentList);
+        var method = member.Name.Identifier.ValueText;
+        if (method.Equals("FromName", StringComparison.OrdinalIgnoreCase)
+            && args.Length == 1 && Evaluate(args[0], typeof(string)) is string name)
+            return Color.FromName(name);
+
+        if (!method.Equals("FromArgb", StringComparison.OrdinalIgnoreCase))
+            throw Unsupported();
+
         int Integer(int index) => (int)Evaluate(args[index], typeof(int))!;
         return args.Length switch
         {
@@ -207,7 +219,9 @@ internal static class WinFormsDesignerValues
         Font font => $"New System.Drawing.Font({Quote(font.OriginalFontName ?? font.Name)}, {Float(font.Size)}, {Serialize(font.Style)}, {Serialize(font.Unit)}, CType({font.GdiCharSet}, Byte), {Serialize(font.GdiVerticalFont)})",
         Enum enumeration => SerializeEnum(enumeration),
         Color color when color.IsSystemColor => $"System.Drawing.SystemColors.{color.Name}",
-        Color color when color.IsNamedColor => $"System.Drawing.Color.{color.Name}",
+        Color color when color.IsEmpty => "System.Drawing.Color.Empty",
+        Color color when color.IsKnownColor => $"System.Drawing.Color.{color.Name}",
+        Color color when color.IsNamedColor => $"System.Drawing.Color.FromName({Quote(color.Name)})",
         Color color => $"System.Drawing.Color.FromArgb({color.A}, {color.R}, {color.G}, {color.B})",
         float number when float.IsFinite(number) => Float(number),
         double number when double.IsFinite(number) => number.ToString("R", CultureInfo.InvariantCulture) + "R",

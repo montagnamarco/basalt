@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Xml.Linq;
+using Basalt.Designer;
 using Basalt.Workspace;
 using Basalt.Workspace.Projects;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -79,6 +81,8 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
     public void Refresh()
     {
         if (LoadedPath is not { Length: > 0 } path) return;
+        // A checkout or atomic replacement can temporarily remove the file backing the current tree.
+        if (!File.Exists(path)) return;
 
         var expanded = EnumerateNodes().Where(node => node.IsExpanded)
             .Select(node => node.Path).ToHashSet(StringComparer.Ordinal);
@@ -129,7 +133,7 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
         if (directory is null) return ProjectItemEditor.Membership.Included;
 
         if (!_projectOfDirectory.TryGetValue(directory, out var project))
-            _projectOfDirectory[directory] = project = ExplorerFileOperations.ProjectContaining(filePath);
+            _projectOfDirectory[directory] = project = FindProjectForFile(filePath);
         if (project is null) return ProjectItemEditor.Membership.Included;
 
         if (!_projectTexts.TryGetValue(project, out var text))
@@ -144,12 +148,15 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
             : ProjectItemEditor.MembershipOf(project, text, filePath);
     }
 
+    // Display and file commands must agree on which project owns the file.
+    internal string? FindProjectForFile(string filePath) =>
+        ExplorerFileOperations.ProjectContaining(filePath, _solutionProjectSet);
+
+    internal IReadOnlyList<string>? SolutionProjectPaths => _solutionProjects;
+
     public void Load(string solutionOrProjectPath)
     {
         LoadedPath = solutionOrProjectPath;
-
-        SelectedNode = null;
-        Roots.Clear();
 
         // Read again from the disk on every load, so a project edited since
         // the last one, by Exclude or by another editor, is seen as it is now.
@@ -183,6 +190,9 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
             foreach (var project in root.Children.Where(child => child.Kind == NodeKind.Project))
                 project.IsExpanded = true;
 
+        // Keep the visible tree until the replacement has been read from disk.
+        SelectedNode = null;
+        Roots.Clear();
         Roots.Add(root);
         Loaded?.Invoke(this, EventArgs.Empty);
     }
@@ -290,6 +300,86 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
             if (SelectPath(child, path, ancestors)) return true;
         ancestors.RemoveAt(ancestors.Count - 1);
         return false;
+    }
+
+    internal IReadOnlyDictionary<string, string> GetLinkedXamlSources(string projectPath, bool includeMissing = false)
+    {
+        var sources = new Dictionary<string, string>(PathIdentity.Comparer);
+        foreach (var node in EnumerateNodes())
+        {
+            if (node.LinkedProjectFilePath is { } linkedPath
+                && AvaloniaPreviewMarkup.IsMarkupPath(linkedPath)
+                && PathIdentity.Comparer.Equals(node.OwningProjectPath, projectPath))
+                sources.TryAdd(linkedPath, node.Path);
+        }
+
+        if (includeMissing && ReadDeclaredXamlLinks(projectPath) is { } declared)
+        {
+            // A declared resource can appear on disk after the designer opens.
+            foreach (var (linkedPath, sourcePath) in declared)
+                sources.TryAdd(linkedPath, sourcePath);
+        }
+
+        return sources;
+    }
+
+    internal static IReadOnlyDictionary<string, string>? ReadDeclaredXamlLinks(string projectPath)
+    {
+        var directory = Path.GetDirectoryName(projectPath);
+        var document = ReadLinkedProject(projectPath);
+        if (directory is null || document is null) return null;
+
+        var sources = new Dictionary<string, string>(PathIdentity.Comparer);
+        foreach (var (segments, sourcePath) in ReadLinkedFiles(document, directory))
+        {
+            var linkedPath = Path.Combine(directory, Path.Combine(segments));
+            if (AvaloniaPreviewMarkup.IsMarkupPath(linkedPath) && !File.Exists(linkedPath))
+                sources.TryAdd(linkedPath, sourcePath);
+        }
+
+        return sources;
+    }
+
+    internal string? ResolveLinkedProject(string sourcePath, string savedProjectPath, bool inDesigner)
+    {
+        string? linkedProject = null;
+        var multipleProjects = false;
+        foreach (var node in EnumerateNodes())
+        {
+            var linkedPath = inDesigner ? node.DesignerPath ?? node.Path : node.Path;
+            if (!node.IsLinked || node.OwningProjectPath is not { } projectPath
+                || (!inDesigner && node.Kind != NodeKind.SourceFile)
+                || !PathIdentity.Comparer.Equals(linkedPath, sourcePath))
+                continue;
+
+            if (PathIdentity.Comparer.Equals(projectPath, savedProjectPath)) return projectPath;
+            if (linkedProject is not null && !PathIdentity.Comparer.Equals(projectPath, linkedProject))
+                multipleProjects = true;
+            linkedProject = projectPath;
+        }
+
+        if (multipleProjects) return null;
+        if (linkedProject is not null) return linkedProject;
+        return inDesigner && LoadedPath is null && File.Exists(savedProjectPath) ? savedProjectPath : null;
+    }
+
+    internal string? ResolveLinkedXamlPath(string projectPath, string sourcePath, string? savedLinkedPath)
+    {
+        var sources = GetLinkedXamlSources(projectPath);
+        if (savedLinkedPath is not null && sources.TryGetValue(savedLinkedPath, out var savedSource)
+            && PathIdentity.Comparer.Equals(sourcePath, savedSource))
+            return savedLinkedPath;
+
+        // Old sessions and renamed links can recover an unambiguous virtual path from the current project.
+        string? linkedPath = null;
+        foreach (var (candidatePath, candidateSource) in sources)
+        {
+            if (!PathIdentity.Comparer.Equals(sourcePath, candidateSource)) continue;
+            if (linkedPath is not null) return null;
+            linkedPath = candidatePath;
+        }
+
+        return linkedPath;
     }
 
     private IEnumerable<SolutionTreeNode> EnumerateNodes()
@@ -414,6 +504,116 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
 
             parent.Children.Add(node);
         }
+
+        if (parent.Kind == NodeKind.Project && rootFile is not null)
+            AddLinkedFiles(parent, rootFile, directory);
+    }
+
+    private void AddLinkedFiles(SolutionTreeNode project, string projectFile, string directory)
+    {
+        var linkedFolders = new HashSet<SolutionTreeNode>();
+        if (ReadLinkedProject(projectFile) is not { } document) return;
+
+        foreach (var (segments, sourcePath) in ReadLinkedFiles(document, directory))
+        {
+            if (File.Exists(sourcePath))
+                linkedFolders.Add(AddLinkedNode(project, directory, segments, sourcePath));
+        }
+
+        foreach (var folder in linkedFolders)
+            NestLinkedFormCompanions(folder);
+    }
+
+    private static XDocument? ReadLinkedProject(string projectFile)
+    {
+        try { return XDocument.Load(projectFile); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    private static IEnumerable<(string[] Segments, string SourcePath)> ReadLinkedFiles(XDocument document, string directory)
+    {
+        var groups = document.Root?.Elements().Where(element => element.Name.LocalName == "ItemGroup") ?? [];
+        foreach (var entry in groups.SelectMany(group => group.Elements()))
+        {
+            var include = (string?)entry.Attribute("Include");
+            var link = (string?)entry.Attribute("Link")
+                ?? entry.Elements().FirstOrDefault(element => element.Name.LocalName == "Link")?.Value;
+            if (string.IsNullOrWhiteSpace(include) || string.IsNullOrWhiteSpace(link)
+                || entry.AncestorsAndSelf().Any(element => element.Attribute("Condition") is not null)
+                || include.IndexOfAny(['*', '?', '$', '@', '%', ';']) >= 0
+                || link.IndexOfAny(['*', '?', '$', '@', '%', ';']) >= 0)
+                continue;
+
+            var relativeLink = link.Replace('\\', '/');
+            var segments = relativeLink.Split('/');
+            if (Path.IsPathRooted(relativeLink) || segments.Any(segment => segment is "" or "." or "..")) continue;
+
+            string sourcePath;
+            try { sourcePath = Path.GetFullPath(include.Replace('\\', '/'), directory); }
+            catch (Exception exception) when (exception is ArgumentException or IOException or NotSupportedException)
+            {
+                continue;
+            }
+            yield return (segments, sourcePath);
+        }
+    }
+
+    private SolutionTreeNode AddLinkedNode(SolutionTreeNode project, string directory, string[] segments, string sourcePath)
+    {
+        var parent = project;
+        foreach (var name in segments[..^1])
+        {
+            directory = Path.Combine(directory, name);
+            var folder = parent.Children.FirstOrDefault(node => node.Kind == NodeKind.Folder
+                && string.Equals(node.Name, name, PathCase));
+            if (folder is null)
+            {
+                folder = new SolutionTreeNode(name, directory, NodeKind.Folder) { IsLinked = true };
+                parent.Children.Add(folder);
+            }
+            parent = folder;
+        }
+
+        var fileName = segments[^1];
+        if (!parent.Children.Any(node => string.Equals(node.Name, fileName, PathCase)))
+            parent.Children.Add(new SolutionTreeNode(fileName, sourcePath, Classify(sourcePath))
+            {
+                IsLinked = true,
+                OwningProjectPath = project.Path,
+                LinkedProjectFilePath = Path.Combine(directory, fileName)
+            });
+
+        return parent;
+    }
+
+    private static void NestLinkedFormCompanions(SolutionTreeNode folder)
+    {
+        var linkedFiles = folder.Children.Where(node => node.IsLinked && node.IsOpenable).ToArray();
+        foreach (var form in linkedFiles)
+        {
+            if (!form.Name.EndsWith(".vb", StringComparison.OrdinalIgnoreCase)
+                || form.Name.EndsWith(".Designer.vb", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var stem = form.Name[..^3];
+            var designer = linkedFiles.FirstOrDefault(node =>
+                string.Equals(node.Name, stem + ".Designer.vb", StringComparison.OrdinalIgnoreCase));
+            if (designer is not null)
+            {
+                form.DesignerPath = designer.Path;
+                folder.Children.Remove(designer);
+                form.Children.Add(designer);
+            }
+
+            foreach (var resource in linkedFiles.Where(node => IsResourceCompanion(node.Name, stem)))
+            {
+                folder.Children.Remove(resource);
+                form.Children.Add(resource);
+            }
+        }
     }
 
     /// <summary>
@@ -454,10 +654,11 @@ public sealed partial class SolutionExplorerViewModel : ObservableObject
             .ThenBy(file => file.Length)
             .ThenBy(file => file, StringComparer.OrdinalIgnoreCase);
 
-    private static bool IsResourceCompanion(string path, string formStem)
+    internal static bool IsResourceCompanion(string path, string formStem)
     {
-        if (!path.EndsWith(".resx", StringComparison.OrdinalIgnoreCase)
-            || !path.StartsWith(formStem, StringComparison.OrdinalIgnoreCase))
+        if (path.Length < formStem.Length + ".resx".Length
+            || !path.EndsWith(".resx", StringComparison.OrdinalIgnoreCase)
+            || !path.StartsWith(formStem, PathCase))
             return false;
 
         var suffix = path[formStem.Length..^".resx".Length];

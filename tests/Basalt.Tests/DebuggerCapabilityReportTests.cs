@@ -48,7 +48,7 @@ public sealed class DebuggerCapabilityReportTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task EnumeratesThreadsAndMutatesAnOrdinaryLocal()
+    public async Task ReadsBothThreadStacksAndMutatesAnOrdinaryLocal()
     {
         await RunAsync(verifyCapabilities: true);
     }
@@ -63,7 +63,8 @@ public sealed class DebuggerCapabilityReportTests(ITestOutputHelper output)
 
         try
         {
-            var (source, assembly) = await DebuggerCapabilityProbeTests.BuildTargetAsync(root, Program);
+            var framework = $"net{Environment.Version.Major}.0";
+            var (source, assembly) = await DebuggerCapabilityProbeTests.BuildTargetAsync(root, Program, framework);
             using var client = new DapClient(adapterPath!);
             using var service = new NetCoreDebugService(() => client);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -85,7 +86,11 @@ public sealed class DebuggerCapabilityReportTests(ITestOutputHelper output)
             if (!verifyCapabilities)
                 await ReportExpressionsAsync(service, timeout.Token);
 
-            await ReportAdapterRequestsAsync(client, threadId, verifyCapabilities, timeout.Token);
+            await ReportAdapterRequestsAsync(client, service, source, threadId, verifyCapabilities, timeout.Token);
+
+            var context = Assert.IsType<DebugStopContext>(frame.StopContext);
+            await service.ContinueAsync(timeout.Token);
+            Assert.Empty(await service.GetStoppedThreadsAsync(context, timeout.Token));
         }
         finally
         {
@@ -124,7 +129,8 @@ public sealed class DebuggerCapabilityReportTests(ITestOutputHelper output)
     }
 
     private async Task ReportAdapterRequestsAsync(
-        DapClient client, int threadId, bool verifyCapabilities, CancellationToken cancellationToken)
+        DapClient client, NetCoreDebugService service, string source, int threadId, bool verifyCapabilities,
+        CancellationToken cancellationToken)
     {
         var threads = await client.SendAsync("threads", new JsonObject(), cancellationToken);
         output.WriteLine("threads: " + threads.ToJsonString());
@@ -133,7 +139,24 @@ public sealed class DebuggerCapabilityReportTests(ITestOutputHelper output)
         Assert.NotNull(threadList);
         Assert.True(threadList.Count >= 2, "The running worker and stopped main thread were not both listed.");
         Assert.Contains(threadList.OfType<JsonObject>(), thread => thread["id"]?.GetValue<int>() == threadId);
-        Assert.Contains(threadList.OfType<JsonObject>(), thread => thread["name"]?.GetValue<string>() == "BasaltProbeWorker");
+        var worker = Assert.Single(threadList.OfType<JsonObject>(),
+            thread => thread["name"]?.GetValue<string>() == "BasaltProbeWorker");
+        var workerId = worker["id"]!.GetValue<int>();
+        Assert.NotEqual(threadId, workerId);
+
+        var context = Assert.IsType<DebugStopContext>(service.CurrentStopContext);
+        var availableThreads = await service.GetStoppedThreadsAsync(context, cancellationToken);
+        Assert.Contains(availableThreads, thread => thread.Id == threadId);
+        Assert.Contains(availableThreads, thread => thread.Id == workerId && thread.Name == "BasaltProbeWorker");
+
+        var workerFrames = await service.GetThreadCallStackAsync(workerId, cancellationToken);
+        Assert.Contains(workerFrames, frame =>
+            frame.FilePath is { } path
+            && Basalt.Workspace.PathIdentity.Same(source, path)
+            && frame.Line == 12);
+
+        var activeFrames = await service.GetCallStackAsync(cancellationToken);
+        Assert.Equal(16, activeFrames[0].Line);
 
         var stack = await client.SendAsync("stackTrace", new JsonObject { ["threadId"] = threadId }, cancellationToken);
         var frameId = stack["body"]?["stackFrames"]?[0]?["id"]?.GetValue<int>();

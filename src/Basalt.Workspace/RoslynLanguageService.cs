@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.VisualBasic;
@@ -33,18 +34,19 @@ namespace Basalt.Workspace;
 public sealed partial class RoslynLanguageService : ILanguageService, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private MSBuildWorkspace? _workspace;
+    private Microsoft.CodeAnalysis.Workspace? _workspace;
     private readonly MetadataSourceNavigation _metadataSource = new();
 
     /// <summary>Whether a path belongs to this session's generated metadata declarations.</summary>
     public bool IsMetadataSource(string path) => _metadataSource.Contains(path);
 
     /// <summary>The path and configuration captured together so reload cannot mix two evaluations.</summary>
-    private sealed record OpenedProjectContext(string Path, string Configuration);
+    private sealed record OpenedProjectContext(string Path, string Configuration, string? Platform);
     private OpenedProjectContext? _openedProject;
 
     /// <summary>The build configuration used by the current project evaluation.</summary>
     public string CurrentConfiguration => Volatile.Read(ref _openedProject)?.Configuration ?? "Debug";
+    public string? CurrentPlatform => Volatile.Read(ref _openedProject)?.Platform;
 
     /// <summary>
     /// Opening a solution here makes it the solution of the session, in the
@@ -72,6 +74,8 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 
     /// <summary>Warnings reported by MSBuild while loading the solution.</summary>
     public IReadOnlyList<string> LoadWarnings { get; private set; } = [];
+    public const string MissingReferencesDiagnosticId = "BASALT1002";
+    public IReadOnlyList<IdeDiagnostic> ReferenceWarnings { get; private set; } = [];
 
     public event EventHandler? SolutionChanged;
 
@@ -87,14 +91,17 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         => OpenSolutionAsync(solutionOrProjectPath, "Debug", ct);
 
     /// <summary>Loads the same conditional items and properties as the selected build configuration.</summary>
-    public Task OpenSolutionAsync(string solutionOrProjectPath, string configuration, CancellationToken ct = default)
+    public Task OpenSolutionAsync(string solutionOrProjectPath, string configuration, CancellationToken ct = default) =>
+        OpenSolutionAsync(solutionOrProjectPath, configuration, null, ct);
+
+    public Task OpenSolutionAsync(string solutionOrProjectPath, string configuration, string? platform, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configuration);
         MsBuildEnvironment.EnsureInitialized();
-        return OpenSolutionCoreAsync(solutionOrProjectPath, configuration, ct);
+        return OpenSolutionCoreAsync(solutionOrProjectPath, configuration, platform, ct);
     }
 
-    private async Task OpenSolutionCoreAsync(string solutionOrProjectPath, string configuration, CancellationToken ct)
+    private async Task OpenSolutionCoreAsync(string solutionOrProjectPath, string configuration, string? platform, CancellationToken ct)
     {
         // Read in the background before taking the gate. The session is only
         // switched to this solution under the gate, together with the workspace.
@@ -103,9 +110,9 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         // the command line does ("%41" in a path would otherwise arrive as "A").
         var rawProperties = retargeting.Properties.ToImmutableDictionary(StringComparer.OrdinalIgnoreCase)
             .SetItem("Configuration", configuration);
-        var properties = rawProperties.ToDictionary(
-            p => p.Key, p => WindowsDesktopProjectCompatibility.Escape(p.Value));
+        if (platform is not null) rawProperties = rawProperties.SetItem("Platform", platform);
         var globalProperties = new LanguageServiceGlobalProperties(configuration, rawProperties);
+        var mappings = Projects.SolutionFile.ProjectBuildConfigurationsOf(solutionOrProjectPath);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -116,7 +123,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
             // Visual Studio Windows desktop projects are loaded the way the
             // build sees them (net10.0 plus Basalt.Forms), or IntelliSense
             // would describe a framework that is not what runs.
-            _workspace = MSBuildWorkspace.Create(properties, CreateHostServices());
+            _workspace = null;
             // Same gate, same moment as the workspace: a concurrent or
             // cancelled open cannot leave build, run and test on another
             // solution than the one IntelliSense describes.
@@ -125,29 +132,32 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
             // Explorer renames, moves or deletes something on disk — reopens
             // the same solution or project rather than needing its own copy
             // of which one that was.
-            Volatile.Write(ref _openedProject, new OpenedProjectContext(solutionOrProjectPath, configuration));
+            Volatile.Write(ref _openedProject, new OpenedProjectContext(solutionOrProjectPath, configuration, platform));
 
             // A load failure on a single project must not prevent the others
             // from opening: they are collected and surfaced.
             var warnings = new List<string>();
-            _workspace.RegisterWorkspaceFailedHandler(e => warnings.Add(e.Diagnostic.Message));
             using var compilerConstants = new VisualBasicProjectConstants();
+            await LoadWorkspaceAsync(solutionOrProjectPath, configuration, platform, rawProperties,
+                mappings, warnings, compilerConstants, ct).ConfigureAwait(false);
 
-            if (Path.GetExtension(solutionOrProjectPath).Equals(".sln", StringComparison.OrdinalIgnoreCase)
-                || Path.GetExtension(solutionOrProjectPath).Equals(".slnx", StringComparison.OrdinalIgnoreCase))
+            _edited = await Task.Run(() =>
             {
-                await _workspace.OpenSolutionAsync(solutionOrProjectPath, compilerConstants.Logger,
-                    progress: null, cancellationToken: ct).ConfigureAwait(false);
-            }
-            else
-            {
-                await _workspace.OpenProjectAsync(solutionOrProjectPath, compilerConstants.Logger,
-                    progress: null, cancellationToken: ct).ConfigureAwait(false);
-            }
-
-            _edited = await Task.Run(() => compilerConstants.Apply(_workspace.CurrentSolution, ct), ct).ConfigureAwait(false);
+                var solution = _workspace!.CurrentSolution;
+                if (rawProperties.TryGetValue("BasaltSourceRoot", out var sourceRoot))
+                    solution = SupplyPortableFormsReferences(solution, sourceRoot, ct);
+                return compilerConstants.Apply(solution, ct);
+            }, ct).ConfigureAwait(false);
             foreach (var projectPath in compilerConstants.UnrecoveredProjects)
                 warnings.Add(Localizer.Get(StringKeys.WorkspaceConstantsUnavailable, projectPath));
+            ReferenceWarnings = UnresolvedProjectReferences.FindProjectPaths(_edited,
+                    usesPackagedWinForms: rawProperties.ContainsKey("BasaltWinFormsVersion"))
+                .Select(projectPath => new IdeDiagnostic(MissingReferencesDiagnosticId,
+                    Localizer.Get(StringKeys.WorkspaceReferencesUnresolved, projectPath,
+                        Localizer.Get(StringKeys.MenuBuildRestorePackages), Localizer.Get(StringKeys.MenuBuild)),
+                    Basalt.Core.Model.DiagnosticSeverity.Warning, FilePath: null, Line: 0, Column: 0, ProjectPath: projectPath))
+                .ToArray();
+            warnings.AddRange(ReferenceWarnings.Select(diagnostic => diagnostic.Message));
 
             LoadWarnings = warnings;
 
@@ -191,7 +201,7 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     {
         var context = Volatile.Read(ref _openedProject);
         return context is { Path.Length: > 0 }
-            ? OpenSolutionAsync(context.Path, context.Configuration, ct)
+            ? OpenSolutionAsync(context.Path, context.Configuration, context.Platform, ct)
             : Task.CompletedTask;
     }
 
@@ -200,7 +210,15 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     {
         var context = Volatile.Read(ref _openedProject);
         return context is { Path.Length: > 0 }
-            ? OpenSolutionAsync(context.Path, configuration, ct)
+            ? OpenSolutionAsync(context.Path, configuration, context.Platform, ct)
+            : Task.CompletedTask;
+    }
+
+    public Task ReloadAsync(string configuration, string? platform, CancellationToken ct)
+    {
+        var context = Volatile.Read(ref _openedProject);
+        return context is { Path.Length: > 0 }
+            ? OpenSolutionAsync(context.Path, configuration, platform, ct)
             : Task.CompletedTask;
     }
 
@@ -240,6 +258,11 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
                 var model = document.GetSemanticModelAsync(ct).GetAwaiter().GetResult();
 
                 if (model is null) return (IReadOnlyList<IdeDiagnostic>)[];
+
+                // The workspace reports missing references at project load. Without
+                // System.Object, semantic errors in this file are not actionable.
+                if (isProjectFile && model.Compilation.GetSpecialType(SpecialType.System_Object).TypeKind == TypeKind.Error)
+                    return model.SyntaxTree.GetDiagnostics(ct).Select(ToIdeDiagnostic).ToArray();
 
                 var found = model.GetDiagnostics(cancellationToken: ct)
                     .Select(ToIdeDiagnostic)
@@ -291,9 +314,14 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
         // synchronous parts run on the caller. Measured at 59ms of the caller
         // held on a file just edited — on every keystroke after a dot, which
         // is precisely when the editor must not stutter.
+        var completionDocument = document;
+        var useSelectedProject = SelectedLinkedDocumentProject(filePath) is not null;
         return await Task.Run(
             async () =>
             {
+                var document = useSelectedProject
+                    ? IsolateLinkedCompletionContext(completionDocument)
+                    : completionDocument;
                 var text = await document.GetTextAsync(ct).ConfigureAwait(false);
                 var caret = Math.Clamp(position, 0, text.Length);
 
@@ -868,9 +896,13 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
     /// generator's copy is a private nested class of a type this project does
     /// not otherwise reach into.
     /// </remarks>
-    private sealed class RecordingCatalog(IComponentCatalog inner, List<TypeInference> requests) : IComponentCatalog
+    private sealed class RecordingCatalog(IComponentCatalog inner, List<TypeInference> requests)
+        : IComponentCatalog, IComponentEventCatalog
     {
         public ComponentShape? Find(string tagName, int typeArgumentCount) => inner.Find(tagName, typeArgumentCount);
+
+        public string? FindEventArgumentType(string eventName) =>
+            (inner as IComponentEventCatalog)?.FindEventArgumentType(eventName);
 
         public IReadOnlyList<string>? InferTypeArguments(TypeInference request)
         {
@@ -2220,15 +2252,100 @@ public sealed partial class RoslynLanguageService : ILanguageService, IDisposabl
 
     private Document? GetDocument(string filePath)
     {
-        var id = FindDocumentId(filePath);
-        return id is null ? null : Current?.GetDocument(id);
+        var solution = Current;
+        var id = solution is null ? null : FindDocumentId(solution, filePath);
+        return id is null ? null : solution?.GetDocument(id);
     }
 
-    private DocumentId? FindDocumentId(string filePath)
-    {
-        if (_workspace is null) return null;
+    private readonly ConcurrentDictionary<string, (string Path, string? Variant)> _linkedDocumentProjects =
+        new(PathIdentity.Comparer);
 
-        return FindDocumentIds(Current!, filePath).FirstOrDefault();
+    public bool SelectLinkedDocumentProject(string filePath, string projectPath, string? variant = null)
+    {
+        var path = Path.GetFullPath(filePath);
+        var current = SelectedLinkedDocumentContext(path);
+        if (PathIdentity.Comparer.Equals(current.Path, projectPath)
+            && (variant is null || current.Variant == variant))
+            return false;
+
+        _linkedDocumentProjects[path] = (projectPath, variant);
+        return true;
+    }
+
+    public string? SelectedLinkedDocumentProject(string filePath) =>
+        SelectedLinkedDocumentContext(filePath).Path;
+
+    public (string? Path, string? Variant) SelectedLinkedDocumentContext(string filePath) =>
+        _linkedDocumentProjects.TryGetValue(Path.GetFullPath(filePath), out var context)
+            ? context
+            : (null, null);
+
+    public IReadOnlyList<string> LinkedDocumentVariants(string filePath)
+    {
+        if (Current is not { } solution || EditorDocumentProjectPath(filePath) is not { } projectPath)
+            return [];
+
+        return FindDocumentIds(solution, filePath)
+            .Select(id => solution.GetProject(id.ProjectId))
+            .Where(project => project is not null && PathIdentity.Comparer.Equals(project.FilePath, projectPath))
+            .Select(project => project!.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    public void ClearLinkedDocumentProjects() => _linkedDocumentProjects.Clear();
+
+    public string? LinkedDocumentProjectName(string filePath) =>
+        SelectedLinkedDocumentProject(filePath) is not null || LinkedDocumentVariants(filePath).Count > 1
+            ? GetDocument(filePath)?.Project.Name
+            : null;
+
+    public string? EditorDocumentProjectPath(string filePath) => GetDocument(filePath)?.Project.FilePath;
+
+    public bool EditorProjectContainsDocument(string projectPath, string filePath) =>
+        Current is { } solution && FindDocumentIds(solution, filePath).Any(id =>
+            PathIdentity.Comparer.Equals(solution.GetProject(id.ProjectId)?.FilePath, projectPath));
+
+    private static Document IsolateLinkedCompletionContext(Document document)
+    {
+        if (document.FilePath is not { } path)
+            return document;
+
+        var solution = document.Project.Solution;
+        // Roslyn merges candidates from documents sharing this path. Preserve
+        // every project's sources in the completion snapshot while limiting
+        // linked completion to the project selected in Solution Explorer.
+        foreach (var related in solution.GetDocumentIdsWithFilePath(path))
+        {
+            if (related != document.Id)
+                solution = solution.WithDocumentFilePath(related, null);
+        }
+
+        return solution.GetDocument(document.Id)!;
+    }
+
+    private DocumentId? FindDocumentId(Solution solution, string filePath)
+    {
+        var candidates = FindDocumentIds(solution, filePath);
+        var (projectPath, variant) = SelectedLinkedDocumentContext(filePath);
+        if (projectPath is null)
+            return candidates.FirstOrDefault();
+
+        DocumentId? fallback = null;
+        DocumentId? matchingProject = null;
+        foreach (var candidate in candidates)
+        {
+            fallback ??= candidate;
+            var project = solution.GetProject(candidate.ProjectId);
+            if (!PathIdentity.Comparer.Equals(project?.FilePath, projectPath))
+                continue;
+
+            matchingProject ??= candidate;
+            if (variant is null || project?.Name == variant)
+                return candidate;
+        }
+
+        return matchingProject ?? fallback;
     }
 
     /// <summary>On Windows and macOS paths are case-insensitive, on Linux they are not.</summary>

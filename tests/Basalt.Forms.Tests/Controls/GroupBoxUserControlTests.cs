@@ -46,13 +46,13 @@ public class GroupBoxUserControlTests
         var frameTop = textHeight / 2;
 
         // Before the caption's 8-pixel offset, the etched frame's top edge still shows.
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(2, frameTop).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(2, frameTop).ToArgb());
 
         // At the offset itself, the caption's background fill shows instead of the border line.
         Assert.Equal(Color.White.ToArgb(), bitmap.GetPixel(8, frameTop).ToArgb());
 
         // Well past the caption, the frame's top edge shows again.
-        Assert.Equal(SystemColors.ControlDark.ToArgb(), bitmap.GetPixel(190, frameTop).ToArgb());
+        Assert.Equal(ClassicRasterColors.Dark, bitmap.GetPixel(190, frameTop).ToArgb());
     }
 
     [Fact]

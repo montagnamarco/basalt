@@ -507,6 +507,37 @@ public sealed partial class DebugSession : IDisposable, IImmediateDebugger
     public Task<IReadOnlyList<StackFrame>> GetCallStackAsync(CancellationToken ct = default) =>
         _service?.GetCallStackAsync(ct) ?? Task.FromResult<IReadOnlyList<StackFrame>>([]);
 
+    internal Task<string?> ReadEmbeddedSourceAsync(StackFrame frame) =>
+        _service is NetCoreDebugService service && _displayedStopContext is { } context
+            ? service.ReadEmbeddedSourceAsync(frame, context)
+            : Task.FromResult<string?>(null);
+
+    internal Task<SourceLinkDocument?> ReadSourceLinkAsync(StackFrame frame) =>
+        _service is NetCoreDebugService service && _displayedStopContext is { } context
+            ? service.ReadSourceLinkAsync(frame, context)
+            : Task.FromResult<SourceLinkDocument?>(null);
+
+    internal async Task<StackFrame?> SelectStoppedThreadAsync(int threadId)
+    {
+        if (_service is not NetCoreDebugService service || _displayedStopContext is not { } context)
+            return null;
+
+        var frame = await service.SelectStoppedThreadAsync(context, threadId).ConfigureAwait(true);
+        if (frame is null || !ReferenceEquals(_service, service) || !service.IsPaused
+            || !ReferenceEquals(service.CurrentStopContext, frame.StopContext))
+            return null;
+
+        _displayedStopContext = frame.StopContext;
+        CurrentFrame = frame;
+        SelectedFrame = 0;
+        return frame;
+    }
+
+    internal Task<IReadOnlyList<NetCoreDebugService.StoppedThread>> GetStoppedThreadsAsync(DebugStopContext context) =>
+        _service is NetCoreDebugService service
+            ? service.GetStoppedThreadsAsync(context)
+            : Task.FromResult<IReadOnlyList<NetCoreDebugService.StoppedThread>>([]);
+
     public Task<IReadOnlyList<VariableValue>> GetLocalsAsync(CancellationToken ct = default) =>
         _service?.GetLocalsAsync(SelectedFrame, ct)
         ?? Task.FromResult<IReadOnlyList<VariableValue>>([]);

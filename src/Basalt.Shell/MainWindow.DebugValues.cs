@@ -6,6 +6,37 @@ namespace Basalt.Shell;
 public partial class MainWindow
 {
     private int _debugValueSelectionGeneration;
+    private bool _changingDebugThread;
+
+    private async Task OnCallStackThreadSelectedAsync(int threadId)
+    {
+        if (_changingDebugThread) return;
+
+        _changingDebugThread = true;
+        var panel = _callStack;
+        if (panel is not null) panel.CanSelectThread = false;
+        try
+        {
+            if (await _debug.SelectStoppedThreadAsync(threadId) is { } frame)
+                await OnDebuggerPausedAsync(frame, reportException: false);
+            else if (_debug.CurrentFrame is { } current)
+                await RefreshCallStackThreadsAsync(current);
+        }
+        finally
+        {
+            _changingDebugThread = false;
+            if (panel is not null) panel.CanSelectThread = true;
+        }
+    }
+
+    private async Task RefreshCallStackThreadsAsync(StackFrame stop)
+    {
+        if (_callStack is null || stop.StopContext is not { } context) return;
+
+        var threads = await _debug.GetStoppedThreadsAsync(context);
+        if (_debug.IsPaused && ReferenceEquals(_debug.CurrentFrame, stop))
+            _callStack.ShowThreads(threads, context.ThreadId);
+    }
 
     private async Task RefreshDebugValuesAfterAssignmentAsync()
     {

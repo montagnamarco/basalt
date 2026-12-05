@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using Basalt.Core.Localization;
 using Basalt.Core.Model;
 using Basalt.Core.Services;
 using Basalt.Workspace.Projects;
@@ -42,6 +43,8 @@ public sealed partial class MsBuildBuildService : IBuildService
     /// asked to run, without running a real one.
     /// </summary>
     public ProcessStartInfo? LastStartInfo { get; private set; }
+    public ProcessStartInfo? LastCleanStartInfo { get; private set; }
+    internal string? DotnetExecutableForTests { get; set; }
 
     /// <summary>
     /// Where the properties that retarget a Visual Studio Windows desktop
@@ -56,21 +59,70 @@ public sealed partial class MsBuildBuildService : IBuildService
     // MSBuild workers can inherit the redirected output pipes. A reused worker
     // can keep those pipes open after the dotnet command exits, which leaves
     // WaitForExitAsync waiting for EOF even though the build has finished.
-    public async Task<BuildResult> BuildAsync(string projectPath, string configuration = "Debug", CancellationToken ct = default)
-        => await RunAsync(projectPath,
+    public Task<BuildResult> BuildAsync(string projectPath, string configuration = "Debug", CancellationToken ct = default) =>
+        BuildAsync(projectPath, configuration, null, ct);
+
+    public async Task<BuildResult> BuildAsync(string projectPath, string configuration, string? platform, CancellationToken ct)
+    {
+        var compatibilityArguments = await Compatibility.GetArgumentsAsync(projectPath, ct).ConfigureAwait(false);
+        var logDirectory = Directory.CreateTempSubdirectory("basalt-build-");
+        var logPath = Path.Combine(logDirectory.FullName, "outputs.binlog");
+
+        try
+        {
             // Minimal, as Visual Studio shows a build: errors, warnings, the
             // assembly produced and the outcome. "normal" filled the Output
             // panel with the compiler's whole command line and the compiler
             // server's pipe messages; the diagnostics are the same lines.
-            ["build", projectPath, "-c", configuration, "--nologo", "-v", "minimal", "-nr:false",
-             .. await Compatibility.GetArgumentsAsync(projectPath, ct).ConfigureAwait(false)], ct).ConfigureAwait(false);
+            // The terminal logger uses a different format, even on a pipe when forced by the environment.
+            return await RunAsync(projectPath,
+                ["build", projectPath, "-c", configuration, "--nologo", "--tl:off", "-v", "minimal", "-nr:false",
+                 $"-bl:{logPath};ProjectImports=None;OmitInitialInfo", .. PlatformArgument(platform), .. compatibilityArguments],
+                 ct, logPath).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { logDirectory.Delete(recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
 
     public async Task<BuildResult> RestoreAsync(string projectPath, CancellationToken ct = default)
         => await RunAsync(projectPath,
-            ["restore", projectPath, "--nologo", "-nr:false",
+            ["restore", projectPath, "--nologo", "--tl:off", "-nr:false",
              .. await Compatibility.GetArgumentsAsync(projectPath, ct).ConfigureAwait(false)], ct).ConfigureAwait(false);
 
-    private async Task<BuildResult> RunAsync(string projectPath, string[] arguments, CancellationToken ct)
+    public Task<BuildResult> RestoreAsync(string projectPath, string configuration, CancellationToken ct = default) =>
+        RestoreAsync(projectPath, configuration, null, ct);
+
+    public async Task<BuildResult> RestoreAsync(string projectPath, string configuration, string? platform, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configuration);
+        var compatibilityArguments = await Compatibility.GetArgumentsAsync(projectPath, ct).ConfigureAwait(false);
+        return await RunAsync(projectPath,
+            ["restore", projectPath, "--nologo", "--tl:off", "-nr:false",
+             $"-p:Configuration={WindowsDesktopProjectCompatibility.Escape(configuration)}",
+             .. PlatformArgument(platform), .. compatibilityArguments],
+            ct).ConfigureAwait(false);
+    }
+
+    public Task<BuildResult> CleanAsync(string projectPath, string configuration, CancellationToken ct = default) =>
+        CleanAsync(projectPath, configuration, null, ct);
+
+    public async Task<BuildResult> CleanAsync(string projectPath, string configuration, string? platform, CancellationToken ct)
+        => await RunAsync(projectPath,
+            ["clean", projectPath, "-c", configuration, "--nologo", "--tl:off", "-nr:false", .. PlatformArgument(platform),
+             .. await Compatibility.GetArgumentsAsync(projectPath, ct).ConfigureAwait(false)], ct).ConfigureAwait(false);
+
+    private static string[] PlatformArgument(string? platform) =>
+        platform is null ? [] : [FormatPlatformArgument(platform)];
+
+    public static string FormatPlatformArgument(string platform) =>
+        $"-p:Platform={WindowsDesktopProjectCompatibility.Escape(platform)}";
+
+    private async Task<BuildResult> RunAsync(string projectPath, string[] arguments, CancellationToken ct,
+        string? buildLog = null)
     {
         var stopwatch = Stopwatch.StartNew();
         var output = new List<string>();
@@ -86,20 +138,33 @@ public sealed partial class MsBuildBuildService : IBuildService
         arguments[1] = physicalTargetPath;
 
         var startInfo = DotnetProcess.CreateStartInfo(Path.GetDirectoryName(physicalTargetPath));
-        LastStartInfo = startInfo;
+        if (DotnetExecutableForTests is { } executable) startInfo.FileName = executable;
+        if (arguments[0] == "clean")
+            LastCleanStartInfo = startInfo;
+        else
+            LastStartInfo = startInfo;
         foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
 
         using var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
 
-        void Collect(string? line)
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var standardOutputClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var standardErrorClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.Exited += (_, _) => exited.TrySetResult();
+        process.OutputDataReceived += (_, e) => Collect(e.Data, standardOutputClosed);
+        process.ErrorDataReceived += (_, e) => Collect(e.Data, standardErrorClosed);
+
+        void Collect(string? line, TaskCompletionSource streamClosed)
         {
-            if (line is null) return;
+            if (line is null)
+            {
+                streamClosed.TrySetResult();
+                return;
+            }
+
             lock (output) output.Add(line);
             OutputReceived?.Invoke(this, line);
         }
-
-        process.OutputDataReceived += (_, e) => Collect(e.Data);
-        process.ErrorDataReceived += (_, e) => Collect(e.Data);
 
         process.Start();
         process.BeginOutputReadLine();
@@ -107,13 +172,33 @@ public sealed partial class MsBuildBuildService : IBuildService
 
         try
         {
-            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            // Exit and pipe EOF are independent when MSBuild workers inherit the streams.
+            await exited.Task.WaitAsync(ct).ConfigureAwait(false);
+            await Task.WhenAll(standardOutputClosed.Task, standardErrorClosed.Task)
+                .WaitAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            OutputReceived?.Invoke(this, Localizer.Get(StringKeys.BuildOutputIncomplete));
         }
         catch (OperationCanceledException)
         {
             // Cancellation must actually stop the build, not merely stop
             // waiting for it.
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* already exited */ }
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await exited.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                }
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or System.ComponentModel.Win32Exception or TimeoutException)
+            {
+                // A failed termination must not replace the original cancellation.
+            }
+
             throw;
         }
 
@@ -121,14 +206,60 @@ public sealed partial class MsBuildBuildService : IBuildService
 
         string combined;
         lock (output) combined = string.Join('\n', output);
+        var retargeted = arguments.Any(argument =>
+            argument.StartsWith("-p:BeforeMicrosoftNETSdkTargets=", StringComparison.Ordinal));
+
+        var succeeded = process.ExitCode == 0;
+        var fallback = succeeded ? FindOutputAssembly(combined, retargeted) : default;
+
+        var projectOutputs = succeeded && buildLog is not null
+            ? ReadProjectOutputs(buildLog, projectPath, physicalTargetPath, ct)
+            : [];
+        string? fallbackRuntimeFramework = null;
+        if (projectOutputs.Count == 0 && fallback.Assembly is { } fallbackAssembly)
+        {
+            fallbackRuntimeFramework = await WindowsDesktopProjectCompatibility.ReadBuiltFrameworkAsync(fallbackAssembly)
+                .ConfigureAwait(false) ?? BuildAssemblyFramework.Read(fallbackAssembly);
+        }
 
         return new BuildResult(
-            Succeeded: process.ExitCode == 0,
+            Succeeded: succeeded,
             Diagnostics: ParseDiagnostics(combined),
-            OutputAssemblyPath: process.ExitCode == 0
-                ? PreserveRequestedDirectory(FindOutputAssembly(combined), projectPath, physicalTargetPath)
-                : null,
-            Duration: stopwatch.Elapsed);
+            OutputAssemblyPath: PreserveRequestedDirectory(fallback.Assembly, projectPath, physicalTargetPath),
+            Duration: stopwatch.Elapsed)
+        {
+            OutputProjectName = fallback.Project,
+            OutputRuntimeFramework = fallbackRuntimeFramework,
+            ProjectOutputs = projectOutputs
+        };
+    }
+
+    private IReadOnlyList<ProjectBuildOutput> ReadProjectOutputs(string logPath, string requestedTarget,
+        string physicalTarget, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(logPath)) return [];
+
+        try
+        {
+            MsBuildEnvironment.EnsureInitialized();
+            var droppedRecord = false;
+            var outputs = BuildTargetOutputs.Read(logPath, cancellationToken, () => droppedRecord = true);
+            if (droppedRecord)
+                OutputReceived?.Invoke(this, Localizer.Get(StringKeys.BuildBinaryLogIncomplete));
+
+            return outputs.Select(output => output with
+                {
+                    ProjectPath = PreserveRequestedDirectory(output.ProjectPath, requestedTarget, physicalTarget)!,
+                    AssemblyPath = PreserveRequestedDirectory(output.AssemblyPath, requestedTarget, physicalTarget)!
+                })
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException
+            or InvalidOperationException or UnauthorizedAccessException)
+        {
+            OutputReceived?.Invoke(this, Localizer.Get(StringKeys.BuildBinaryLogIncomplete));
+            return [];
+        }
     }
 
     private static string? PreserveRequestedDirectory(string? outputPath, string requestedTarget, string physicalTarget)
@@ -230,17 +361,39 @@ public sealed partial class MsBuildBuildService : IBuildService
         path.Length > 0 && (SolutionFile.IsProjectFile(path) || SolutionFile.IsSolutionFile(path));
 
     /// <summary>Extracts the produced assembly path from the "Project -> path.dll" line.</summary>
-    private static string? FindOutputAssembly(string output)
+    private static (string? Assembly, string? Project) FindOutputAssembly(string output, bool retargeted)
     {
+        string? selected = null;
+        string? selectedProject = null;
         foreach (var line in output.Split('\n').Reverse())
         {
             var arrow = line.IndexOf(" -> ", StringComparison.Ordinal);
             if (arrow < 0) continue;
 
             var candidate = line[(arrow + 4)..].Trim();
-            if (candidate.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(candidate))
-                return candidate;
+            if (!candidate.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || !File.Exists(candidate))
+                continue;
+
+            var project = line[..arrow].Trim();
+            if (selected is null)
+            {
+                selected = candidate;
+                selectedProject = project;
+                if (!retargeted || !HasOutputFramework(candidate, "net10.0")) return (candidate, project);
+                continue;
+            }
+
+            // A portable multitarget build reports the variants in completion order.
+            if (project == selectedProject && HasOutputFramework(candidate, "net11.0")
+                && Path.GetFileName(candidate) == Path.GetFileName(selected)
+                && Path.GetDirectoryName(Path.GetDirectoryName(candidate))
+                    == Path.GetDirectoryName(Path.GetDirectoryName(selected)))
+                return (candidate, project);
         }
-        return null;
+
+        return (selected, selectedProject);
     }
+
+    private static bool HasOutputFramework(string assemblyPath, string framework) =>
+        Path.GetFileName(Path.GetDirectoryName(assemblyPath)) == framework;
 }

@@ -1,9 +1,13 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Basalt.Shell.ViewModels;
 using Basalt.Core.Localization;
+using Basalt.Designer;
 
 namespace Basalt.Shell.Controls;
 
@@ -21,21 +25,24 @@ public sealed class DesignerHost : UserControl, IDisposable
     private readonly ContentControl _host = new();
     private readonly Func<Control> _designer;
     private readonly Func<Control> _text;
+    private readonly Func<DesignerSession, bool>? _isSessionCurrent;
 
     private readonly RadioButton _designerButton;
     private readonly RadioButton _textButton;
 
     private Control? _designerView;
     private Control? _textView;
+    private bool _refreshQueued;
     private bool _disposed;
 
     public DesignerHost(
         EditorDocumentViewModel document, Func<Control> designer, Func<Control> text,
-        bool startInDesigner = true)
+        bool startInDesigner = true, Func<DesignerSession, bool>? isSessionCurrent = null)
     {
         Document = document;
         _designer = designer;
         _text = text;
+        _isSessionCurrent = isSessionCurrent;
 
         // Radio buttons for the behaviour — one of two, mutually exclusive —
         // but styled as flat tabs: the native bullet beside an icon and a
@@ -71,6 +78,8 @@ public sealed class DesignerHost : UserControl, IDisposable
 
         if (startInDesigner) _designerButton.IsChecked = true;
         else _textButton.IsChecked = true;
+
+        Document.PropertyChanged += OnDocumentPropertyChanged;
     }
 
     public event EventHandler? ViewChanged;
@@ -91,6 +100,51 @@ public sealed class DesignerHost : UserControl, IDisposable
     /// <summary>Puts the drawing on screen.</summary>
     public void ShowDesigner()
     {
+        if (_disposed) return;
+
+        UpdateDesignerContent();
+        _designerButton.IsChecked = true;
+        ViewChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnDocumentPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(EditorDocumentViewModel.Text)) return;
+
+        if (Dispatcher.UIThread.CheckAccess())
+            QueueDesignerRefresh();
+        else
+            Dispatcher.UIThread.Post(QueueDesignerRefresh);
+    }
+
+    private void QueueDesignerRefresh()
+    {
+        if (_refreshQueued || !CanRefreshDesigner() || !this.IsAttachedToVisualTree() || !IsEffectivelyVisible)
+            return;
+
+        // A companion save updates the buffer before completing its own notifications.
+        _refreshQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _refreshQueued = false;
+            if (this.IsAttachedToVisualTree() && IsEffectivelyVisible && RefreshVisibleDesigner())
+                ViewChanged?.Invoke(this, EventArgs.Empty);
+        });
+    }
+
+    private bool CanRefreshDesigner() =>
+        !_disposed && ShowingDesigner && _designerView is { } view && NeedsDesignerRefresh(view);
+
+    internal bool RefreshVisibleDesigner()
+    {
+        if (!CanRefreshDesigner()) return false;
+
+        UpdateDesignerContent();
+        return true;
+    }
+
+    private void UpdateDesignerContent()
+    {
         // Built on first use and then kept: rebuilding would throw away the
         // selection, and for the editor the caret and the undo history.
         //
@@ -98,9 +152,7 @@ public sealed class DesignerHost : UserControl, IDisposable
         // tab. Keeping the old drawing then showed a tree that no longer
         // matched the file, and the next thing drawn wrote that stale tree
         // back over what had been typed.
-        if (_disposed) return;
-        if (_designerView is not null && _designerView is not WinFormsDesignerView
-            && Document.Text != _designerBuiltFrom)
+        if (_designerView is not null && NeedsDesignerRefresh(_designerView))
         {
             (_designerView as IDisposable)?.Dispose();
             _designerView = null;
@@ -113,9 +165,15 @@ public sealed class DesignerHost : UserControl, IDisposable
         }
 
         _host.Content = _designerView;
+    }
 
-        _designerButton.IsChecked = true;
-        ViewChanged?.Invoke(this, EventArgs.Empty);
+    private bool NeedsDesignerRefresh(Control view)
+    {
+        if (view is WinFormsDesignerView) return false;
+        if (view is DesignSurface { Session: { } session } && _isSessionCurrent is not null)
+            return !_isSessionCurrent(session);
+
+        return Document.Text != _designerBuiltFrom;
     }
 
     /// <summary>Puts the markup on screen.</summary>
@@ -133,6 +191,7 @@ public sealed class DesignerHost : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        Document.PropertyChanged -= OnDocumentPropertyChanged;
         _host.Content = null;
         (_designerView as IDisposable)?.Dispose();
         if (!ReferenceEquals(_designerView, _textView)) (_textView as IDisposable)?.Dispose();

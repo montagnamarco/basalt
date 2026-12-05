@@ -436,7 +436,8 @@ public static class VisualBasicSettingsMetadata
     private static List<string> ReadImports(string binlog, CancellationToken cancellationToken)
     {
         var paths = new List<string>();
-        var replay = new BinaryLogReplayEventSource();
+        var droppedRecordCount = 0;
+        var replay = ForwardCompatibleBuildLog.CreateReplay(onDroppedRecord: () => droppedRecordCount++);
         replay.AnyEventRaised += (_, entry) =>
         {
             if (entry is ProjectImportedEventArgs imported && !imported.ImportIgnored
@@ -444,6 +445,12 @@ public static class VisualBasicSettingsMetadata
                 paths.Add(PathIdentity.Canonical(imported.ImportedProjectFile));
         };
         replay.Replay(binlog, cancellationToken);
+
+        // The import list feeds the audit of what the project pulls in, so it
+        // must be complete: a dropped record could have been an import. No
+        // imports makes the caller report that the evaluation failed.
+        if (droppedRecordCount > 0) return [];
+
         return paths;
     }
 

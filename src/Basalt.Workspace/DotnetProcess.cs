@@ -30,6 +30,7 @@ public static class DotnetProcess
         if (workingDirectory is not null) startInfo.WorkingDirectory = workingDirectory;
 
         UseInterfaceLanguage(startInfo);
+        MsBuildChildEnvironment.Restore(startInfo.Environment);
 
         return startInfo;
     }

@@ -22,13 +22,13 @@ public class ScrollBarNativeRenderingTests
 
         scrollBar.DrawToBitmap(bitmap, scrollBar.ClientRectangle);
 
-        AssertPixel(bitmap, vertical, 17, 0, SystemColors.ControlLightLight);
-        AssertPixel(bitmap, vertical, 18, 0, SystemColors.Control);
-        AssertPixel(bitmap, vertical, 49, 0, SystemColors.ControlLight);
-        AssertPixel(bitmap, vertical, 56, 0, SystemColors.ControlDarkDark);
-        AssertPixel(bitmap, vertical, 57, 0, SystemColors.ControlLightLight);
-        AssertPixel(bitmap, vertical, vertical ? 6 : 5, 8, SystemColors.ControlText);
-        AssertPixel(bitmap, vertical, vertical ? 5 : 4, 8, SystemColors.Control);
+        AssertPixel(bitmap, vertical, 17, 0, SystemColors.ControlLightLight.ToArgb());
+        AssertPixel(bitmap, vertical, 18, 0, ClassicRasterColors.Face);
+        AssertPixel(bitmap, vertical, 49, 0, ClassicRasterColors.Light);
+        AssertPixel(bitmap, vertical, 56, 0, ClassicRasterColors.DarkDark);
+        AssertPixel(bitmap, vertical, 57, 0, SystemColors.ControlLightLight.ToArgb());
+        AssertPixel(bitmap, vertical, vertical ? 6 : 5, 8, SystemColors.ControlText.ToArgb());
+        AssertPixel(bitmap, vertical, vertical ? 5 : 4, 8, ClassicRasterColors.Face);
     }
 
     [AvaloniaTheory]
@@ -47,12 +47,12 @@ public class ScrollBarNativeRenderingTests
 
         for (var axis = 17; axis < 83; axis++)
         {
-            var expected = axis % 2 == 0 ? SystemColors.Control : SystemColors.ControlLightLight;
+            var expected = axis % 2 == 0 ? ClassicRasterColors.Face : SystemColors.ControlLightLight.ToArgb();
             AssertPixel(bitmap, vertical, axis, 0, expected);
         }
 
-        AssertPixel(bitmap, vertical, vertical ? 6 : 5, 8, SystemColors.ControlDark);
-        AssertPixel(bitmap, vertical, vertical ? 10 : 9, vertical ? 8 : 12, SystemColors.ControlLightLight);
+        AssertPixel(bitmap, vertical, vertical ? 6 : 5, 8, ClassicRasterColors.Dark);
+        AssertPixel(bitmap, vertical, vertical ? 10 : 9, vertical ? 8 : 12, SystemColors.ControlLightLight.ToArgb());
     }
 
     [AvaloniaFact]
@@ -76,9 +76,9 @@ public class ScrollBarNativeRenderingTests
         form.Close();
     }
 
-    private static void AssertPixel(Bitmap bitmap, bool vertical, int axis, int crossAxis, Color expected)
+    private static void AssertPixel(Bitmap bitmap, bool vertical, int axis, int crossAxis, int expected)
     {
         var actual = vertical ? bitmap.GetPixel(crossAxis, axis) : bitmap.GetPixel(axis, crossAxis);
-        Assert.Equal(expected.ToArgb(), actual.ToArgb());
+        Assert.Equal(expected, actual.ToArgb());
     }
 }

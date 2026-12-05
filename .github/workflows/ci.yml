@@ -14,13 +14,35 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
+        sdk: ['10', '11']
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
+      # Keep the repository pin for local builds. This checkout also tests
+      # building and running the net10.0 projects with the .NET 11 toolchain.
+      - name: Select .NET 11 SDK for this checkout
+        if: matrix.sdk == '11'
+        shell: pwsh
+        run: |
+          $sdkConfig = Get-Content global.json -Raw | ConvertFrom-Json
+          $sdkConfig.sdk.version = '11.0.100'
+          $sdkConfig | ConvertTo-Json | Set-Content global.json
+
       - uses: actions/setup-dotnet@v4
         with:
+          dotnet-version: '10.0.x'
           global-json-file: global.json
+
+      - name: Record toolchain
+        shell: pwsh
+        run: |
+          $selectedSdk = dotnet --version
+          if ($LASTEXITCODE -ne 0 -or $selectedSdk -notlike '${{ matrix.sdk }}.*') {
+            throw "Unexpected SDK: $selectedSdk"
+          }
+          dotnet --info
+          dotnet --list-runtimes
 
       # A failed debugger installation must fail CI, rather than silently
       # skipping the real debugger tests on one of the supported platforms.
@@ -42,6 +64,111 @@ jobs:
       - name: Build
         run: dotnet build Basalt.slnx -c Debug --no-restore --nologo
 
+      - name: Prepare the virtual display for the .NET 11 WinForms launch test
+        if: matrix.sdk == '11' && runner.os == 'Linux'
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends xvfb xauth
+          fi
+
+      - name: Test the experimental desktop shell on .NET 11
+        if: matrix.sdk == '11'
+        shell: pwsh
+        env:
+          BASALT_FORMS_PATH: ${{ github.workspace }}/src
+          BASALT_RAZORVB_PATH: ${{ github.workspace }}/src
+        run: |
+          $desktopFilter = @(
+            'FullyQualifiedName~DesignSurfaceTests'
+            'FullyQualifiedName~XamlPreviewRendererTests'
+            'FullyQualifiedName~XamlPreviewCasesTests'
+            'FullyQualifiedName~XamlFormatterTests'
+            'FullyQualifiedName~BuildOutputVerbosityTests'
+            'FullyQualifiedName~TextOutputIsAssignedOnlyWhenTheProjectLabelMatches'
+            'FullyQualifiedName~TextOutputFromANewerFrameworkIsNotLoadedIntoTheDesigner'
+            'FullyQualifiedName~ProjectSystemFixTests2BuildMenu'
+            'FullyQualifiedName~CommandPaletteCanRestoreNuGetPackages'
+            'FullyQualifiedName~WinFormsProjectResourcesTests'
+            'FullyQualifiedName~WinFormsDesignerSavingTests'
+            'FullyQualifiedName~Basalt.Tests.DesignerSavingTests'
+            'FullyQualifiedName~WinFormsDesignerLocalization'
+            'FullyQualifiedName~WinFormsDesignerFailedRebuildTests'
+            'FullyQualifiedName~WinFormsUserControlDesignTests'
+            'FullyQualifiedName~DesignerHostTests'
+            'FullyQualifiedName~Basalt.Tests.DesignerSessionTests'
+            'FullyQualifiedName~Basalt.Tests.DesignerClipboardTests'
+            'FullyQualifiedName~ResetLayoutTests'
+            'FullyQualifiedName~PanelAccessibleNameTests'
+            'FullyQualifiedName~UserJourneyDesignerTests'
+            'FullyQualifiedName~UserJourneyXamlDesignerTests'
+            'FullyQualifiedName~NewSolutionDialogTreeTests'
+            'FullyQualifiedName~WinFormsSolutionTemplatesTests'
+            'FullyQualifiedName~RazorNet11TemplatesBuildTheGeneratedProject'
+            'FullyQualifiedName~MakeExecutableTests'
+            'FullyQualifiedName~PropertyGridTests'
+            'FullyQualifiedName~PropertyGridVisualStudioTests'
+            'FullyQualifiedName~PropertyGridVisualStudioThemeTests'
+            'FullyQualifiedName~EditorRecoveryCheckpointTests'
+            'FullyQualifiedName~SaveChangesPromptTests'
+            'FullyQualifiedName~SaveAllDocumentLifetimeTests'
+            'FullyQualifiedName~WinFormsImageEditorUiTests'
+            'FullyQualifiedName~ASaveIsAppliedToTheRunningProgramAndReportedInOutput'
+            'FullyQualifiedName~HotReloadSessionTests'
+            'FullyQualifiedName~VbPageHotReloadTests'
+            'FullyQualifiedName~UnresolvedProjectReferencesTests'
+            'FullyQualifiedName~MissingPortableWinFormsSupportIsExplainedInTheOutput'
+            'FullyQualifiedName~PortableFormsReferenceTests'
+            'FullyQualifiedName~UserJourneyProblemsOnOpenTests'
+            'FullyQualifiedName~LanguageServiceConfigurationTests'
+            'FullyQualifiedName~MsBuildChildEnvironmentTests'
+            'FullyQualifiedName~MsBuildArchitectureTests'
+            'FullyQualifiedName~DocumentSaveRetryTests'
+            'FullyQualifiedName~DocumentTabMenuTests'
+            'FullyQualifiedName~DiffViewTests'
+            'FullyQualifiedName~TextDiffTests'
+            'FullyQualifiedName~SolutionExplorerProjectNodeTests'
+            'FullyQualifiedName~ExplorerFileOperationsTests'
+            'FullyQualifiedName~UserJourneySolutionExplorerFilesTests'
+            'FullyQualifiedName~LinkedProjectBufferTests'
+            'FullyQualifiedName~LinkedProjectRenameTests'
+            'FullyQualifiedName~SolutionExplorerWinFormsTests'
+            'FullyQualifiedName~SessionRestoreTests'
+            'FullyQualifiedName~SettingsStoreTests'
+            'FullyQualifiedName~ExplorerClassRename'
+            'FullyQualifiedName~RenamingAFileOffersToRenameItsMatchingClass'
+            'FullyQualifiedName~ChangingAFormExtensionKeepsItsUnmovedDesignerTab'
+            'FullyQualifiedName~RenamingAFolderKeepsTheContentOfFilesNeverOpenedInAnEditor'
+            'FullyQualifiedName~RenamingSharedSourcesRetargetsBothProjectsInTheSolution'
+            'FullyQualifiedName~RenamingAProjectContainerReloadsTheMovedProject'
+            'FullyQualifiedName~RenamingAnExplicitSourceSynchronizesOnlyASavedProject'
+            'FullyQualifiedName~DecliningTheClassRenameOffer'
+            'FullyQualifiedName~DesignerIgnoresOutputsForAnotherPlatform'
+            'FullyQualifiedName~RunReportsAnotherPlatformBeforeStartingATerminal'
+            'FullyQualifiedName~DebugBuildReportsTheForeignRuntimeInsteadOfReturningAnAssembly'
+            'FullyQualifiedName~RunUsesTheProjectConfigurationMappedByTheSolution'
+          ) -join '|'
+          dotnet test tests/Basalt.Tests -c Release -p:BasaltShellTargetFramework=net11.0 -p:BasaltPackNet11=true `
+            --artifacts-path artifacts/shell-sdk11 --nologo --logger trx `
+            --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none `
+            --results-directory test-results/desktop-net11 --filter $desktopFilter `
+            -- RunConfiguration.TreatNoTestsAsError=true
+          exit $LASTEXITCODE
+
+      - name: Verify the .NET 11 shell with portable designer projects
+        if: matrix.sdk == '11' && runner.os != 'Windows'
+        shell: bash
+        run: |
+          launcher=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            launcher=(xvfb-run -a env BASALT_TEST_INTERACTIVE_WINFORMS=1)
+          fi
+          "${launcher[@]}" dotnet test tests/Basalt.Tests -c Release \
+            -p:BasaltShellTargetFramework=net11.0 -p:BasaltPackNet11=true \
+            --artifacts-path artifacts/shell-sdk11 --no-build --nologo --logger trx \
+            --results-directory test-results/desktop-net11-fixtures \
+            --filter "FullyQualifiedName~ADesignerEditInTheVisualStudioFixtureBuildsWithoutRewritingTheProject|FullyQualifiedName~VisualStudioSudokuGridEditRebuildsOnNet11|FullyQualifiedName~VisualStudioConwayCustomGridLaunchesOnNet11|FullyQualifiedName~VisualStudioTaskDialogDemoReconnectsOnNet11|FullyQualifiedName~RoslynSeesNet10AndBasaltFormsForAWindowsDesktopProject|FullyQualifiedName~SourceWinFormsAssetsSurviveAlternatingSdkRestores|FullyQualifiedName~PortableBuildReportsOnlyActiveComReferences|FullyQualifiedName~PortableLibraryDiagnosesImportedComWithoutWinFormsAssets|FullyQualifiedName~PortableBuildReportsWpfDeclaredInImportedProperties|FullyQualifiedName~PortableBuildDiagnosesImportedWpfWithoutWinFormsAssets|FullyQualifiedName~PortableBuildReportsOlderWinFormsRuntimeAssets|FullyQualifiedName~RunMenuStartsTheBuiltNet11VariantOfAMultitargetWinFormsProject|FullyQualifiedName~RebuildingAReferencedProjectRefreshesItsEmbeddedResources"
+
       # The browser the end-to-end tests drive, on the runner only; locally
       # they use the Edge already installed on Windows.
       - name: Browser for end-to-end tests
@@ -54,10 +181,49 @@ jobs:
         env:
           BASALT_PLUGINS: ${{ runner.temp }}/plugins
 
+      - name: Browser tests targeting .NET 11
+        if: matrix.sdk == '11'
+        run: dotnet test tests/Basalt.E2E.Tests -p:BasaltWebTestFramework=net11.0 -p:BasaltPackNet11=true --artifacts-path artifacts/test-sdk11 --nologo --logger trx --results-directory test-results/net11.0
+
+      - name: Razor VB HTTP and PDB tests targeting .NET 11
+        if: matrix.sdk == '11'
+        run: dotnet test tests/Basalt.Web.Tests -p:BasaltWebTestFramework=net11.0 -p:BasaltPackNet11=true --artifacts-path artifacts/test-web-sdk11 --nologo --logger trx --results-directory test-results/web-net11
+
+      - name: Verify the dual-target feed produced by Windows PowerShell
+        if: matrix.sdk == '11' && runner.os == 'Windows'
+        shell: powershell
+        env:
+          BasaltPackNet11: 'true'
+          BASALT_PACKAGE_ROOT: ${{ runner.temp }}/basalt-powershell-net11
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & (Join-Path $env:GITHUB_WORKSPACE 'build/pack.ps1') -SkipTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $assemblies = @{
+            'Basalt.WinForms' = 'System.Windows.Forms.dll'
+            'Basalt.Drawing' = 'System.Drawing.Common.dll'
+            'Basalt.Razor.Vb.AspNetCore' = 'Basalt.Razor.Vb.AspNetCore.dll'
+            'Basalt.Razor.Vb.Hosting' = 'Basalt.Razor.Vb.Hosting.dll'
+          }
+          foreach ($package in $assemblies.Keys) {
+            $archives = @(Get-ChildItem -LiteralPath $env:BASALT_PACKAGE_ROOT -File |
+              Where-Object { $_.Name -match ('^' + [regex]::Escape($package) + '\.[0-9].*\.nupkg$') })
+            if ($archives.Count -ne 1) { throw "Expected one archive for $package." }
+            $archive = [IO.Compression.ZipFile]::OpenRead($archives[0].FullName)
+            try {
+              foreach ($framework in 'net10.0', 'net11.0') {
+                $entry = "lib/$framework/$($assemblies[$package])"
+                if ($null -eq $archive.GetEntry($entry)) { throw "$package is missing $entry." }
+              }
+            } finally { $archive.Dispose() }
+          }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-results-${{ matrix.os }}
+          name: test-results-${{ matrix.os }}-sdk${{ matrix.sdk }}
           path: test-results
 
   pack:
@@ -68,6 +234,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
+          dotnet-version: '11.0.x'
           global-json-file: global.json
 
       # The full verification: installs the templates on the runner, which is
@@ -75,7 +242,108 @@ jobs:
       - name: Pack and verify
         run: bash build/pack.sh
 
+      - name: Pack for .NET 10 and .NET 11
+        shell: bash
+        run: |
+          sdk_directory="$(mktemp -d)"
+          printf '%s\n' '{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}' > "$sdk_directory/global.json"
+          cd "$sdk_directory"
+          dotnet msbuild "$GITHUB_WORKSPACE/build/Packages.proj" '-t:NuGet;Checksums' -p:BasaltPackNet11=true \
+            -p:EnablePackageValidation=true -p:ApiCompatEnableRuleCannotChangeParameterName=true \
+            -p:UseArtifactsOutput=true -p:ArtifactsPath="$RUNNER_TEMP/basalt-net11-pack-build" \
+            -p:PackageRoot="$GITHUB_WORKSPACE/artifacts/net11"
+
+      - name: Verify the .NET package checksums
+        working-directory: artifacts/net11
+        run: sha256sum --check SHA256SUMS
+
+      - name: Prepare Playwright for published template tests
+        shell: pwsh
+        run: |
+          dotnet build tests/Basalt.E2E.Tests --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tests/Basalt.E2E.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Verify packaged consumers on .NET 10 and .NET 11
+        run: bash build/verify-net11-packages.sh artifacts/net11
+        env:
+          BASALT_VERIFY_NATIVE_ASSETS: '1'
+          BASALT_VERIFY_PLAYWRIGHT: ${{ github.workspace }}/tests/Basalt.E2E.Tests/bin/Debug/net10.0/.playwright/package
+
+      - name: Verify bundled WinForms and Razor packages with the .NET 11 shell
+        shell: bash
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends xvfb xauth
+          fi
+          sdk_directory="$(mktemp -d)"
+          printf '%s\n' '{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}' > "$sdk_directory/global.json"
+          export BASALT_FORMS_PATH="$sdk_directory/no-basalt-sources"
+          export NUGET_PACKAGES="$sdk_directory/nuget"
+          cd "$sdk_directory"
+
+          # Simulate keeping the cache from a previous installation with the same package version.
+          razor_version="$(dotnet msbuild "$GITHUB_WORKSPACE/build/Packages.proj" -getProperty:VersionPrefix -nologo)"
+          mkdir old-razor
+          cat > old-razor/CacheProbe.vbproj <<EOF
+          <Project Sdk="Microsoft.NET.Sdk.Web">
+            <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            <ItemGroup><PackageReference Include="Basalt.Razor.Vb.AspNetCore" Version="$razor_version" /></ItemGroup>
+          </Project>
+          EOF
+          dotnet restore old-razor/CacheProbe.vbproj --source "$GITHUB_WORKSPACE/artifacts" --nologo
+          rg -q -F 'lib/net10.0/Basalt.Razor.Vb.AspNetCore.dll' old-razor/obj/project.assets.json
+          if rg -q -F 'lib/net11.0/Basalt.Razor.Vb.AspNetCore.dll' old-razor/obj/project.assets.json; then
+            echo "The standard feed already contains the .NET 11 asset, so this run cannot verify an upgrade." >&2
+            exit 1
+          fi
+
+          xvfb-run -a dotnet test "$GITHUB_WORKSPACE/tests/Basalt.Tests/Basalt.Tests.csproj" -c Release --nologo \
+            -p:BasaltShellTargetFramework=net11.0 --artifacts-path "$GITHUB_WORKSPACE/artifacts/bundled-designer-net11" \
+            --logger trx --results-directory "$GITHUB_WORKSPACE/test-results/bundled-designer-net11" \
+            --filter "FullyQualifiedName~Net11SolutionRestoresNativeWinFormsAssetsThroughAProjectReference|FullyQualifiedName~RestoringAPackagedVisualStudioSolutionRefreshesTheNet11EditorReferences|FullyQualifiedName~PackageConsumerRunsVisualBasicGeneratedSettings|FullyQualifiedName~ADesignerEditInTheVisualStudioFixtureBuildsWithoutRewritingTheProject|FullyQualifiedName~VisualStudioConwayCustomGridLaunchesOnNet11|FullyQualifiedName~VisualStudioSudokuGridEditRebuildsOnNet11|FullyQualifiedName~VisualStudioTaskDialogDemoReconnectsOnNet11|FullyQualifiedName~GeneratedWinFormsSolutionBuildsWithThePortableRuntimeAndDesignerDocument|FullyQualifiedName~RazorNet10TemplatesBuildTheGeneratedProject|FullyQualifiedName~RazorNet11TemplatesBuildTheGeneratedProject|FullyQualifiedName~TheTargetLabelExplainsOlderBundledAssetsWhenRelevant"
+          # Exercise the Unix socket path limit with a real packaged WinForms child.
+          hot_reload_temp="$sdk_directory/temporary-files-for-the-packaged-visual-studio-winforms-hot-reload-test"
+          mkdir "$hot_reload_temp"
+          TMPDIR="$hot_reload_temp" xvfb-run -a dotnet test "$GITHUB_WORKSPACE/tests/Basalt.Tests/Basalt.Tests.csproj" \
+            -c Release --no-build --nologo -p:BasaltShellTargetFramework=net11.0 \
+            --artifacts-path "$GITHUB_WORKSPACE/artifacts/bundled-designer-net11" \
+            --logger 'trx;LogFileName=winforms-hot-reload-long-temp.trx' \
+            --results-directory "$GITHUB_WORKSPACE/test-results/bundled-designer-net11" \
+            --filter 'FullyQualifiedName~WinFormsHotReloadTests' -- RunConfiguration.TreatNoTestsAsError=true
+          BASALT_TEST_BUNDLED_ASSET_PROFILE=net10-only \
+            BASALT_WINFORMS_PACKAGES="$GITHUB_WORKSPACE/artifacts" BASALT_RAZORVB_PACKAGES="$GITHUB_WORKSPACE/artifacts" \
+            dotnet test "$GITHUB_WORKSPACE/tests/Basalt.Tests/Basalt.Tests.csproj" -c Release --no-build --nologo \
+              -p:BasaltShellTargetFramework=net11.0 --artifacts-path "$GITHUB_WORKSPACE/artifacts/bundled-designer-net11" \
+              --logger "trx;LogFileName=net10-only-assets.trx" --results-directory "$GITHUB_WORKSPACE/test-results/bundled-designer-net11" \
+              --filter "FullyQualifiedName~TheTargetLabelExplainsOlderBundledAssetsWhenRelevant"
+
+          mkdir blazor-compiler-feed
+          cp "$BASALT_RAZORVB_PACKAGES/Basalt.Razor.Vb.$razor_version.nupkg" blazor-compiler-feed/
+          BASALT_RAZORVB_PACKAGES="$sdk_directory/blazor-compiler-feed" \
+            dotnet test "$GITHUB_WORKSPACE/tests/Basalt.Tests/Basalt.Tests.csproj" -c Release --no-build --nologo \
+              -p:BasaltShellTargetFramework=net11.0 --artifacts-path "$GITHUB_WORKSPACE/artifacts/bundled-designer-net11" \
+              --logger 'trx;LogFileName=blazor-compiler-only.trx' --results-directory "$GITHUB_WORKSPACE/test-results/bundled-designer-net11" \
+              --filter 'FullyQualifiedName~RazorNet11TemplatesBuildTheGeneratedProject&DisplayName~BlazorNet11' \
+              -- RunConfiguration.TreatNoTestsAsError=true
+        env:
+          BASALT_WINFORMS_PACKAGES: ${{ github.workspace }}/artifacts/net11
+          BASALT_RAZORVB_PACKAGES: ${{ github.workspace }}/artifacts/net11
+          BASALT_VERIFY_NATIVE_ASSETS: '1'
+          BASALT_TEST_INTERACTIVE_WINFORMS: '1'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-bundled-designer-net11
+          path: test-results/bundled-designer-net11
+
       - uses: actions/upload-artifact@v4
         with:
           name: nupkg
-          path: artifacts/*.nupkg
+          if-no-files-found: error
+          path: |
+            artifacts/net11/*.nupkg
+            artifacts/net11/*.snupkg
+            artifacts/net11/SHA256SUMS

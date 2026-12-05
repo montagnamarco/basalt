@@ -809,6 +809,17 @@ public class TextDiffTests
     public void SaysNothingWhenNothingChanged() =>
         Assert.Equal("", TextDiff.Unified("A.vb", "same", "same"));
 
+    [Theory]
+    [InlineData("a\n", "a\n\n", "+\n")]
+    [InlineData("a\r\n\r\n", "a\r\n", "-\n")]
+    [InlineData("", "\n", "+\n")]
+    public void ShowsChangesToTrailingBlankLines(string before, string after, string changedLine)
+    {
+        var diff = TextDiff.Unified("A.vb", before, after);
+
+        Assert.Contains($"\n{changedLine}", diff);
+    }
+
     [Fact]
     public void ShowsANewFileAsAllAdded()
     {

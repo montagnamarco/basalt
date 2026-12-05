@@ -89,7 +89,7 @@ public class DrawImageTests
     }
 
     [Fact]
-    public void Three_points_map_the_image_onto_a_parallelogram()
+    public void Three_points_map_the_image_onto_a_parallelogram_with_half_pixel_sampling()
     {
         using var image = MakeSource();
         using var target = new Bitmap(5, 4);
@@ -97,12 +97,33 @@ public class DrawImageTests
         using (var graphics = Graphics.FromImage(target))
         {
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
 
             // Upper-left on the right and upper-right on the left: a mirror image.
             graphics.DrawImage(image, new[] { new PointF(4, 1), new PointF(1, 1), new PointF(4, 3) });
         }
 
         AssertCopied(target, 1, 1, mirrored: true);
+    }
+
+    [Fact]
+    public void The_default_pixel_offset_samples_integer_coordinates_in_a_mirror()
+    {
+        using var image = MakeSource();
+        using var target = new Bitmap(5, 4);
+        using var graphics = Graphics.FromImage(target);
+        graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+        graphics.DrawImage(image, new[] { new PointF(4, 1), new PointF(1, 1), new PointF(4, 3) });
+
+        for (var row = 0; row < target.Height; row++)
+        {
+            for (var column = 0; column < target.Width; column++)
+            {
+                var inside = row is 1 or 2 && column is 2 or 3;
+                var expected = inside ? Source[row - 1, 4 - column].ToArgb() : 0;
+                Assert.Equal(expected, target.GetPixel(column, row).ToArgb());
+            }
+        }
     }
 
     /// <summary>

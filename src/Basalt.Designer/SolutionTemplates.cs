@@ -1,3 +1,4 @@
+using Basalt.Core.Localization;
 using Basalt.Core.Model;
 using Basalt.Core.Platform;
 
@@ -49,7 +50,22 @@ public enum ProjectTemplate
     /// use, so this needs no runtime of its own — only the reference and a
     /// component to start from.
     /// </remarks>
-    Blazor
+    Blazor,
+
+    /// <summary>Avalonia application targeting .NET 11.</summary>
+    AvaloniaAppNet11,
+
+    /// <summary>Portable Windows Forms application targeting .NET 11.</summary>
+    WinFormsAppNet11,
+
+    /// <summary>Visual Basic Razor Pages application targeting .NET 11.</summary>
+    RazorPagesNet11,
+
+    /// <summary>Visual Basic MVC application targeting .NET 11.</summary>
+    MvcNet11,
+
+    /// <summary>Visual Basic Blazor application targeting .NET 11.</summary>
+    BlazorNet11
 }
 
 /// <summary>Which templates produce a web project.</summary>
@@ -72,7 +88,10 @@ internal static class ProjectTemplateExtensions
     public static bool UsesViews(this ProjectTemplate template) =>
         template is ProjectTemplate.RazorPages
                  or ProjectTemplate.Mvc
-                 or ProjectTemplate.Blazor;
+                 or ProjectTemplate.Blazor
+                 or ProjectTemplate.RazorPagesNet11
+                 or ProjectTemplate.MvcNet11
+                 or ProjectTemplate.BlazorNet11;
 }
 
 /// <summary>
@@ -93,6 +112,16 @@ public static partial class SolutionTemplates
         string? projectName = null,
         bool placeProjectInSolutionDirectory = false)
     {
+        var (baseTemplate, targetFramework) = template switch
+        {
+            ProjectTemplate.AvaloniaAppNet11 => (ProjectTemplate.AvaloniaApp, "net11.0"),
+            ProjectTemplate.WinFormsAppNet11 => (ProjectTemplate.WinFormsApp, "net11.0"),
+            ProjectTemplate.RazorPagesNet11 => (ProjectTemplate.RazorPages, "net11.0"),
+            ProjectTemplate.MvcNet11 => (ProjectTemplate.Mvc, "net11.0"),
+            ProjectTemplate.BlazorNet11 => (ProjectTemplate.Blazor, "net11.0"),
+            _ => (template, "net10.0")
+        };
+
         // The project is usually named after the solution, the way a brand
         // new solution's first project always is; the dialog lets that be
         // edited separately, the way Visual Studio's "Solution name" field
@@ -103,6 +132,15 @@ public static partial class SolutionTemplates
         if (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any())
             throw new IOException($"The folder '{solutionName}' already exists and is not empty.");
 
+        var requiresRazor = baseTemplate.UsesViews();
+        var razorPackages = requiresRazor ? BundledRazorPackages.TryFind(baseTemplate) : null;
+        var razorSources = requiresRazor && razorPackages is null ? RazorVbRoot(baseTemplate) : null;
+        if (requiresRazor && razorPackages is null && razorSources is null)
+            throw new IOException(Localizer.Get(StringKeys.NewSolutionRazorSupportUnavailable));
+
+        if (baseTemplate == ProjectTemplate.WinFormsApp)
+            winForms = (winForms ?? BasaltWinFormsReference.Current()).Require();
+
         // Normally the project sits in its own subfolder, the way Visual
         // Studio lays a solution out; "Place solution and project in the
         // same directory" collapses that extra level.
@@ -112,14 +150,18 @@ public static partial class SolutionTemplates
         Directory.CreateDirectory(projectDirectory);
 
         var projectPath = Path.Combine(projectDirectory, $"{project}.vbproj");
+        var razorSupport = VbHtmlSupport(baseTemplate, projectDirectory, razorPackages, razorSources);
+        var winFormsSupport = baseTemplate == ProjectTemplate.WinFormsApp
+            ? WinFormsSupport(projectDirectory, winForms!)
+            : "";
 
         await File.WriteAllTextAsync(
-            projectPath, ProjectFile(template, winForms), ct).ConfigureAwait(false);
+            projectPath, ProjectFile(baseTemplate, targetFramework, winFormsSupport, razorSupport), ct).ConfigureAwait(false);
 
         string? mainWindowXaml = null;
         string? mainFormDesigner = null;
 
-        switch (template)
+        switch (baseTemplate)
         {
             case ProjectTemplate.AvaloniaApp:
                 mainWindowXaml = await WriteAvaloniaAppAsync(
@@ -176,6 +218,19 @@ public static partial class SolutionTemplates
         {
             MainFormDesignerPath = mainFormDesigner,
         };
+    }
+
+    /// <summary>Returns the reason a template cannot create a buildable project, if support is missing.</summary>
+    public static string? MissingTemplateSupportMessage(ProjectTemplate template)
+    {
+        if (template is ProjectTemplate.WinFormsApp or ProjectTemplate.WinFormsAppNet11)
+            return BasaltWinFormsReference.Current().IsAvailable
+                ? null
+                : Localizer.Get(StringKeys.NewSolutionWinFormsSupportUnavailable);
+
+        return HasRequiredRazorSupport(template)
+            ? null
+            : Localizer.Get(StringKeys.NewSolutionRazorSupportUnavailable);
     }
 
     /// <summary>
@@ -282,7 +337,8 @@ public static partial class SolutionTemplates
             """, ct).ConfigureAwait(false);
     }
 
-    private static string ProjectFile(ProjectTemplate template, BasaltWinFormsReference? winForms)
+    private static string ProjectFile(ProjectTemplate template, string targetFramework,
+        string winFormsSupport, string razorSupport)
     {
         var outputType = template switch
         {
@@ -327,14 +383,14 @@ public static partial class SolutionTemplates
         // An empty RootNamespace: VB prepends it to the Namespace declared in
         // the files, which would otherwise produce doubled-up type names.
         return $"""
-            <Project Sdk="{sdk}">
+            <Project Sdk="{sdk}" TreatAsLocalProperty="RestoreAdditionalProjectSources">
 
               <PropertyGroup>{outputTypeElement}
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFramework>{targetFramework}</TargetFramework>
                 <Nullable>enable</Nullable>
                 <RootNamespace></RootNamespace>
               </PropertyGroup>
-            {avaloniaPackages}{testPackages}{VbHtmlSupport(template)}{WinFormsSupport(template, winForms)}
+            {avaloniaPackages}{testPackages}{razorSupport}{winFormsSupport}
             </Project>
             """;
     }
@@ -697,9 +753,12 @@ public static partial class SolutionTemplates
     /// to the generated project, which sits two levels below the repository
     /// that provides the generator.
     /// </summary>
-    private static string VbHtmlSupport(ProjectTemplate template)
+    private static string VbHtmlSupport(
+        ProjectTemplate template, string projectDirectory, BundledRazorPackages? packages, string? sourceRoot)
     {
         if (!template.UsesViews()) return "";
+        if (packages is not null)
+            return packages.CopyToProject(projectDirectory, includeAspNetCore: template != ProjectTemplate.Blazor);
 
         // Project references rather than a package: the generator is not
         // published to NuGet, so the generated project points at wherever this
@@ -721,7 +780,7 @@ public static partial class SolutionTemplates
             holding Basalt.Razor.Vb if this project is moved.
           -->
           <PropertyGroup>
-            <RazorVbPath>{RazorVbRoot()}</RazorVbPath>
+            <RazorVbPath>{System.Security.SecurityElement.Escape(sourceRoot)}</RazorVbPath>
             <!--
               What the package's props would set: the project folder, from which
               views are registered by path and components namespaced by folder.
@@ -772,27 +831,34 @@ public static partial class SolutionTemplates
     /// generated project references the same copy of the generator the IDE
     /// itself was built from.
     /// </summary>
-    private static string RazorVbRoot()
+    private static string? RazorVbRoot(ProjectTemplate template)
     {
         // An explicit setting wins: it lets the IDE point generated projects at
         // wherever it was installed, and lets tests point at the repository.
         var configured = Environment.GetEnvironmentVariable("BASALT_RAZORVB_PATH");
-        if (!string.IsNullOrWhiteSpace(configured)) return configured!;
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return HasRazorProjects(configured, template) ? Path.GetFullPath(configured) : null;
+        }
 
         var directory = AppContext.BaseDirectory;
 
         while (directory is not null)
         {
-            var candidate = Path.Combine(directory, "src", "Basalt.Razor.Vb");
-            if (Directory.Exists(candidate)) return Path.Combine(directory, "src");
+            var candidate = Path.Combine(directory, "src");
+            if (HasRazorProjects(candidate, template)) return candidate;
 
             directory = Path.GetDirectoryName(directory);
         }
 
-        // Not found: a relative guess the user can correct, rather than a path
-        // that silently points nowhere.
-        return "../../../src";
+        return null;
     }
+
+    private static bool HasRazorProjects(string directory, ProjectTemplate template) =>
+        File.Exists(Path.Combine(directory, "Basalt.Razor.Vb", "Basalt.Razor.Vb.csproj"))
+        && File.Exists(Path.Combine(directory, "Basalt.Razor.Vb.Generator", "Basalt.Razor.Vb.Generator.csproj"))
+        && (template is ProjectTemplate.Blazor or ProjectTemplate.BlazorNet11
+            || File.Exists(Path.Combine(directory, "Basalt.Razor.Vb.AspNetCore", "Basalt.Razor.Vb.AspNetCore.csproj")));
 
     private static async Task<string> WriteAvaloniaAppAsync(
         string directory, string name, CancellationToken ct)

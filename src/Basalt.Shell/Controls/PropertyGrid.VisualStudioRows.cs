@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -28,9 +29,10 @@ public sealed partial class PropertyGrid
         Grid.SetColumn(labelText, 1);
         if (property.IsExpandable)
         {
+            var expanded = _expandedProperties.Contains(property.Name);
             var expand = new Button
             {
-                Content = _expandedProperties.Contains(property.Name) ? "−" : "+",
+                Content = expanded ? "−" : "+",
                 Width = 15,
                 Height = 18,
                 MinHeight = 0,
@@ -38,6 +40,8 @@ public sealed partial class PropertyGrid
                 BorderThickness = new Thickness(0),
                 FontSize = WinFormsPropertyGridPalette.FontSize,
             };
+            var action = expanded ? StringKeys.PropertyGridCollapseProperty : StringKeys.PropertyGridExpandProperty;
+            AutomationProperties.SetName(expand, Localizer.Get(action, property.DisplayName ?? property.Name));
             VisualStudioPalette.StyleButton(expand, Brushes.Transparent);
             expand.Click += (_, _) => ToggleVisualStudioExpansion(property);
             labelContent.Children.Add(expand);

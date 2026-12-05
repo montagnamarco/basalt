@@ -1,3 +1,6 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using Basalt.Core.Localization;
 using Basalt.Core.Services;
@@ -41,6 +44,15 @@ public partial class MainWindow
         await ViewModel.SaveAllAsync();
 
         var test = chosen[0];
+        var frameworks = await _testService.GetDebugFrameworksAsync(test.ProjectPath);
+        string? targetFramework = null;
+        if (frameworks.Count > 1)
+        {
+            targetFramework = await ChooseDebugTestFrameworkAsync(frameworks);
+            if (targetFramework is null) return;
+        }
+
+        if (_debug.IsRunning || _testRunInProgress) return;
 
         ViewModel.WriteOutput($"[test] {Localizer.Get(StringKeys.TestDebugging, test.FullyQualifiedName)}");
 
@@ -61,7 +73,7 @@ public partial class MainWindow
                     // On a thread of the pool, while the host waits: the attach is made on the interface thread.
                     processId => Dispatcher.UIThread.Post(() => Guarded.Run(
                         () => AttachToTestHostAsync(processId, run), ViewModel.WriteOutput, "test")),
-                    run.Token)
+                    run.Token, targetFramework)
                 .ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException)
@@ -80,6 +92,38 @@ public partial class MainWindow
 
         _tests.ShowResults(results);
         _toolbar?.RefreshAvailability();
+    }
+
+    private Task<string?> ChooseDebugTestFrameworkAsync(IReadOnlyList<string> frameworks)
+    {
+        var title = Localizer.Get(StringKeys.TestDebugFrameworkTitle);
+        var picker = new ComboBox
+        {
+            ItemsSource = frameworks,
+            SelectedIndex = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        Avalonia.Automation.AutomationProperties.SetName(picker, title);
+        var start = new Button { Content = Localizer.Get(StringKeys.TestDebugFrameworkStart), IsDefault = true };
+        var cancel = new Button { Content = Localizer.Get(StringKeys.ButtonCancel), IsCancel = true };
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 360,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(20),
+                Spacing = 16,
+                Children = { picker, DialogButtons.Row(start, cancel) }
+            }
+        };
+
+        start.Click += (_, _) => dialog.Close(picker.SelectedItem as string);
+        cancel.Click += (_, _) => dialog.Close();
+        return dialog.ShowDialog<string?>(this);
     }
 
     /// <summary>Debugs the test selected in the Test Explorer, as its Debug button does. For tests.</summary>

@@ -1,9 +1,10 @@
 using System.Drawing;
+using System.Windows.Forms.Internal.Rendering;
 
 namespace System.Windows.Forms.Internal.Skins;
 
 /// <summary>
-/// The Windows 2000 look: flat colours from SystemColors and the two-line
+/// The classic Windows look with flat system colors and two-line
 /// three-dimensional edges of the classic theme.
 /// </summary>
 internal sealed class ClassicSkin : Skin
@@ -97,8 +98,8 @@ internal sealed class ClassicSkin : Skin
     {
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
 
-        using var first = new SolidBrush(topLeft);
-        using var second = new SolidBrush(bottomRight);
+        using var first = new SolidBrush(ClassicControlPalette.Resolve(topLeft));
+        using var second = new SolidBrush(ClassicControlPalette.Resolve(bottomRight));
 
         graphics.FillRectangle(first, bounds.Left, bounds.Top, bounds.Width - 1, 1);
         graphics.FillRectangle(first, bounds.Left, bounds.Top, 1, bounds.Height - 1);

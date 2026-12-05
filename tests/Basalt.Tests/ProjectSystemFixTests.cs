@@ -213,6 +213,31 @@ public sealed class LaunchSettingsLocationFixTests : IDisposable
         Assert.False(File.Exists(legacy));
         Assert.Equal("http://localhost:7001", LaunchSettings.Load(project).ApplicationUrl);
     }
+
+    [AvaloniaFact]
+    public async Task OpeningAVisualBasicProjectPreservesItsOriginalLaunchSettings()
+    {
+        var project = WriteVbProject("<TargetFramework>net10.0</TargetFramework>");
+        var legacyDirectory = Path.Combine(_root, "Properties");
+        Directory.CreateDirectory(legacyDirectory);
+        var legacy = Path.Combine(legacyDirectory, LaunchSettingsLocation.FileName);
+        const string originalSettings = """
+            {
+              "profiles": {
+                "App": { "commandName": "Project", "applicationUrl": "http://localhost:7001" }
+              }
+            }
+            """;
+        File.WriteAllText(legacy, originalSettings);
+
+        using var viewModel = new MainWindowViewModel();
+        await viewModel.OpenSolutionAsync(project);
+
+        Assert.Equal(project, viewModel.SolutionPath);
+        Assert.Equal(originalSettings, File.ReadAllText(legacy));
+        Assert.False(File.Exists(LaunchSettingsLocation.PathOf(project)));
+        Assert.Equal("http://localhost:7001", LaunchSettings.Load(project).ApplicationUrl);
+    }
 }
 
 /// <summary>

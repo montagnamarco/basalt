@@ -138,9 +138,12 @@ public sealed class PublishService
         var folder = request.OutputFolderFor(target);
         var lines = new List<string>();
 
-        var arguments = BuildArguments(request.ProjectPath, target, folder, request.Configuration, compatibility);
+        // Match the build's directory spelling so MSBuild reuses the same project identity.
+        var physicalDirectory = PathIdentity.Canonical(project.ProjectDirectory);
+        var physicalProjectPath = Path.Combine(physicalDirectory, Path.GetFileName(request.ProjectPath));
+        var arguments = BuildArguments(physicalProjectPath, target, folder, request.Configuration, compatibility);
         lock (StartedArguments) StartedArguments.Add(arguments);
-        var startInfo = CreateStartInfo(project.ProjectDirectory, arguments);
+        var startInfo = CreateStartInfo(physicalDirectory, arguments);
 
         using var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
 

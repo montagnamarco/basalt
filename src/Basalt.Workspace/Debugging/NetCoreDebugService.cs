@@ -158,11 +158,13 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
         var client = await StartAdapterAsync(ct).ConfigureAwait(false);
         if (client is null) return;
 
+        CancellationToken sessionToken;
         lock (_stopStateGate)
         {
             if (!ReferenceEquals(_client, client)) return;
             _prefixAsGiven = prefix;
             _detachOnStop = false;
+            sessionToken = _sessionLifetime.Token;
         }
 
         var launch = new JsonObject
@@ -184,6 +186,12 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
 
         try
         {
+            using (var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, sessionToken))
+            {
+                await PrepareLaunchSymbolsAsync(assemblyPath, preparation.Token).ConfigureAwait(false);
+                preparation.Token.ThrowIfCancellationRequested();
+            }
+
             client.Send("launch", launch);
 
             await ReadyForBreakpointsAsync(client, ct).ConfigureAwait(false);
@@ -669,20 +677,35 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
             ? ResumeAtStopAsync(command, stop, reportResume: true, ct)
             : Task.CompletedTask;
 
-    public async Task<IReadOnlyList<StackFrame>> GetCallStackAsync(CancellationToken ct = default)
-    {
-        var client = _client;
-        if (client is null || !IsPaused) return [];
+    public Task<IReadOnlyList<StackFrame>> GetCallStackAsync(CancellationToken ct = default) =>
+        ReadCallStackAsync(threadId: null, ct);
 
-        var response = await client.SendAsync("stackTrace", new JsonObject
+    /// <summary>Reads a thread's frames without changing the execution thread.</summary>
+    public Task<IReadOnlyList<StackFrame>> GetThreadCallStackAsync(int threadId, CancellationToken ct = default) =>
+        ReadCallStackAsync(threadId, ct);
+
+    private async Task<IReadOnlyList<StackFrame>> ReadCallStackAsync(int? threadId, CancellationToken ct)
+    {
+        var stop = CaptureExecutionStop();
+        if (stop is null) return [];
+
+        Task<JsonObject> pending;
+        lock (_stopStateGate)
         {
-            ["threadId"] = _currentThread
-        }, ct).ConfigureAwait(false);
+            if (!IsCurrentExecutionStop(stop)) return [];
+
+            pending = stop.Client.SendAsync("stackTrace", new JsonObject
+            {
+                ["threadId"] = threadId ?? stop.ThreadId
+            }, ct);
+        }
+
+        var response = await pending.ConfigureAwait(false);
 
         var frames = response["body"]?["stackFrames"] as JsonArray;
         if (frames is null) return [];
 
-        return frames
+        var stack = frames
             .OfType<JsonObject>()
             .Select(f =>
             {
@@ -693,9 +716,18 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
                 return new StackFrame(
                     IsBasicSource(SourcePathOf(f)) ? VbDisplay.FrameName(name) : name,
                     AsGiven((f["source"] as JsonObject)?["path"]?.GetValue<string>()),
-                    f["line"]?.GetValue<int>() ?? 0);
+                    f["line"]?.GetValue<int>() ?? 0)
+                {
+                    ModuleId = f["moduleId"]?.ToJsonString(),
+                    DebugDocumentPath = f["source"]?["path"]?.GetValue<string>()
+                };
             })
             .ToList();
+
+        lock (_stopStateGate)
+        {
+            return IsCurrentExecutionStop(stop) ? stack : [];
+        }
     }
 
     /// <summary>Reports a path in the spelling the IDE knows it by.</summary>
@@ -722,25 +754,32 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     public async Task<IReadOnlyList<VariableValue>> GetLocalsAsync(
         int frameIndex, CancellationToken ct = default)
     {
-        var client = _client;
+        var stop = CaptureExecutionStop();
+        if (stop is null) return [];
 
-        if (client is null || !IsPaused) return [];
-
-        var frames = await ReadFramesAsync(client, ct).ConfigureAwait(false);
-
+        var frames = await ReadFramesAsync(stop, ct).ConfigureAwait(false);
         if (frameIndex < 0 || frameIndex >= frames.Count || frames[frameIndex].Id is not { } frameId) return [];
 
-        var locals = await ReadLocalsAsync(client, frameId, ct).ConfigureAwait(false);
-        var basic = IsBasicSource(frames[frameIndex].SourcePath);
+        Task<IReadOnlyList<VariableValue>> pending;
+        lock (_stopStateGate)
+        {
+            if (!IsCurrentExecutionStop(stop)) return [];
+            pending = ReadLocalsAsync(stop.Client, frameId, ct);
+        }
 
-        // Children opened later in the Variables panel belong to the frame read last.
-        _expandAsBasic = basic;
+        var locals = await pending.ConfigureAwait(false);
+        var basic = IsBasicSource(frames[frameIndex].SourcePath);
+        lock (_stopStateGate)
+        {
+            if (!IsCurrentExecutionStop(stop)) return [];
+            _expandAsBasic = basic;
+        }
 
         return basic ? [.. locals.Select(AsBasic)] : locals;
     }
 
     /// <summary>Whether the variables expanded next are written as Visual Basic: those of the frame read last.</summary>
-    private volatile bool _expandAsBasic;
+    private bool _expandAsBasic;
 
     /// <summary>A variable written as Visual Basic: Me, Integer, Nothing.</summary>
     private static VariableValue AsBasic(VariableValue value) => value with
@@ -880,13 +919,25 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     public async Task<IReadOnlyList<VariableValue>> ExpandAsync(
         int variablesReference, CancellationToken ct = default)
     {
-        var client = _client;
+        var stop = CaptureExecutionStop();
+        if (stop is null || variablesReference == 0) return [];
 
-        if (client is null || !IsPaused || variablesReference == 0) return [];
+        bool basic;
+        Task<List<VariableValue>> pending;
+        lock (_stopStateGate)
+        {
+            if (!IsCurrentExecutionStop(stop)) return [];
+            basic = _expandAsBasic;
+            pending = ReadVariablesAsync(stop.Client, variablesReference, ct);
+        }
 
-        var children = await ReadVariablesAsync(client, variablesReference, ct).ConfigureAwait(false);
+        var children = await pending.ConfigureAwait(false);
+        lock (_stopStateGate)
+        {
+            if (!IsCurrentExecutionStop(stop)) return [];
+        }
 
-        return _expandAsBasic ? [.. children.Select(AsBasic)] : children;
+        return basic ? [.. children.Select(AsBasic)] : children;
     }
 
     /// <summary>The children of a reference, asked on the connection the caller read once: Stop clears the field.</summary>
@@ -918,31 +969,23 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     /// hover and the Variables panel ask at once, on pool threads, and a list shared between them was read
     /// half rewritten.
     /// </summary>
-    private async Task<IReadOnlyList<FrameRef>> ReadFramesAsync(IDapConnection client, CancellationToken ct)
+    private async Task<IReadOnlyList<FrameRef>> ReadFramesAsync(ExecutionStop stop, CancellationToken ct)
     {
-        // Read before the stack: a shift measured on these frames must be filed under the stop they belong to.
-        var generation = Volatile.Read(ref _stopGeneration);
-
-        var response = await client.SendAsync("stackTrace", new JsonObject
+        Task<JsonObject> pending;
+        lock (_stopStateGate)
         {
-            ["threadId"] = _currentThread
-        }, ct).ConfigureAwait(false);
+            if (!IsCurrentExecutionStop(stop)) return [];
+            pending = stop.Client.SendAsync("stackTrace", new JsonObject { ["threadId"] = stop.ThreadId }, ct);
+        }
 
+        var response = await pending.ConfigureAwait(false);
         if (response["body"]?["stackFrames"] is not JsonArray frames) return [];
 
-        var shift = await FrameIdShiftAsync(client, frames, generation, ct).ConfigureAwait(false);
-
-        return [.. frames.OfType<JsonObject>().Select(f => new FrameRef((f["id"]?.GetValue<int>() ?? 0) + shift, SourcePathOf(f)))];
-
+        return await ResolveFrameReferencesAsync(stop.Client, frames, stop.ThreadId, stop.Generation, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The shift measured at one stop. A whole object, swapped at once: callers on several threads read it.</summary>
-    private sealed record MeasuredShift(int Generation, int? Shift);
-
-    private volatile MeasuredShift? _measuredShift;
-
     /// <summary>
-    /// What to add to a frame's id to reach that frame's locals and evaluation.
+    /// What to add to a frame's id when the adapter cannot expose the underlying stack through paging.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -954,25 +997,16 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
     /// carry a module, which is how the two are told apart.
     /// </para>
     /// <para>
-    /// The number is found once per stop, from the bottom: the last id the adapter answers for is Main's, so
+    /// The older fallback estimates the shift from the bottom: when the last id the adapter answers for is Main's,
     /// the ids past the listed frames are the hidden ones. Measured on both cases above: the last ids were 3,
-    /// for three and for two listed frames. Hidden frames between listed ones (a lambda run by a library
-    /// method) cannot be placed this way; the frames below them stay right.
+    /// for three and for two listed frames. This estimate cannot account for frames below Main or between
+    /// reported methods.
     /// </para>
     /// </remarks>
     /// <returns>The shift, or null when it cannot be measured.</returns>
-    private async Task<int?> FrameIdShiftAsync(IDapConnection client, JsonArray frames, int generation, CancellationToken ct)
+    private static async Task<int?> FrameIdShiftAsync(
+        IDapConnection client, IReadOnlyList<JsonObject> listed, CancellationToken ct)
     {
-        if (_stopReason != "exception"
-            || frames.FirstOrDefault() is not JsonObject top
-            || top["moduleId"]?.GetValue<string>() is not (null or ""))
-        {
-            return 0;
-        }
-
-        if (_measuredShift is { } measured && measured.Generation == generation) return measured.Shift;
-
-        var listed = frames.OfType<JsonObject>().ToList();
         var firstId = listed[0]["id"]?.GetValue<int>() ?? 0;
 
         // The last id the adapter knows is the outermost frame, Main; the hidden frames are the ones above the
@@ -995,11 +1029,7 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
 
         // Nothing known where Main should be, or no end within reach (more hidden frames than are looked through):
         // no locals are shown rather than another frame's.
-        int? shift = lastKnown < 0 || !endFound ? null : lastKnown - (firstId + listed.Count - 1);
-
-        _measuredShift = new MeasuredShift(generation, shift);
-
-        return shift;
+        return lastKnown < 0 || !endFound ? null : lastKnown - (firstId + listed.Count - 1);
     }
 
     /// <summary>How many hidden library frames above a listed one are looked through.</summary>
@@ -1059,7 +1089,7 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
                 preparation = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.Token);
             }
 
-            var frames = await ReadFramesAsync(client, preparation?.Token ?? ct).ConfigureAwait(false);
+            var frames = await ReadFramesAsync(stop, preparation?.Token ?? ct).ConfigureAwait(false);
             if (frameIndex < 0 || frameIndex >= frames.Count) return null;
 
             var frameId = frames[frameIndex].Id;
@@ -1185,19 +1215,16 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
                 ["threadId"] = context.ThreadId
             }, ct).ConfigureAwait(false);
 
-            var frames = trace["body"]?["stackFrames"] as JsonArray;
-            var frame = frames is not null && frameIndex >= 0 && frameIndex < frames.Count
-                ? frames[frameIndex] as JsonObject
-                : null;
-            if (frame?["id"] is null) return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateNoValue));
+            if (trace["body"]?["stackFrames"] is not JsonArray frames || frameIndex < 0 || frameIndex >= frames.Count)
+                return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateNoValue));
 
-            var sourcePath = SourcePathOf(frame);
-            var frameId = frame["id"]!.GetValue<int>();
-            if (await FrameIdShiftAsync(client, frames!, generation, ct).ConfigureAwait(false) is not { } shift)
-                return new ReplEvaluation(false, "");
-
-            var effectiveFrameId = frameId + shift;
+            var references = await ResolveFrameReferencesAsync(
+                client, frames, context.ThreadId, generation, ct).ConfigureAwait(false);
             if (!IsCurrentAssignment(stop, context)) return StaleAssignment();
+            if (frameIndex >= references.Count || references[frameIndex].Id is not { } effectiveFrameId)
+                return new ReplEvaluation(false, Localizer.Get(StringKeys.ImmediateNoValue));
+
+            var sourcePath = references[frameIndex].SourcePath;
 
             if (IsPlainName(text))
             {
@@ -1352,6 +1379,7 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
             // be dispatched after the session has been given up.
             MarkExited();
             _client = null;
+            _debugModulePaths.Clear();
             _breakpointsReady = false;
             AdvanceStopGeneration(paused: false);
             _sessionLifetime.Cancel();
@@ -1385,6 +1413,10 @@ public sealed partial class NetCoreDebugService : IDebugSessionService
 
         switch (dapEvent.Name)
         {
+            case "module":
+                TrackDebugModule(sender, dapEvent.Body);
+                break;
+
             case "stopped":
                 lock (_stopStateGate)
                 {

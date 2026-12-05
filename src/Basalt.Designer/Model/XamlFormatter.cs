@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Basalt.Designer.Model;
@@ -29,35 +30,60 @@ public static class XamlFormatter
     /// Formats a document.
     /// </summary>
     /// <param name="indent">Spaces per level; the file's own where known.</param>
-    public static string Format(XDocument document, int indent = 2)
+    public static string Format(XDocument document, int indent = 2) =>
+        Format(document, indent, "\n");
+
+    private static string Format(XDocument document, int indent, string lineEnding)
     {
-        if (document.Root is not { } root) return "";
+        if (document.Root is null) return "";
 
         var text = new StringBuilder();
 
         if (document.Declaration is { } declaration)
-            text.Append(declaration).Append('\n');
+            text.Append(declaration).Append(lineEnding);
 
-        Write(text, root, 0, indent);
+        foreach (var node in document.Nodes())
+        {
+            if (node is XElement root)
+                Write(text, root, 0, indent, lineEnding);
+            else if (node is not XText)
+                text.Append(node.ToString(SaveOptions.DisableFormatting)).Append(lineEnding);
+        }
 
-        return text.ToString().TrimEnd() + "\n";
+        return text.ToString().TrimEnd() + lineEnding;
     }
 
     /// <summary>Formats the document behind a <see cref="XamlDocument"/>.</summary>
     public static string Format(XamlDocument document, int indent = 2) =>
-        Format(document.Xml, indent);
+        Format(document.Xml, indent, document.LineEnding);
 
-    private static void Write(StringBuilder text, XElement element, int depth, int unit)
+    private static void Write(StringBuilder text, XElement element, int depth, int unit, string lineEnding)
     {
         var pad = new string(' ', depth * unit);
+        if (HasSignificantLayout(element))
+        {
+            text.Append(pad);
+            using (var writer = XmlWriter.Create(text, new XmlWriterSettings
+            {
+                ConformanceLevel = ConformanceLevel.Fragment,
+                NewLineHandling = NewLineHandling.Entitize
+            }))
+            {
+                element.WriteTo(writer);
+            }
 
-        var open = OpenTag(element, pad, unit);
+            text.Append(lineEnding);
+            return;
+        }
+
+        var name = QualifiedName(element);
+        var open = OpenTag(element, pad, name, lineEnding);
 
         // Nothing inside: the tag closes itself, which is how an empty
         // control is written everywhere else.
         if (!element.Nodes().Any(IsContent))
         {
-            text.Append(pad).Append(open).Append(" />\n");
+            text.Append(pad).Append(open).Append(" />").Append(lineEnding);
             return;
         }
 
@@ -68,35 +94,28 @@ public static class XamlFormatter
         {
             text.Append(pad).Append(open).Append('>')
                 .Append(Escape(content))
-                .Append("</").Append(element.Name.LocalName).Append(">\n");
+                .Append("</").Append(name).Append('>').Append(lineEnding);
             return;
         }
 
-        text.Append(pad).Append(open).Append(">\n");
+        text.Append(pad).Append(open).Append('>').Append(lineEnding);
 
         foreach (var node in element.Nodes())
         {
             switch (node)
             {
                 case XElement child:
-                    Write(text, child, depth + 1, unit);
+                    Write(text, child, depth + 1, unit, lineEnding);
                     break;
 
                 case XComment comment:
                     text.Append(new string(' ', (depth + 1) * unit))
-                        .Append("<!--").Append(comment.Value).Append("-->\n");
-                    break;
-
-                // Text among elements is content the author put there, and
-                // it keeps its own line rather than being folded away.
-                case XText inner when !IsWhitespace(inner):
-                    text.Append(new string(' ', (depth + 1) * unit))
-                        .Append(Escape(inner.Value.Trim())).Append('\n');
+                        .Append("<!--").Append(comment.Value).Append("-->").Append(lineEnding);
                     break;
             }
         }
 
-        text.Append(pad).Append("</").Append(element.Name.LocalName).Append(">\n");
+        text.Append(pad).Append("</").Append(name).Append('>').Append(lineEnding);
     }
 
     /// <summary>
@@ -108,9 +127,8 @@ public static class XamlFormatter
     /// up under the first. Short tags stay whole, since a Button with one
     /// attribute reads worse split in two.
     /// </remarks>
-    private static string OpenTag(XElement element, string pad, int unit)
+    private static string OpenTag(XElement element, string pad, string name, string lineEnding)
     {
-        var name = QualifiedName(element);
         var attributes = element.Attributes().Where(a => !a.IsNamespaceDeclaration || Declares(element, a)).ToList();
 
         if (attributes.Count == 0) return "<" + name;
@@ -122,23 +140,28 @@ public static class XamlFormatter
         if (pad.Length + oneLine.Length <= Width) return oneLine;
 
         // Under the element's own name, which is where the eye already is.
-        var aligned = "\n" + pad + new string(' ', name.Length + 2);
+        var aligned = lineEnding + pad + new string(' ', name.Length + 2);
 
         return "<" + name + " " + string.Join(aligned, written);
     }
 
     /// <summary>Whether a namespace declaration belongs on this element.</summary>
     /// <remarks>
-    /// LINQ-to-XML reports inherited namespaces on every element that uses
-    /// them; only the one that actually declared it should write it out, or
-    /// every child repeats the whole set.
+    /// A declaration repeated on a child is redundant only when the parent
+    /// already binds that prefix to the same namespace.
     /// </remarks>
     private static bool Declares(XElement element, XAttribute attribute) =>
-        element.Parent is null
-        || element.Parent.Attributes().All(a => a.Name != attribute.Name);
+        element.Parent?.Attribute(attribute.Name)?.Value != attribute.Value;
 
-    private static string Attribute(XAttribute attribute) =>
-        $"{QualifiedName(attribute)}=\"{Escape(attribute.Value)}\"";
+    private static string Attribute(XAttribute attribute)
+    {
+        // XML parsers normalize literal attribute whitespace to spaces.
+        var value = Escape(attribute.Value)
+            .Replace("\t", "&#x9;", StringComparison.Ordinal)
+            .Replace("\n", "&#xA;", StringComparison.Ordinal)
+            .Replace("\r", "&#xD;", StringComparison.Ordinal);
+        return $"{QualifiedName(attribute)}=\"{value}\"";
+    }
 
     /// <summary>The name as it is written, prefix and all.</summary>
     private static string QualifiedName(XElement element) =>
@@ -158,6 +181,16 @@ public static class XamlFormatter
         var prefix = scope?.GetPrefixOfNamespace(name.Namespace);
 
         return string.IsNullOrEmpty(prefix) ? "" : prefix + ":";
+    }
+
+    private static bool HasSignificantLayout(XElement element)
+    {
+        if ((string?)element.Attribute(XNamespace.Xml + "space") == "preserve") return true;
+        if (element.Nodes().OfType<XCData>().Any()) return true;
+
+        // Indenting between text and other nodes would insert whitespace into the content.
+        return element.Nodes().OfType<XText>().Any(text => !IsWhitespace(text))
+            && element.Nodes().Any(node => node is not XText);
     }
 
     /// <summary>Whether an element holds text and nothing else.</summary>

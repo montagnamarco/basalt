@@ -25,7 +25,173 @@ namespace Basalt.Tests;
 [Collection(SettingsFileCollection.Name)]
 public sealed class SolutionExplorerProjectNodeTests : IDisposable
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExplicitlyLinkedFilesAppearAtTheirVirtualProjectPath(bool useAttribute)
+    {
+        var app = Directory.CreateDirectory(Path.Combine(_root, "App")).FullName;
+        var shared = Directory.CreateDirectory(Path.Combine(_root, "Shared")).FullName;
+        var sourcePath = Path.Combine(shared, "Settings.vb");
+        File.WriteAllText(sourcePath, "Public Class Settings\nEnd Class");
+        var projectPath = Path.Combine(app, "App.vbproj");
+        var link = useAttribute
+            ? """<Compile Include="..\Shared\Settings.vb" Link="Common\Shared Settings.vb" />"""
+            : """<Compile Include="..\Shared\Settings.vb"><Link>Common\Shared Settings.vb</Link></Compile>""";
+        File.WriteAllText(projectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                {link}
+              </ItemGroup>
+            </Project>
+            """);
+
+        var explorer = new SolutionExplorerViewModel();
+        explorer.Load(projectPath);
+
+        var folder = Assert.Single(Assert.Single(explorer.Roots).Children);
+        Assert.Equal("Common", folder.Name);
+        Assert.False(folder.CanRenameOrDelete);
+        var linkedFile = Assert.Single(folder.Children);
+        Assert.Equal("Shared Settings.vb", linkedFile.Name);
+        Assert.Equal(sourcePath, linkedFile.Path);
+        Assert.True(linkedFile.IsOpenable);
+        Assert.False(linkedFile.CanRenameOrDelete);
+        Assert.True(explorer.SelectPath(sourcePath));
+        Assert.Same(linkedFile, explorer.SelectedNode);
+    }
+
     private readonly string _root = Directory.CreateTempSubdirectory("basalt-project-node-").FullName;
+
+    [AvaloniaFact]
+    public async Task OpeningAnotherVirtualLinkDuringAQueuedOpenUsesItsDesignerContext()
+    {
+        var path = Path.Combine(_root, "Shared.axaml");
+        await File.WriteAllTextAsync(path, """<UserControl xmlns="https://github.com/avaloniaui" />""");
+        var project = Path.Combine(_root, "App.vbproj");
+        var firstLink = new SolutionTreeNode("First.axaml", path, NodeKind.XamlFile)
+        {
+            IsLinked = true,
+            OwningProjectPath = project,
+            LinkedProjectFilePath = Path.Combine(_root, "First", "Shared.axaml")
+        };
+        var secondLink = new SolutionTreeNode("Second.axaml", path, NodeKind.XamlFile)
+        {
+            IsLinked = true,
+            OwningProjectPath = project,
+            LinkedProjectFilePath = Path.Combine(_root, "Second", "Shared.axaml")
+        };
+
+        using var viewModel = new MainWindowViewModel();
+        Task? secondOpen = null;
+        viewModel.Opened += OpenSecondLink;
+        await viewModel.OpenExplorerDesignerAsync(firstLink);
+        await Assert.IsAssignableFrom<Task>(secondOpen);
+
+        var document = Assert.Single(viewModel.OpenDocuments);
+        Assert.Same(document, viewModel.ActiveDocument);
+        Assert.Equal(secondLink.LinkedProjectFilePath, document.LinkedProjectFilePath);
+
+        void OpenSecondLink(object? sender, (string Path, bool IsSolution) opened)
+        {
+            viewModel.Opened -= OpenSecondLink;
+            secondOpen = viewModel.OpenExplorerDesignerAsync(secondLink);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task LinkedWinFormsCompanionsAreNestedUnderTheVirtualForm()
+    {
+        var app = Directory.CreateDirectory(Path.Combine(_root, "App")).FullName;
+        var shared = Directory.CreateDirectory(Path.Combine(_root, "Shared")).FullName;
+        var designerPath = Path.Combine(shared, "Form1.Designer.vb");
+        File.WriteAllText(Path.Combine(shared, "Form1.vb"), "Public Class Form1");
+        File.WriteAllText(designerPath, "Partial Class Form1");
+        File.WriteAllText(Path.Combine(shared, "Form1.resx"), "<root />");
+        var projectPath = Path.Combine(app, "App.vbproj");
+        File.WriteAllText(projectPath, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <Compile Include="../Shared/Form1.Designer.vb" Link="Views/SharedForm.Designer.vb" />
+                <EmbeddedResource Include="../Shared/Form1.resx" Link="Views/SharedForm.resx" />
+                <Compile Include="../Shared/Form1.vb" Link="Views/SharedForm.vb" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        var explorer = new SolutionExplorerViewModel();
+        explorer.Load(projectPath);
+
+        var folder = Assert.Single(Assert.Single(explorer.Roots).Children);
+        var form = Assert.Single(folder.Children);
+        Assert.Equal("SharedForm.vb", form.Name);
+        Assert.True(form.IsDesignable);
+        Assert.Equal(designerPath, form.DesignerPath);
+        Assert.Equal(new[] { "SharedForm.Designer.vb", "SharedForm.resx" }, form.Children.Select(node => node.Name));
+        Assert.All(form.Children, node => Assert.False(node.CanRenameOrDelete));
+
+        using var host = new TestWindow();
+        var viewModel = ViewModelOf(host);
+        await viewModel.OpenExplorerDesignerAsync(form);
+
+        var designer = Assert.IsType<EditorDocumentViewModel>(viewModel.ActiveDocument);
+        Assert.Equal(designerPath, designer.FilePath);
+        Assert.Equal(projectPath, designer.OwningProjectPath);
+        Assert.True(designer.OpenInDesigner);
+        await viewModel.OpenExplorerNodeAsync(form);
+        Assert.Same(designer, viewModel.ActiveDocument);
+        var savedSession = System.Text.Json.JsonSerializer.Serialize(viewModel.CaptureSession());
+
+        var otherProject = Path.Combine(_root, "Other.vbproj");
+        var otherLink = new SolutionTreeNode(form.Name, form.Path, form.Kind)
+        {
+            DesignerPath = designerPath,
+            OwningProjectPath = otherProject,
+            IsLinked = true
+        };
+        designer.Text += "\n' Unsaved change";
+        var designerAlias = Path.Combine(shared, "..", "Shared", "Form1.Designer.vb");
+        await viewModel.OpenFileAsync(designerAlias, inDesigner: true);
+        Assert.Same(designer, viewModel.ActiveDocument);
+        await viewModel.OpenExplorerDesignerAsync(otherLink);
+        Assert.Contains("Save or discard the changes", viewModel.StatusMessage);
+        Assert.Same(designer, viewModel.ActiveDocument);
+        Assert.Single(viewModel.OpenDocuments);
+        Assert.True(designer.IsModified);
+
+        viewModel.CloseAllDocuments();
+        var session = Assert.IsType<Basalt.Core.Settings.SolutionSession>(
+            System.Text.Json.JsonSerializer.Deserialize<Basalt.Core.Settings.SolutionSession>(savedSession));
+        await viewModel.RestoreSessionAsync(session);
+        var reopened = Assert.Single(viewModel.OpenDocuments);
+        Assert.Equal(designerPath, reopened.FilePath);
+        Assert.Equal(projectPath, reopened.OwningProjectPath);
+        await viewModel.OpenExplorerDesignerAsync(form);
+        Assert.Same(reopened, viewModel.ActiveDocument);
+
+        var movedProjectDirectory = Directory.CreateDirectory(Path.Combine(_root, "Moved")).FullName;
+        var movedProject = Path.Combine(movedProjectDirectory, "Moved.vbproj");
+        File.Move(projectPath, movedProject);
+        File.WriteAllText(projectPath, """<Project Sdk="Microsoft.NET.Sdk" />""");
+        var solutionPath = Path.Combine(_root, "Moved.slnx");
+        File.WriteAllText(solutionPath, """
+            <Solution>
+              <Project Path="App/App.vbproj" />
+              <Project Path="Moved/Moved.vbproj" />
+            </Solution>
+            """);
+
+        viewModel.CloseAllDocuments();
+        viewModel.Explorer.Load(solutionPath);
+        await viewModel.RestoreSessionAsync(session);
+        Assert.Equal(movedProject, Assert.Single(viewModel.OpenDocuments).OwningProjectPath);
+
+        File.WriteAllText(movedProject, """<Project Sdk="Microsoft.NET.Sdk" />""");
+        viewModel.CloseAllDocuments();
+        viewModel.Explorer.Load(solutionPath);
+        await viewModel.RestoreSessionAsync(session);
+        Assert.Null(Assert.Single(viewModel.OpenDocuments).OwningProjectPath);
+    }
 
     // The windows these tests open read and write settings, and Add New Item
     // keeps its last category beside them: without a settings file of their
@@ -84,6 +250,82 @@ public sealed class SolutionExplorerProjectNodeTests : IDisposable
         (string?)typeof(MainWindow)
             .GetMethod("SelectedProjectPath", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(window, null);
+
+    [Fact]
+    public void AnUnrelatedAncestorProjectCannotHideFilesInAnOpenSolution()
+    {
+        File.WriteAllText(Path.Combine(_root, "Unrelated.vbproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><EnableDefaultItems>false</EnableDefaultItems></PropertyGroup>
+            </Project>
+            """);
+        var solutionFolder = Directory.CreateDirectory(Path.Combine(_root, "Solution")).FullName;
+        UserJourneyItemsTests.WriteConsoleProject(Path.Combine(solutionFolder, "App"), "App");
+        var solution = Path.Combine(solutionFolder, "App.slnx");
+        File.WriteAllText(solution, """<Solution><Project Path="App/App.vbproj" /></Solution>""");
+        var notes = Path.Combine(solutionFolder, "Notes.txt");
+        File.WriteAllText(notes, "shared notes");
+
+        var explorer = new SolutionExplorerViewModel();
+        explorer.Load(solution);
+
+        Assert.Contains(Flatten(explorer.Roots), node => node.Path == notes);
+    }
+
+    [Fact]
+    public void AnUnlistedSiblingProjectCannotOverrideTheListedProjectsFileExclusions()
+    {
+        File.WriteAllText(Path.Combine(_root, "Unlisted.vbproj"), """<Project Sdk="Microsoft.NET.Sdk" />""");
+        File.WriteAllText(Path.Combine(_root, "App.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup><None Remove="Notes.txt" /></ItemGroup>
+            </Project>
+            """);
+        var solution = Path.Combine(_root, "App.slnx");
+        File.WriteAllText(solution, """<Solution><Project Path="App.csproj" /></Solution>""");
+        var notes = Path.Combine(_root, "Notes.txt");
+        File.WriteAllText(notes, "excluded notes");
+
+        var explorer = new SolutionExplorerViewModel();
+        explorer.Load(solution);
+
+        Assert.DoesNotContain(Flatten(explorer.Roots), node => node.Path == notes);
+        explorer.ShowAllFiles = true;
+        Assert.Contains(Flatten(explorer.Roots), node => node.Path == notes);
+    }
+
+    [AvaloniaFact]
+    public async Task ExcludingAFileFromASolutionEditsOnlyItsListedProject()
+    {
+        var unlisted = Path.Combine(_root, "Unlisted.vbproj");
+        const string unlistedContents = """<Project Sdk="Microsoft.NET.Sdk" />""";
+        File.WriteAllText(unlisted, unlistedContents);
+        var project = Path.Combine(_root, "App.csproj");
+        File.WriteAllText(project, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        var solution = Path.Combine(_root, "App.slnx");
+        File.WriteAllText(solution, """<Solution><Project Path="App.csproj" /></Solution>""");
+        var notes = Path.Combine(_root, "Notes.txt");
+        File.WriteAllText(notes, "shared notes");
+
+        using var host = new TestWindow(solution);
+        var model = ViewModelOf(host);
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+            () => Flatten(model.Explorer.Roots).Any(node => node.Path == notes), TimeSpan.FromSeconds(30)));
+
+        var explorer = host.Window.SolutionExplorerForTests!;
+        explorer.TreeForTests.SelectedItem = Flatten(model.Explorer.Roots).Single(node => node.Path == notes);
+        ContextMenus.ChooseForTests(explorer.Menu!, L(StringKeys.ExplorerExcludeFromProject));
+
+        Assert.Equal(unlistedContents, File.ReadAllText(unlisted));
+        Assert.Contains("Remove=\"Notes.txt\"", File.ReadAllText(project));
+        Assert.True(File.Exists(notes));
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+            () => Flatten(model.Explorer.Roots).All(node => node.Path != notes), TimeSpan.FromSeconds(30)));
+    }
 
     private static IReadOnlyList<string> OtherProjectsOf(MainWindowViewModel vm, string projectPath) =>
         (IReadOnlyList<string>)typeof(ReferencesDialog)
@@ -344,7 +586,8 @@ public sealed class SolutionExplorerProjectNodeTests : IDisposable
         explorer.TreeForTests.SelectedItem = project;
         UserJourneyItemsTests.ClickContextMenuItem(explorer, L(StringKeys.SolutionExplorerProperties));
 
-        var dialog = await UserJourneyItemsTests.WaitForDialogAsync(host);
+        var dialog = await UserJourneyItemsTests.WaitForDialogAsync(host, window => window is ProjectPropertiesDialog &&
+            window.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, L(StringKeys.ButtonCancel))));
         Assert.NotNull(dialog);
         Assert.Equal(Path.Combine(_root, "Probe", "Probe.vbproj"), SelectedProjectPathOf(w));
 
@@ -420,7 +663,8 @@ public sealed class SolutionExplorerProjectNodeTests : IDisposable
 
         explorer.TreeForTests.SelectedItem = project;
         UserJourneyItemsTests.ClickContextMenuItem(explorer, L(StringKeys.SolutionExplorerNewFile));
-        var fileDialog = await UserJourneyItemsTests.WaitForDialogAsync(host);
+        var fileDialog = await UserJourneyItemsTests.WaitForDialogAsync(host, window =>
+            window.Title == L(StringKeys.ExplorerNewFileTitle) && window.GetVisualDescendants().OfType<TextBox>().Any());
         Assert.NotNull(fileDialog);
         TypeInto(fileDialog!, "Added.vb");
         UserJourneyItemsTests.ClickLikeAMouse(UserJourneyItemsTests.ButtonWithText(fileDialog!, L(StringKeys.ButtonOk)));
@@ -429,7 +673,8 @@ public sealed class SolutionExplorerProjectNodeTests : IDisposable
         var folderNode = ProbeNode(vm.Explorer);
         explorer.TreeForTests.SelectedItem = folderNode;
         UserJourneyItemsTests.ClickContextMenuItem(explorer, L(StringKeys.SolutionExplorerNewFolder));
-        var folderDialog = await UserJourneyItemsTests.WaitForDialogAsync(host);
+        var folderDialog = await UserJourneyItemsTests.WaitForDialogAsync(host, window =>
+            window.Title == L(StringKeys.ExplorerNewFolderTitle) && window.GetVisualDescendants().OfType<TextBox>().Any());
         Assert.NotNull(folderDialog);
         TypeInto(folderDialog!, "Models");
         UserJourneyItemsTests.ClickLikeAMouse(UserJourneyItemsTests.ButtonWithText(folderDialog!, L(StringKeys.ButtonOk)));
@@ -455,6 +700,9 @@ public sealed class SolutionExplorerProjectNodeTests : IDisposable
 
         // The menu is driven as the journeys drive it: the entry's command runs
         // the same handler a click does.
+        Assert.True(await UserJourneyItemsTests.WaitUntilAsync(host,
+                () => Flatten(vm.Explorer.Roots).Any(node => node.Path == notes), TimeSpan.FromSeconds(30)),
+            "The solution's Notes.txt did not appear in Solution Explorer.");
         explorer.TreeForTests.SelectedItem = Flatten(vm.Explorer.Roots).Single(n => n.Path == notes);
         ContextMenus.ChooseForTests(explorer.Menu!, L(StringKeys.ExplorerCopy));
         await host.SettleAsync(5);

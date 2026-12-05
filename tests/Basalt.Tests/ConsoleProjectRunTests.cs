@@ -76,6 +76,7 @@ public sealed class ConsoleProjectRunTests : IDisposable
         public List<(string Title, string Program, IReadOnlyList<string> Arguments, string Directory)> Calls { get; } = [];
 
         public FakeRun Run { get; init; } = new();
+        public IReadOnlyDictionary<string, string>? Environment { get; private set; }
 
         public Task<IProgramRun> OpenTabAsync(
             string title,
@@ -85,6 +86,7 @@ public sealed class ConsoleProjectRunTests : IDisposable
             IReadOnlyDictionary<string, string>? environment)
         {
             Calls.Add((title, program, arguments, workingDirectory));
+            Environment = environment;
             return Task.FromResult<IProgramRun>(Run);
         }
     }
@@ -113,6 +115,31 @@ public sealed class ConsoleProjectRunTests : IDisposable
         Assert.True(viewModel.IsRunning);
         Assert.Empty(viewModel.LastLaunchArgumentsForTests);
         Assert.Equal(L(StringKeys.StatusRunning), viewModel.StatusMessage);
+    }
+
+    [AvaloniaFact]
+    public async Task TerminalRunUsesTheLegacyProfileWithoutCreatingAnSdkProfile()
+    {
+        var project = WriteProject();
+        var legacyDirectory = Directory.CreateDirectory(Path.Combine(_root, "Properties")).FullName;
+        var legacyProfile = Path.Combine(legacyDirectory, "launchSettings.json");
+        const string profile = """
+            {"profiles":{"App":{"commandName":"Project","commandLineArgs":"--verbose","environmentVariables":{"BASALT_TEST_LAUNCH":"legacy"}}}}
+            """;
+        await File.WriteAllTextAsync(legacyProfile, profile);
+        using var viewModel = new MainWindowViewModel();
+        await viewModel.OpenSolutionAsync(project);
+        var window = new RecordingWindow();
+        viewModel.RunInTerminal = window.OpenTabAsync;
+
+        await viewModel.RunCommand.ExecuteAsync(null);
+
+        var call = Assert.Single(window.Calls);
+        Assert.Equal(OperatingSystem.IsWindows() ? "App.exe" : "App", Path.GetFileName(call.Program));
+        Assert.Equal(["--verbose"], call.Arguments);
+        Assert.Equal("legacy", Assert.IsAssignableFrom<IReadOnlyDictionary<string, string>>(window.Environment)["BASALT_TEST_LAUNCH"]);
+        Assert.Equal(profile, await File.ReadAllTextAsync(legacyProfile));
+        Assert.False(File.Exists(Path.Combine(_root, "My Project", "launchSettings.json")));
     }
 
     [AvaloniaFact]
@@ -232,6 +259,37 @@ public sealed class ConsoleProjectRunTests : IDisposable
         Assert.Empty(window.Calls);
         Assert.NotEmpty(viewModel.LastLaunchArgumentsForTests);
 
+        viewModel.StopRunCommand.Execute(null);
+    }
+
+    [AvaloniaFact]
+    public async Task ChangingStartupProjectRequiresItsOwnBuildOutputBeforeLaunching()
+    {
+        var firstProject = WriteProject(name: "First");
+        var secondProject = WriteProject(name: "Second");
+        var solution = Path.Combine(_root, "Startup.slnx");
+        await File.WriteAllTextAsync(solution, """
+            <Solution>
+              <Project Path="First.vbproj" />
+              <Project Path="Second.vbproj" />
+            </Solution>
+            """);
+        using var viewModel = new MainWindowViewModel();
+        await viewModel.OpenSolutionAsync(solution);
+        viewModel.SetStartupProject(firstProject);
+        Assert.True(await viewModel.BuildProjectForTestsAsync(), string.Join(Environment.NewLine, viewModel.BuildOutput));
+        var window = new RecordingWindow();
+        viewModel.RunInTerminal = window.OpenTabAsync;
+
+        viewModel.SetStartupProject(secondProject);
+        Assert.Equal(secondProject, viewModel.StartupProject);
+        await viewModel.RunBuiltProjectAsync();
+
+        Assert.Empty(window.Calls);
+        Assert.Equal(L(StringKeys.StatusStartFailed, L(StringKeys.StatusNoBuildOutput)), viewModel.StatusMessage);
+
+        await viewModel.RunCommand.ExecuteAsync(null);
+        Assert.Contains(secondProject, Assert.Single(window.Calls).Arguments);
         viewModel.StopRunCommand.Execute(null);
     }
 

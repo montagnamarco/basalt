@@ -13,9 +13,6 @@ namespace Basalt.Shell.ViewModels;
 /// </remarks>
 public sealed partial class MainWindowViewModel
 {
-    /// <summary>The program's launcher. Run Without Debugging starts a project through the .NET CLI.</summary>
-    private const string DotnetProgram = "dotnet";
-
     /// <summary>
     /// Opens a terminal tab for a console program. Set by the window, which owns the tabs.
     /// </summary>
@@ -42,19 +39,18 @@ public sealed partial class MainWindowViewModel
     private async Task RunConsoleProjectAsync(
         RunInTerminalHandler runInTerminal,
         string projectPath,
-        string configuration,
-        IReadOnlyList<string> compatibilityArguments,
+        ProjectRunCommand command,
         int generation,
-        HotReloadRun? hotReload)
+        HotReloadRun? hotReload,
+        IReadOnlyDictionary<string, string>? environment)
     {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(projectPath)) ?? Directory.GetCurrentDirectory();
         var title = Path.GetFileNameWithoutExtension(projectPath);
-        var arguments = RunArguments(projectPath, configuration, compatibilityArguments);
 
         IProgramRun run;
         try
         {
-            run = await runInTerminal(title, DotnetProgram, arguments, directory, LaunchEnvironment(hotReload?.Environment))
+            run = await runInTerminal(title, command.Program, command.Arguments, command.WorkingDirectory,
+                    LaunchEnvironment(environment))
                 .ConfigureAwait(true);
         }
         catch (Exception ex)
@@ -105,32 +101,33 @@ public sealed partial class MainWindowViewModel
     private void StopConsoleRun() => _consoleRun?.Stop();
 
     /// <summary>
-    /// The arguments that run a built project: "dotnet run" against the build's own output, with the same
-    /// properties the build used. Used by the redirected run and the terminal run alike.
-    /// </summary>
-    internal static IReadOnlyList<string> RunArguments(
-        string projectPath,
-        string configuration,
-        IReadOnlyList<string> compatibilityArguments) =>
-        ["run", "--project", projectPath, "-c", configuration, "--no-build", .. compatibilityArguments];
-
-    /// <summary>
     /// The language the .NET CLI reports in, as the redirected run sets it. A language the user chose stays. The
     /// variables of a run's hot reload are added to it.
     /// </summary>
     private static IReadOnlyDictionary<string, string>? LaunchEnvironment(
-        IReadOnlyDictionary<string, string>? hotReloadEnvironment = null)
+        IReadOnlyDictionary<string, string>? launchEnvironment = null)
     {
         var environment = new Dictionary<string, string>();
 
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(DotnetProcess.LanguageVariable)))
             environment[DotnetProcess.LanguageVariable] = Localizer.InterfaceLanguage;
 
-        if (hotReloadEnvironment is not null)
+        if (launchEnvironment is not null)
         {
-            foreach (var (name, value) in hotReloadEnvironment) environment[name] = value;
+            foreach (var (name, value) in launchEnvironment) environment[name] = value;
         }
 
         return environment.Count == 0 ? null : environment;
+    }
+
+    private static IReadOnlyDictionary<string, string> MergeLaunchEnvironment(
+        IReadOnlyDictionary<string, string> profile, IReadOnlyDictionary<string, string> hotReload)
+    {
+        var environment = new Dictionary<string, string>(profile,
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var (name, value) in hotReload)
+            environment[name] = value;
+
+        return environment;
     }
 }
