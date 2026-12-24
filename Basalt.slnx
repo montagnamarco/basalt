@@ -12,6 +12,7 @@
     <Project Path="src/Basalt.WinForms/Basalt.WinForms.csproj" />
     <Project Path="src/Basalt.Windows.Extensions/Basalt.Windows.Extensions.csproj" />
     <Project Path="src/Basalt.Extensibility/Basalt.Extensibility.csproj" />
+    <Project Path="src/Basalt.Mcp/Basalt.Mcp.csproj" />
     <Project Path="src/Basalt.Razor.Vb.AspNetCore/Basalt.Razor.Vb.AspNetCore.csproj" />
     <Project Path="src/Basalt.Razor.Vb.Generator/Basalt.Razor.Vb.Generator.csproj" />
     <Project Path="src/Basalt.Razor.Vb.Hosting/Basalt.Razor.Vb.Hosting.csproj" />

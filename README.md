@@ -420,6 +420,13 @@ The **Assistant** panel (Ctrl+Shift+A) talks to **Claude**, **Gemini** or
   On Linux it is a file there readable by your user only, not encrypted. Keys
   are never in the settings file. Database passwords use the same store.
 
+**Claude Code and Codex.** Tools > Claude Code and Tools > Codex start the
+vendor's own agent in a terminal, connected to the open solution: it sees unsaved
+text, the selection and the compiler's answers, and its edits appear in the
+Assistant panel, before and after, to accept or reject. Sign in with your Claude or
+ChatGPT account from the same menu. The same tools are available to other clients as
+an [MCP server](src/Basalt.Mcp/README.md).
+
 ### Settings, themes and keyboard schemes
 
 **Tools > Settings...** (Ctrl+,) has pages for Editor, Appearance, Keyboard,
@@ -720,6 +727,7 @@ Windows and Linux in `~/.basalt/keys`.
 **Does the assistant send my code anywhere?** Only to the provider you chose
 (Claude, Gemini or ChatGPT), only when you ask, and with the open file and
 errors only if those switches are on. Inline suggestions are off by default.
+Claude Code and Codex, when you start them, send what they read to their vendor.
 
 **Are the packages on nuget.org?** Not yet. Part II explains how to build and
 use them locally.
@@ -1487,6 +1495,7 @@ The IDE:
 |---|---|
 | `src/Basalt.Shell` | the IDE itself: editor, panels, menus, terminals |
 | `src/Basalt.Workspace` | projects, MSBuild, Roslyn, Git, debugger, assistant |
+| `src/Basalt.Mcp` | the MCP server, inside the IDE and as `basalt-mcp` |
 | `src/Basalt.Designer` | the Avalonia visual designer and solution templates |
 | `src/Basalt.Data` | the database client's providers |
 | `src/Basalt.Core`, `src/Basalt.Extensibility` | shared model and extension points |

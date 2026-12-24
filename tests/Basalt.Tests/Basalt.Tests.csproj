@@ -61,6 +61,7 @@
     <ProjectReference Include="..\..\src\Basalt.Razor.Vb.Hosting\Basalt.Razor.Vb.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Basalt.Extensibility\Basalt.Extensibility.csproj" />
     <ProjectReference Include="..\..\src\Basalt.Razor.Vb.LanguageServer\Basalt.Razor.Vb.LanguageServer.csproj" />
+    <ProjectReference Include="..\..\src\Basalt.Mcp\Basalt.Mcp.csproj" />
   </ItemGroup>
 
 </Project>

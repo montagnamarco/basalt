@@ -11,6 +11,9 @@ namespace Basalt.Shell.Controls;
 /// <summary>The user's decision about proposed changes.</summary>
 public sealed record AiChangeDecision(AiChangeSet Set, IReadOnlyList<AiFileChange> Files, bool Accept);
 
+/// <summary>A proposed file the user wants to see before and after.</summary>
+public sealed record AiCompareRequest(AiChangeSet Set, AiFileChange File);
+
 /// <summary>
 /// An assistant's proposed changes, file by file, with a diff for each and
 /// Accept and Reject beside it, and for all of them at once.
@@ -21,11 +24,13 @@ public sealed class AiChangeSetCard : UserControl
 {
     private readonly AiChangeSet _set;
     private readonly Action<AiChangeDecision> _decide;
+    private readonly Action<AiFileChange>? _compare;
 
-    public AiChangeSetCard(AiChangeSet set, Action<AiChangeDecision> decide)
+    public AiChangeSetCard(AiChangeSet set, Action<AiChangeDecision> decide, Action<AiFileChange>? compare = null)
     {
         _set = set;
         _decide = decide;
+        _compare = compare;
 
         var stack = new StackPanel { Spacing = Spacing.Tight };
 
@@ -93,6 +98,9 @@ public sealed class AiChangeSetCard : UserControl
                     button.IsEnabled = !busy;
                     header.Children.Add(button);
                 }
+
+                if (_compare is { } compare)
+                    header.Children.Add(Button(StringKeys.AiChangeCompare, () => compare(file), "Compare"));
 
                 break;
 

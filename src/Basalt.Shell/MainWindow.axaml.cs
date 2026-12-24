@@ -3215,6 +3215,14 @@ public partial class MainWindow : Window
                 ShowTool(_factory.Tests);
                 break;
 
+            case IdeCommands.ToolsClaudeCode:
+                StartAgent(Agents.AgentKind.ClaudeCode);
+                break;
+
+            case IdeCommands.ToolsCodex:
+                StartAgent(Agents.AgentKind.Codex);
+                break;
+
             case IdeCommands.ViewAssistant:
                 ShowTool(_factory.Assistant);
                 break;
@@ -4145,6 +4153,8 @@ public partial class MainWindow : Window
                 return dialog.Accepted;
             },
             _aiServices?.BackendFactory);
+
+        _assistant.CompareRequested += (_, request) => ShowBeforeAfter(request);
 
         _contents[_factory.Assistant] = _assistant;
 
@@ -5197,6 +5207,7 @@ public partial class MainWindow : Window
             new(Localizer.Get(StringKeys.MenuToolsAssistant),
                 Action: () => ShowTool(_factory.Assistant),
                 Gesture: Shortcut(IdeCommands.ViewAssistant)) { Icon = IconKind.Assistant },
+            .. AgentMenuEntries(),
             MenuEntry.Separator,
             new(Localizer.Get(StringKeys.MenuToolsSettings),
                 Action: () => _ = ShowSettingsAsync(),
@@ -5404,6 +5415,7 @@ public partial class MainWindow : Window
         // A test run belongs to the window that started it: nothing else ends
         // it, and its dotnet test and test host would outlive the window.
         _testService?.StopAll();
+        StopAgentServer();
 
         foreach (var content in _contents.Values) (content as IDisposable)?.Dispose();
         _contents.Clear();

@@ -64,6 +64,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Basalt.Tests" />
     <InternalsVisibleTo Include="Basalt.Shell" />
+    <InternalsVisibleTo Include="basalt-mcp" />
   </ItemGroup>
 
 </Project>

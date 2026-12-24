@@ -166,7 +166,11 @@ public sealed partial class MsBuildBuildService : IBuildService
             OutputReceived?.Invoke(this, line);
         }
 
+        // Closed, not inherited: inside the MCP server the input is the client's
+        // requests, and a test or build task that reads it would swallow them.
+        startInfo.RedirectStandardInput = true;
         process.Start();
+        process.StandardInput.Close();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 

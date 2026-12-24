@@ -5,6 +5,9 @@
     <TargetFramework Condition="'$(BasaltShellTargetFramework)' != ''">$(BasaltShellTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The MCP server is a program of its own as well as the library used here, so
+         a self-contained IDE references an executable that is not self-contained. -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
   </PropertyGroup>
 
   <ItemGroup>
@@ -39,6 +42,7 @@
     <ProjectReference Include="..\Basalt.Designer\Basalt.Designer.csproj" />
     <ProjectReference Include="..\Basalt.Forms\Basalt.Forms.csproj" />
     <ProjectReference Include="..\Basalt.Extensibility\Basalt.Extensibility.csproj" />
+    <ProjectReference Include="..\Basalt.Mcp\Basalt.Mcp.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -994,8 +994,14 @@ public sealed partial class DotnetTestService : ITestService
         ProcessStartInfo startInfo, CancellationToken ct, Action<string>? onLine = null,
         Action<int>? onStarted = null)
     {
+        // Closed, not inherited: inside the MCP server the input is the client's
+        // requests, and a test or build task that reads it would swallow them.
+        startInfo.RedirectStandardInput = true;
+
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("The dotnet CLI could not be started.");
+
+        process.StandardInput.Close();
 
         lock (_running) _running.Add(process);
 

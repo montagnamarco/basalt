@@ -27,6 +27,10 @@ public sealed class RoslynCompletionProvider : ICompletionProvider
         return items.Select(Convert).ToList();
     }
 
+    public Task<SignatureHelp?> GetSignatureHelpAsync(
+        LanguageDocument document, int position, CancellationToken ct = default) =>
+        _language.GetSignatureHelpAsync(document.FilePath, position, document.Text, ct);
+
     /// <summary>
     /// Turns a Roslyn completion into the extensibility one.
     ///

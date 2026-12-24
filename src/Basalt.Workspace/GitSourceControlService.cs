@@ -27,6 +27,12 @@ public sealed class GitSourceControlService : ISourceControlService
     public string RepositoryPath => _repositoryPath;
 
     /// <summary>
+    /// Lists every file of a new folder instead of the folder alone, which is
+    /// what git reports by default and hides what is in it.
+    /// </summary>
+    public bool ListsFilesOfNewFolders { get; init; }
+
+    /// <summary>
     /// Starts a repository in a folder that has none, with its first commit.
     ///
     /// The first commit matters: a repository with no commits has no HEAD,
@@ -123,7 +129,11 @@ public sealed class GitSourceControlService : ISourceControlService
     public async Task<IReadOnlyList<FileChange>> GetStatusAsync(CancellationToken ct = default)
     {
         // The porcelain v1 format is stable and designed to be parsed.
-        var result = await RunAsync(["status", "--porcelain=v1", "-z"], ct: ct).ConfigureAwait(false);
+        string[] arguments = ListsFilesOfNewFolders
+            ? ["status", "--porcelain=v1", "-z", "--untracked-files=all"]
+            : ["status", "--porcelain=v1", "-z"];
+
+        var result = await RunAsync(arguments, ct: ct).ConfigureAwait(false);
         if (result.ExitCode != 0) return [];
 
         var changes = new List<FileChange>();
@@ -537,6 +547,7 @@ public sealed class GitSourceControlService : ISourceControlService
             WorkingDirectory = workingDirectory ?? _repositoryPath,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
@@ -549,6 +560,17 @@ public sealed class GitSourceControlService : ISourceControlService
 
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException(Localizer.Get(StringKeys.GitCannotStart));
+
+        // Nothing is typed to git or its hooks. Inherited, the input would be
+        // the MCP server's own, and a hook reading it would swallow requests.
+        process.StandardInput.Close();
+
+        // Killing git while it writes leaves its lock file behind, and every
+        // later command refuses to run. Only what reads can go.
+        var canBeKilled = arguments[0] is "status" or "diff" or "show" or "log";
+        using var ending = canBeKilled
+            ? ct.Register(() => Immediate.ChildProcessRunner.Kill(process))
+            : default;
 
         // Both streams are read in parallel: waiting for exit before draining
         // them can deadlock the process on large output.

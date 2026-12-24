@@ -245,6 +245,9 @@ public sealed class AiChatPanel : UserControl
     /// <summary>Raised when the user accepts or rejects proposed changes.</summary>
     public event EventHandler<AiChangeDecision>? ChangesDecided;
 
+    /// <summary>Raised when the user asks to see a proposed file before and after, side by side.</summary>
+    public event EventHandler<AiCompareRequest>? CompareRequested;
+
     /// <summary>Raised when the user asks to apply a code block from a reply.</summary>
     public event EventHandler<string>? ApplyRequested;
 
@@ -443,6 +446,9 @@ public sealed class AiChatPanel : UserControl
         Asked?.Invoke(this, new AiRequest(question, Action));
     }
 
+    /// <summary>Passes on a decision, whether made on the card or beside the comparison.</summary>
+    internal void Decide(AiChangeDecision decision) => ChangesDecided?.Invoke(this, decision);
+
     internal void RequestApply(string code) => ApplyRequested?.Invoke(this, code);
 
     /// <summary>
@@ -460,7 +466,9 @@ public sealed class AiChatPanel : UserControl
             return new Border
             {
                 Margin = new Thickness(Spacing.Normal, Spacing.Tight),
-                Child = new AiChangeSetCard(set, decision => ChangesDecided?.Invoke(this, decision))
+                Child = new AiChangeSetCard(
+                    set, Decide,
+                    file => CompareRequested?.Invoke(this, new AiCompareRequest(set, file)))
             };
 
         if (entry.Kind is ChatEntryKind.Activity or ChatEntryKind.Notice)

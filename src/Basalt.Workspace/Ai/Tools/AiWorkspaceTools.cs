@@ -549,7 +549,7 @@ public sealed class AiWorkspaceTools
     }
 
     /// <summary>Files under a folder, skipping build output, symbolic links and secrets.</summary>
-    private IEnumerable<string> EnumerateFiles(string directory)
+    internal static IEnumerable<string> EnumerateFiles(string directory)
     {
         var options = new EnumerationOptions
         {

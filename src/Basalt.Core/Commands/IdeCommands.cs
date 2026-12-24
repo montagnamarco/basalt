@@ -48,6 +48,8 @@ public static class IdeCommands
     public const string ViewTerminal = "view.terminal";
     public const string ViewTests = "view.tests";
     public const string ViewAssistant = "view.assistant";
+    public const string ToolsClaudeCode = "tools.claudeCode";
+    public const string ToolsCodex = "tools.codex";
     public const string ViewObjectBrowser = "view.objectBrowser";
     public const string ViewDatabaseExplorer = "view.databaseExplorer";
     public const string DatabaseAddConnection = "database.addConnection";
@@ -215,6 +217,10 @@ public static class IdeCommands
             new(ViewTests, "Tests", CommandCategory.View),
             new(ViewAssistant, "Assistant", CommandCategory.View)
                 { DefaultGesture = "Ctrl+Shift+A" },
+            new(ToolsClaudeCode, "Claude Code", CommandCategory.Tools)
+                { Description = "Start Claude Code in a terminal, connected to this solution." },
+            new(ToolsCodex, "Codex", CommandCategory.Tools)
+                { Description = "Start OpenAI Codex in a terminal, connected to this solution." },
             // No default gesture: Visual Basic 6 opened it with F2, but F2
             // is Rename here, as in Visual Studio and VS Code. Bind one in
             // the shortcut settings.
