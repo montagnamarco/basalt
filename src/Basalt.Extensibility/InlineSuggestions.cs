@@ -9,11 +9,10 @@ namespace Basalt.Extensibility;
 /// <param name="Position">Where in the document it belongs.</param>
 public sealed record InlineSuggestion(string Text, int Position)
 {
-    /// <summary>The first line, which is what the editor draws.</summary>
+    /// <summary>The first line, which is where a word is taken from.</summary>
     /// <remarks>
-    /// A suggestion of several lines is shown one line at a time: drawing all
-    /// of it would push the code below it down the screen and back up again on
-    /// every keystroke, which is unreadable however good the suggestion is.
+    /// The editor draws every line of a suggestion, moving the code below
+    /// down by as many lines as it has, as writing it would.
     /// </remarks>
     public string FirstLine =>
         Text.Replace("\r\n", "\n").Split('\n')[0];
@@ -70,4 +69,21 @@ public interface IInlineSuggestionProvider
     /// <param name="position">Where the caret is.</param>
     Task<InlineSuggestion?> SuggestAsync(
         string filePath, string text, int position, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every alternative for this position, best first; empty when there is
+    /// none. A provider that knows only one answer need not implement it.
+    /// </summary>
+    async Task<IReadOnlyList<InlineSuggestion>> SuggestAlternativesAsync(
+        string filePath, string text, int position, CancellationToken ct = default) =>
+        await SuggestAsync(filePath, text, position, ct).ConfigureAwait(false) is { } only ? [only] : [];
+
+    /// <summary>A suggestion of this provider came on screen. Some services ask to be told.</summary>
+    void Shown(InlineSuggestion suggestion) { }
+
+    /// <summary>
+    /// The user took the first <paramref name="acceptedLength"/> characters of
+    /// a suggestion, counted from its start and including what was taken before.
+    /// </summary>
+    void Accepted(InlineSuggestion suggestion, int acceptedLength) { }
 }
