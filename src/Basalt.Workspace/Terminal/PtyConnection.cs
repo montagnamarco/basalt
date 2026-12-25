@@ -51,7 +51,7 @@ public sealed class UnixPtyConnection : IPtyConnection
     private readonly int _worker;
     private readonly ManualResetEventSlim _childEnded = new();
     private readonly CancellationTokenSource _reading = new();
-    private readonly Lock _writeGate = new();
+    private readonly TerminalInputWriter _input;
     private readonly bool _runsShell;
     private bool _disposed;
 
@@ -65,6 +65,7 @@ public sealed class UnixPtyConnection : IPtyConnection
         bool runsShell = false)
     {
         _runsShell = runsShell;
+        _input = new TerminalInputWriter(WriteToMaster);
         var size = new UnixPty.WinSize { Cols = (ushort)columns, Rows = (ushort)rows };
 
         if (UnixPty.openpty(out _master, out _worker, IntPtr.Zero, IntPtr.Zero, ref size) != 0)
@@ -179,34 +180,40 @@ public sealed class UnixPtyConnection : IPtyConnection
         }
     }
 
+    /// <summary>Sends input to the program without waiting for the program to read it.</summary>
     public void Write(string text)
     {
         if (!IsRunning) return;
 
-        var bytes = Encoding.UTF8.GetBytes(text);
-        lock (_writeGate) UnixPty.write(_master, bytes, bytes.Length);
+        _input.Enqueue(Encoding.UTF8.GetBytes(text));
+    }
+
+    private void WriteToMaster(byte[] bytes)
+    {
+        var remaining = bytes;
+
+        while (remaining.Length > 0 && !_disposed)
+        {
+            var written = UnixPty.write(_master, remaining, remaining.Length);
+
+            // Interrupted by a signal before anything was taken: try again. Any other failure means nobody reads.
+            if (written < 0 && Marshal.GetLastPInvokeError() == 4) continue;
+            if (written <= 0) return;
+
+            remaining = remaining[(int)written..];
+        }
     }
 
     /// <summary>
-    /// Records the requested size without applying it to the running terminal.
-    ///
-    /// Resizing needs ioctl(TIOCSWINSZ), and ioctl is variadic: P/Invoke passes
-    /// its payload incorrectly on macOS arm64, so the call reports success while
-    /// the kernel reads the wrong bytes. An equivalent C program applies the
-    /// size correctly, which places the fault in the interop layer rather than
-    /// in the call itself. Rather than fail silently, the size a terminal was
-    /// created with stays in effect for its lifetime.
+    /// Applies the new size to the running terminal, which signals the program in the foreground so it can redraw.
+    /// A size with no columns or no rows is ignored: a collapsed panel is not a terminal size.
     /// </summary>
     public void Resize(int columns, int rows)
     {
-        RequestedColumns = columns;
-        RequestedRows = rows;
+        if (!IsRunning || columns < 1 || rows < 1) return;
+
+        UnixPty.SetWindowSize(_master, Math.Min(columns, ushort.MaxValue), Math.Min(rows, ushort.MaxValue));
     }
-
-    /// <summary>Size last requested; the live terminal keeps its initial size.</summary>
-    public int RequestedColumns { get; private set; }
-
-    public int RequestedRows { get; private set; }
 
     /// <summary>
     /// Writes the interrupt character into the terminal, which turns it into SIGINT for the foreground job.
@@ -335,6 +342,8 @@ public sealed class UnixPtyConnection : IPtyConnection
             _childEnded.Wait(300);
         }
 
+        // A write waiting for a program that did not read comes back once the program is gone.
+        _input.Stop(TimeSpan.FromMilliseconds(300));
         UnixPty.close(_master);
 
         _reading.Dispose();

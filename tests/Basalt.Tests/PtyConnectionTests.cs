@@ -107,21 +107,6 @@ public sealed class PtyConnectionTests : IDisposable
     }
 
     [Fact]
-    public void RecordsARequestedResizeWithoutApplyingIt()
-    {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows uses ConPTY, covered separately.");
-
-        // Live resizing needs ioctl(TIOCSWINSZ), which P/Invoke marshals
-        // incorrectly on macOS arm64; the size a terminal starts with is final.
-        var pty = (UnixPtyConnection)Start(columns: 80, rows: 24);
-
-        pty.Resize(132, 50);
-
-        Assert.Equal(132, pty.RequestedColumns);
-        Assert.Equal(50, pty.RequestedRows);
-    }
-
-    [Fact]
     public async Task StartsInTheRequestedWorkingDirectory()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows uses ConPTY, covered separately.");

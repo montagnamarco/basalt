@@ -26,7 +26,7 @@ public sealed class WindowsPtyConnection : IPtyConnection
     private readonly FileStream _outputReader;
     private readonly Process _process;
     private readonly CancellationTokenSource _reading = new();
-    private readonly Lock _writeGate = new();
+    private readonly TerminalInputWriter _input;
     private bool _disposed;
 
     public WindowsPtyConnection(
@@ -46,6 +46,7 @@ public sealed class WindowsPtyConnection : IPtyConnection
             throw new IOException($"Could not create the pipes for a pseudo-console: {Marshal.GetLastWin32Error()}");
 
         _inputWriter = new FileStream(inputWriter, FileAccess.Write);
+        _input = new TerminalInputWriter(WriteToConsole);
         _outputReader = new FileStream(outputReader, FileAccess.Read);
 
         var size = new ConPtyInterop.COORD { X = (short)columns, Y = (short)rows };
@@ -91,39 +92,40 @@ public sealed class WindowsPtyConnection : IPtyConnection
     public event EventHandler<string>? OutputReceived;
     public event EventHandler<int>? Exited;
 
+    /// <summary>Sends input to the program without waiting for the program to read it.</summary>
     public void Write(string text)
     {
         if (!IsRunning) return;
 
-        var bytes = Encoding.UTF8.GetBytes(text);
-        lock (_writeGate)
+        _input.Enqueue(Encoding.UTF8.GetBytes(text));
+    }
+
+    private void WriteToConsole(byte[] bytes)
+    {
+        try
         {
-            try
-            {
-                _inputWriter.Write(bytes, 0, bytes.Length);
-                _inputWriter.Flush();
-            }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-            {
-                // The child closed its input, or we are disposing; either way
-                // there is nowhere left for these keystrokes to go.
-            }
+            _inputWriter.Write(bytes, 0, bytes.Length);
+            _inputWriter.Flush();
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // The child closed its input, or we are disposing; either way
+            // there is nowhere left for these keystrokes to go.
         }
     }
 
     /// <summary>
-    /// Applies the new size live: unlike the Unix implementation, ConPTY has a
-    /// dedicated call for this and does not need the workaround the comment
-    /// on <see cref="UnixPtyConnection.Resize"/> describes.
+    /// Applies the new size live. A size with no columns or no rows is ignored: a collapsed panel is not a
+    /// console size.
     /// </summary>
     public void Resize(int columns, int rows)
     {
-        if (!IsRunning) return;
+        if (!IsRunning || columns < 1 || rows < 1) return;
 
         ConPtyInterop.ResizePseudoConsole(_pseudoConsole, new ConPtyInterop.COORD
         {
-            X = (short)columns,
-            Y = (short)rows
+            X = (short)Math.Min(columns, short.MaxValue),
+            Y = (short)Math.Min(rows, short.MaxValue)
         });
     }
 
@@ -425,6 +427,7 @@ public sealed class WindowsPtyConnection : IPtyConnection
         // when its window goes away: the underlying pipes break, which
         // unblocks the reader thread that is otherwise parked in Read().
         _pseudoConsole.Dispose();
+        _input.Stop(TimeSpan.FromMilliseconds(300));
         _inputWriter.Dispose();
         _outputReader.Dispose();
 

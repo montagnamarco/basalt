@@ -192,9 +192,8 @@ public sealed class UserJourneyTerminalAndObjectBrowserTests : IDisposable
     private static bool HasLine(TerminalView terminal, string text) =>
         terminal.ScreenText.Split('\n').Any(line => line.TrimEnd() == text);
 
-    /// <summary>The text the terminal's own text box shows, which lags the model by one dispatch.</summary>
-    private static string DisplayedTextOf(TerminalView terminal) =>
-        terminal.GetVisualDescendants().OfType<TextBox>().First().Text ?? "";
+    /// <summary>The rows the terminal's display last drew, which lag the model by one dispatch.</summary>
+    private static string DisplayedTextOf(TerminalView terminal) => terminal.DisplayedText;
 
     /// <summary>
     /// Clicks an entry of the terminal's context menu. A click raises the
@@ -328,21 +327,18 @@ public sealed class UserJourneyTerminalAndObjectBrowserTests : IDisposable
         var w = host.Window;
 
         var terminal = await OpenTerminalFromMenuAsync(host);
-        var scroller = terminal.GetVisualDescendants().OfType<ScrollViewer>().First();
 
         TypeLine(w, "seq 1 300");
 
         Assert.True(await WaitUntilAsync(host, () => HasLine(terminal, "300")),
             "the command did not print its last line.");
 
-        await host.SettleAsync(5);
+        Assert.True(await WaitUntilAsync(host, () => DisplayedTextOf(terminal).Split('\n').Any(line => line.TrimEnd() == "300")),
+            "the last line is out of sight: the view is not at the end of the output.");
 
-        Assert.True(scroller.Extent.Height > scroller.Viewport.Height,
+        Assert.True(terminal.HistoryLines > 0,
             "the output is not taller than the view, so there was nothing to scroll.");
-
-        var bottom = scroller.Extent.Height - scroller.Viewport.Height;
-        Assert.True(scroller.Offset.Y >= bottom - 1,
-            $"the view is at {scroller.Offset.Y:0}, not at the end ({bottom:0}): the last line is out of sight.");
+        Assert.Equal(0, terminal.LinesScrolledBack);
     }
 
     // ------------------------------------------------------------------
@@ -530,14 +526,25 @@ public sealed class UserJourneyTerminalAndObjectBrowserTests : IDisposable
         Assert.True(await WaitUntilAsync(host, () => HasLine(terminal, "basalt-copy-me")),
             "the terminal did not print the line to copy.");
 
-        // The printed line is the last occurrence: the typed command also contains the text.
-        var box = terminal.GetVisualDescendants().OfType<TextBox>().First();
+        // The printed line is the one that is only the text: the typed command also contains it.
         Assert.True(await WaitUntilAsync(host, () => DisplayedTextOf(terminal).Split('\n').Any(line => line.TrimEnd() == "basalt-copy-me")),
             "the terminal's display did not show the printed line.");
 
-        var start = box.Text!.LastIndexOf("basalt-copy-me", StringComparison.Ordinal);
-        box.SelectionStart = start;
-        box.SelectionEnd = start + "basalt-copy-me".Length;
+        // A double click on the word, as a person does: two presses on the same spot.
+        var row = Array.FindIndex(DisplayedTextOf(terminal).Split('\n'), line => line.TrimEnd() == "basalt-copy-me");
+        var cell = terminal.Surface.CellSize;
+        var inSurface = new Point(
+            TerminalSurface.ContentPadding.Left + cell.Width * 3,
+            TerminalSurface.ContentPadding.Top + cell.Height * (row + 0.5));
+        var inWindow = terminal.Surface.TranslatePoint(inSurface, w)!.Value;
+
+        for (var press = 0; press < 2; press++)
+        {
+            w.MouseDown(inWindow, MouseButton.Left);
+            w.MouseUp(inWindow, MouseButton.Left);
+        }
+
+        Assert.Equal("basalt-copy-me", terminal.SelectedText);
 
         ClickTerminalMenu(terminal, L(StringKeys.TerminalCopy));
 

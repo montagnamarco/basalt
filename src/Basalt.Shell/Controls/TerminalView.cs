@@ -2,9 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
-using Avalonia.Media;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using Basalt.Core.Localization;
 using Basalt.Workspace.Terminal;
@@ -18,13 +17,45 @@ namespace Basalt.Shell.Controls;
 /// input box: that is what lets the shell draw its own prompt, complete with
 /// Tab, recall history with the arrow keys, and run full-screen programs.
 /// </summary>
-public sealed class TerminalView : UserControl, IDisposable
+public sealed partial class TerminalView : UserControl, IDisposable
 {
+    /// <summary>How long a resize waits for the next one before it is applied, so dragging a splitter is one resize.</summary>
+    private static readonly TimeSpan ResizeDelay = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>Lines the wheel scrolls for one notch.</summary>
+    private const int WheelLinesPerNotch = 3;
+
     private readonly IPtyConnection _pty;
-    private readonly AnsiScreen _screen = new();
-    private readonly TextBox _display;
-    private readonly ScrollViewer _scroller;
+    private readonly TerminalScreen _screen = new();
+    private readonly TerminalSurface _surface = new();
+    private readonly ScrollBar _scrollBar;
+    private readonly DispatcherTimer _resizeTimer;
+    private readonly DispatcherTimer _holdTimer;
     private bool _disposed;
+
+    // Output arrives on the reader thread and any amount of it is drawn once per frame: this is set while a frame
+    // is queued.
+    private int _frameQueued;
+
+    // The line the view is held on while the person reads back, or null while it follows the program.
+    private long? _pinnedTopLine;
+    private TerminalSnapshot? _drawn;
+    private int _framesDrawn;
+    private bool _updatingScrollBar;
+    private double _wheelRemainder;
+    private int _appliedColumns;
+    private int _appliedRows;
+
+    private TerminalPosition? _selectionStart;
+    private TerminalPosition? _selectionEnd;
+    private bool _selectionInAlternateScreen;
+    private TerminalPosition? _pressedAt;
+    private bool _selecting;
+    private bool _reportingMouse;
+    private int _heldButton;
+    private (int Row, int Column)? _lastReportedCell;
+    private string? _pendingOptionKey;
+    private bool _altHeld;
 
     // The exit is raised on a threadpool thread, and subscribed to on the interface thread: the lock makes the
     // handoff between them whole (see ProcessExited).
@@ -59,33 +90,37 @@ public sealed class TerminalView : UserControl, IDisposable
         WorkingDirectory = workingDirectory;
         Shell = shell;
 
-        _display = new TextBox
+        _scrollBar = new ScrollBar
         {
-            IsReadOnly = true,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.NoWrap,
-            FontFamily = MonospaceFont,
-            FontSize = 12,
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            Padding = new Thickness(8, 4),
-            // The caret belongs to the shell, not to this read-only view.
-            CaretBrush = Brushes.Transparent
+            Orientation = Orientation.Vertical,
+            Minimum = 0,
+            SmallChange = 1,
+            AllowAutoHide = false
         };
 
-        _scroller = new ScrollViewer
-        {
-            Content = _display,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        layout.Children.Add(_surface);
+        layout.Children.Add(_scrollBar);
+        Grid.SetColumn(_scrollBar, 1);
 
-        Content = _scroller;
+        Content = layout;
         Focusable = true;
+
+        _resizeTimer = new DispatcherTimer(ResizeDelay, DispatcherPriority.Normal, (_, _) => ApplyGridSize());
+        _resizeTimer.Stop();
+        _holdTimer = new DispatcherTimer(DispatcherPriority.Normal);
+        _holdTimer.Tick += (_, _) =>
+        {
+            _holdTimer.Stop();
+            RequestFrame();
+        };
 
         BuildContextMenu();
 
         _screen.Changed += OnScreenChanged;
+        _screen.Reply += OnScreenReply;
+        _surface.GridSizeChanged += OnGridSizeChanged;
+        _scrollBar.ValueChanged += OnScrollBarChanged;
 
         try
         {
@@ -97,7 +132,7 @@ public sealed class TerminalView : UserControl, IDisposable
             // Said in the panel rather than thrown from a constructor on the
             // interface thread, which took the whole IDE down.
             _pty = new UnavailablePtyConnection(ex.Message);
-            _screen.Append(Localizer.Get(StringKeys.TerminalCouldNotStart, ex.Message));
+            _screen.Write(Localizer.Get(StringKeys.TerminalCouldNotStart, ex.Message));
         }
 
         _pty.OutputReceived += OnOutputReceived;
@@ -105,11 +140,22 @@ public sealed class TerminalView : UserControl, IDisposable
 
         // Typing anywhere in the panel goes to the terminal.
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel);
         AddHandler(TextInputEvent, OnTextInput, RoutingStrategies.Tunnel);
-        PointerPressed += (_, _) => Focus();
-    }
+        AddHandler(ContextRequestedEvent, OnContextRequested, RoutingStrategies.Tunnel);
+        GotFocus += (_, _) => OnFocusChanged(true);
+        LostFocus += (_, _) => OnFocusChanged(false);
+        ActualThemeVariantChanged += (_, _) => ApplyTheme();
 
-    private static FontFamily MonospaceFont => new("Menlo,Consolas,DejaVu Sans Mono,monospace");
+        _surface.PointerPressed += OnPointerPressed;
+        _surface.PointerMoved += OnPointerMoved;
+        _surface.PointerReleased += OnPointerReleased;
+        _surface.PointerWheelChanged += OnPointerWheelChanged;
+
+        InputMethod.SetIsInputMethodEnabled(this, true);
+        ApplyTheme();
+        RequestFrame();
+    }
 
     public string WorkingDirectory { get; }
 
@@ -175,7 +221,61 @@ public sealed class TerminalView : UserControl, IDisposable
     /// <summary>The operating system's id for the process, or -1 when none was started.</summary>
     public int ProcessId => _pty.ProcessId;
 
-    internal ContextMenu? Menu => _display.ContextMenu;
+    /// <summary>
+    /// Entries the host adds to the context menu, below Paste. Asked each time the menu opens, so they can depend on
+    /// what is selected then.
+    /// </summary>
+    public Func<IReadOnlyList<MenuAction>>? ExtraMenuActions { get; set; }
+
+    /// <summary>The text that is selected, or null when nothing is.</summary>
+    public string? SelectedText
+    {
+        get
+        {
+            if (_selectionStart is not { } start || _selectionEnd is not { } end) return null;
+
+            var text = _screen.ExtractText(start, end);
+
+            return text.Length == 0 ? null : text;
+        }
+    }
+
+    /// <summary>
+    /// Opens an address the person Ctrl- or Cmd-clicked. Only http and https addresses reach it. A test replaces it
+    /// so that no browser opens.
+    /// </summary>
+    public Action<Uri> OpenLink { get; set; } = DefaultOpenLink;
+
+    /// <summary>True on macOS, where Option composes characters and Cmd is the shortcut key. A test sets it to exercise the other platforms.</summary>
+    internal bool IsMacOs { get; set; } = OperatingSystem.IsMacOS();
+
+    internal ContextMenu? Menu => _surface.ContextMenu;
+
+    /// <summary>The control that draws the cells.</summary>
+    internal TerminalSurface Surface => _surface;
+
+    /// <summary>The model behind the display, for tests.</summary>
+    internal TerminalScreen Screen => _screen;
+
+    /// <summary>The rows on view as text, one per line, as the last frame drew them. Lags the model by one dispatch.</summary>
+    internal string DisplayedText
+    {
+        get
+        {
+            if (_drawn is not { } snapshot) return "";
+
+            return string.Join('\n', Enumerable.Range(0, snapshot.Rows).Select(snapshot.RowText));
+        }
+    }
+
+    /// <summary>How many frames have been drawn, which a test uses to show that output is drawn once per frame.</summary>
+    internal int FramesDrawn => _framesDrawn;
+
+    /// <summary>Lines the view is scrolled back from the newest; 0 while it follows the program.</summary>
+    internal long LinesScrolledBack => _drawn is { } snapshot ? snapshot.LiveTopLine - snapshot.TopLine : 0;
+
+    /// <summary>Lines of history above the rows on view.</summary>
+    internal long HistoryLines => _drawn is { } snapshot ? snapshot.LiveTopLine - snapshot.OldestLine : 0;
 
     /// <summary>
     /// Builds the menu.
@@ -186,49 +286,29 @@ public sealed class TerminalView : UserControl, IDisposable
     /// </summary>
     private void BuildContextMenu()
     {
-        _display.ContextMenu = ContextMenus.Build(
+        List<MenuAction> actions =
         [
             new(Localizer.Get(StringKeys.TerminalCopy), () => Guarded.Run(CopySelectionAsync, ReportFailure, "terminal copy"))
-                { IsAvailable = () => _display.SelectionEnd > _display.SelectionStart },
-            new(Localizer.Get(StringKeys.TerminalPaste), () => Guarded.Run(PasteAsync, ReportFailure, "terminal paste")),
-            MenuAction.Separator,
-            new(Localizer.Get(StringKeys.TerminalClear), Clear),
-            MenuAction.Separator,
-            new(Localizer.Get(StringKeys.TerminalCloseTerminal), RequestClose)
-        ]);
+                { IsAvailable = () => SelectedText is not null },
+            new(Localizer.Get(StringKeys.TerminalPaste), () => Guarded.Run(PasteAsync, ReportFailure, "terminal paste"))
+        ];
+
+        if (ExtraMenuActions?.Invoke() is { Count: > 0 } extra)
+        {
+            actions.Add(MenuAction.Separator);
+            actions.AddRange(extra);
+        }
+
+        actions.Add(MenuAction.Separator);
+        actions.Add(new(Localizer.Get(StringKeys.TerminalClear), Clear));
+        actions.Add(MenuAction.Separator);
+        actions.Add(new(Localizer.Get(StringKeys.TerminalCloseTerminal), RequestClose));
+
+        _surface.ContextMenu = ContextMenus.Build(actions);
     }
 
-    /// <summary>
-    /// Puts the selected text on the clipboard. Only what the person selected
-    /// is copied, not the whole screen.
-    /// </summary>
-    private async Task CopySelectionAsync()
-    {
-        var selected = _display.SelectedText;
-        if (string.IsNullOrEmpty(selected) || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-
-        var transfer = new DataTransfer();
-        transfer.Add(DataTransferItem.CreateText(selected));
-
-        await clipboard.SetDataAsync(transfer);
-    }
-
-    /// <summary>
-    /// Types the clipboard's text into the shell, as if the person had typed it.
-    /// </summary>
-    private async Task PasteAsync()
-    {
-        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-
-        var text = await clipboard.TryGetTextAsync();
-
-        // The clipboard answers asynchronously, and the terminal may have been
-        // closed while it did.
-        if (_disposed || string.IsNullOrEmpty(text)) return;
-
-        // A line break in pasted text is what the Enter key sends: a carriage return.
-        _pty.Write(text.ReplaceLineEndings("\r"));
-    }
+    /// <summary>Rebuilds the menu just before it opens, so the host's entries reflect the moment it is opened.</summary>
+    private void OnContextRequested(object? sender, ContextRequestedEventArgs e) => BuildContextMenu();
 
     /// <summary>
     /// Ends the shell, then asks the host to remove the terminal.
@@ -243,7 +323,7 @@ public sealed class TerminalView : UserControl, IDisposable
     }
 
     /// <summary>Said in the panel, where the person is looking, when a menu action fails.</summary>
-    private void ReportFailure(string message) => _screen.Append($"\n{message}\n");
+    private void ReportFailure(string message) => _screen.Write($"\r\n{message}\r\n");
 
     public bool IsRunning => _pty.IsRunning;
 
@@ -284,17 +364,145 @@ public sealed class TerminalView : UserControl, IDisposable
         return string.IsNullOrWhiteSpace(shell) ? "/bin/sh" : shell;
     }
 
-    private void OnOutputReceived(object? sender, string text) => _screen.Append(text);
+    private static void DefaultOpenLink(Uri address) =>
+        System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true })?.Dispose();
 
-    private void OnScreenChanged(object? sender, EventArgs e)
+    private void OnOutputReceived(object? sender, string text) => _screen.Write(text);
+
+    private void OnScreenReply(object? sender, string reply) => _pty.Write(reply);
+
+    private void OnScreenChanged(object? sender, EventArgs e) => RequestFrame();
+
+    /// <summary>
+    /// Asks for the display to be redrawn. However much output arrives before the interface thread gets to it, one
+    /// frame is drawn for all of it.
+    /// </summary>
+    private void RequestFrame()
     {
-        // Output arrives on the reader thread.
-        Dispatcher.UIThread.Post(() =>
+        if (Interlocked.Exchange(ref _frameQueued, 1) == 1) return;
+
+        Dispatcher.UIThread.Post(DrawFrame, DispatcherPriority.Render);
+    }
+
+    private void DrawFrame()
+    {
+        // Cleared first: output that arrives while the frame is built asks for the next one.
+        Volatile.Write(ref _frameQueued, 0);
+
+        if (_disposed) return;
+
+        var snapshot = _screen.Snapshot(_pinnedTopLine);
+
+        if (snapshot.IsLive) _pinnedTopLine = null;
+
+        DropStaleSelection(snapshot);
+
+        _drawn = snapshot;
+        _framesDrawn++;
+        _surface.Present(snapshot, _selectionStart, _selectionEnd, IsKeyboardFocusWithin);
+        UpdateScrollBar(snapshot);
+
+        // A held display is released by the clock, not by output, so a frame is asked for when the hold runs out.
+        if (!snapshot.IsHeld) return;
+
+        _holdTimer.Interval = _screen.SynchronizedUpdateTimeout + TimeSpan.FromMilliseconds(20);
+        _holdTimer.Start();
+    }
+
+    /// <summary>A selection does not survive the lines it covers being dropped, or the screen it was made on being left.</summary>
+    private void DropStaleSelection(TerminalSnapshot snapshot)
+    {
+        if (_selectionStart is not { } start) return;
+
+        var left = snapshot.Modes.AlternateScreen != _selectionInAlternateScreen;
+
+        if (left || start.Line < snapshot.OldestLine) ClearSelection();
+    }
+
+    private void UpdateScrollBar(TerminalSnapshot snapshot)
+    {
+        _updatingScrollBar = true;
+
+        try
         {
-            _display.Text = _screen.Text;
-            _display.CaretIndex = _display.Text?.Length ?? 0;
-            _scroller.ScrollToEnd();
-        });
+            _scrollBar.Maximum = snapshot.LiveTopLine - snapshot.OldestLine;
+            _scrollBar.ViewportSize = snapshot.Rows;
+            _scrollBar.LargeChange = Math.Max(1, snapshot.Rows - 1);
+            _scrollBar.Value = snapshot.TopLine - snapshot.OldestLine;
+        }
+        finally
+        {
+            _updatingScrollBar = false;
+        }
+    }
+
+    private void OnGridSizeChanged(object? sender, EventArgs e)
+    {
+        if (_surface.Columns < 1 || _surface.Rows < 1) return;
+
+        // The first size known is applied at once: the program started with a guess. After that a drag produces
+        // many sizes, and only the last one is worth a resize and the redraw it makes the program do.
+        if (_appliedColumns == 0)
+        {
+            ApplyGridSize();
+            return;
+        }
+
+        _resizeTimer.Stop();
+        _resizeTimer.Start();
+    }
+
+    private const int MinimumColumns = 20;
+
+    private void ApplyGridSize()
+    {
+        _resizeTimer.Stop();
+
+        // Narrower than this the panel is being folded away, not used. Laying the history out in slivers would
+        // push most of it past the limit on lines, for good.
+        var columns = _surface.Columns < 1 ? 0 : Math.Max(MinimumColumns, _surface.Columns);
+        var rows = _surface.Rows;
+
+        if (_disposed || columns < 1 || rows < 1) return;
+        if (columns == _appliedColumns && rows == _appliedRows) return;
+
+        _appliedColumns = columns;
+        _appliedRows = rows;
+
+        // The screen first, so the program's redraw after the signal finds the grid already the new size.
+        _screen.Resize(columns, rows);
+        _pty.Resize(columns, rows);
+        ClearSelection();
+        RequestFrame();
+    }
+
+    private void ApplyTheme()
+    {
+        var palette = TerminalPalette.For(this);
+        _surface.Palette = palette;
+
+        _screen.SetDefaultColors(ToRgb(palette.Foreground), ToRgb(palette.Background));
+        RequestFrame();
+    }
+
+    private static int ToRgb(Avalonia.Media.Color color) => (color.R << 16) | (color.G << 8) | color.B;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        // Theme resources are only found once the control is in the tree.
+        ApplyTheme();
+    }
+
+    private void OnFocusChanged(bool focused)
+    {
+        if (_disposed) return;
+
+        if (_screen.Modes.FocusReporting) _pty.Write(focused ? "\u001b[I" : "\u001b[O");
+
+        RequestFrame();
     }
 
     private void OnExited(object? sender, int exitCode)
@@ -308,62 +516,19 @@ public sealed class TerminalView : UserControl, IDisposable
             subscribers = _processExited;
         }
 
-        _screen.Append($"\n{Localizer.Get(StringKeys.TerminalProcessExited, exitCode)}\n");
+        _screen.Write($"\r\n{Localizer.Get(StringKeys.TerminalProcessExited, exitCode)}\r\n");
         subscribers?.Invoke(this, exitCode);
-    }
-
-    private void OnTextInput(object? sender, TextInputEventArgs e)
-    {
-        if (string.IsNullOrEmpty(e.Text)) return;
-
-        _pty.Write(e.Text);
-        e.Handled = true;
-    }
-
-    private void OnKeyDown(object? sender, KeyEventArgs e)
-    {
-        // Ctrl and Alt combinations map to the control bytes a terminal sends.
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is >= Key.A and <= Key.Z)
-        {
-            var control = (char)(e.Key - Key.A + 1);
-
-            // Ctrl+C interrupts: the connection also signals the program when the terminal cannot.
-            if (control == '\u0003') _pty.Interrupt();
-            else _pty.Write(control.ToString());
-            e.Handled = true;
-            return;
-        }
-
-        var sequence = e.Key switch
-        {
-            Key.Enter => "\r",
-            Key.Back => "\u007f",
-            Key.Tab => "\t",
-            Key.Escape => "\u001b",
-            // Arrow keys and friends use the escape sequences the shell expects
-            // for history recall and line editing.
-            Key.Up => "\u001b[A",
-            Key.Down => "\u001b[B",
-            Key.Right => "\u001b[C",
-            Key.Left => "\u001b[D",
-            Key.Home => "\u001b[H",
-            Key.End => "\u001b[F",
-            Key.Delete => "\u001b[3~",
-            Key.PageUp => "\u001b[5~",
-            Key.PageDown => "\u001b[6~",
-            _ => null
-        };
-
-        if (sequence is null) return;
-
-        _pty.Write(sequence);
-        e.Handled = true;
     }
 
     /// <summary>Gives the terminal keyboard focus.</summary>
     public void FocusInput() => Focus();
 
-    public void Clear() => _screen.Clear();
+    public void Clear()
+    {
+        _screen.Clear();
+        _pinnedTopLine = null;
+        ClearSelection();
+    }
 
     public void Dispose()
     {
@@ -373,9 +538,12 @@ public sealed class TerminalView : UserControl, IDisposable
         Closing?.Invoke(this, EventArgs.Empty);
         _disposed = true;
 
+        _resizeTimer.Stop();
+        _holdTimer.Stop();
         _pty.OutputReceived -= OnOutputReceived;
         _pty.Exited -= OnExited;
         _screen.Changed -= OnScreenChanged;
+        _screen.Reply -= OnScreenReply;
         _pty.Dispose();
 
         Released?.Invoke(this, EventArgs.Empty);
@@ -390,7 +558,7 @@ public sealed class TerminalView : UserControl, IDisposable
     /// </summary>
     public void ApplySettings(Basalt.Core.Settings.IdeSettings settings)
     {
-        _display.FontSize = settings.Terminal.FontSize;
+        _surface.SetFontSize(settings.Terminal.FontSize);
 
         // Takes effect on the lines already shown: shrinking drops the oldest.
         _screen.Scrollback = settings.Terminal.ScrollbackLines;
